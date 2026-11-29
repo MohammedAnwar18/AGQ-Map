@@ -9,7 +9,8 @@ import './FounderPage.css';
 export default function FounderLogin() {
     const nav = useNavigate();
     const [step, setStep] = useState('pass');      // pass | otp
-    const [email, setEmail] = useState('');
+    const [ident, setIdent] = useState('');      // بريدٌ أو اسمُ مستخدم — الخادمُ يقبل الاثنين
+    const [otpEmail, setOtpEmail] = useState('');
     const [password, setPassword] = useState('');
     const [otp, setOtp] = useState('');
     const [err, setErr] = useState('');
@@ -30,9 +31,10 @@ export default function FounderLogin() {
     const submitPass = async (e) => {
         e.preventDefault(); setErr(''); setBusy(true);
         try {
-            const { ok, data } = await authFetch('/auth/login', { method: 'POST', body: { email: email.trim(), password } });
-            if (!ok) { setErr(data?.error || data?.message || 'تعذّر الدخول. تحقّق من البريد وكلمة المرور.'); return; }
-            if (data?.requireOtp) { setStep('otp'); setErr(''); }
+            // الخادمُ يسمّي الحقلَ username ويطابقه باسم المستخدم أو البريد معاً
+            const { ok, data } = await authFetch('/auth/login', { method: 'POST', body: { username: ident.trim(), password } });
+            if (!ok) { setErr(data?.error === 'Invalid credentials' ? 'بياناتُ دخولٍ غير صحيحة.' : (data?.error || data?.message || 'تعذّر الدخول.')); return; }
+            if (data?.requireOtp) { setOtpEmail(data.email || ident.trim()); setStep('otp'); setErr(''); }
             else finish(data);
         } catch {
             setErr('تعذّر الاتّصال بالخادم.');
@@ -42,8 +44,9 @@ export default function FounderLogin() {
     const submitOtp = async (e) => {
         e.preventDefault(); setErr(''); setBusy(true);
         try {
+            // نستعمل البريدَ الذي ردّه الخادم: قد يكون المُدخَلُ اسمَ مستخدمٍ لا بريداً
             const { ok, data } = await authFetch('/auth/verify-otp', {
-                method: 'POST', body: { email: email.trim(), otp: otp.trim(), code: otp.trim() },
+                method: 'POST', body: { email: otpEmail, otp: otp.trim() },
             });
             if (!ok) { setErr(data?.error || data?.message || 'رمزٌ غير صحيح أو منتهٍ.'); return; }
             finish(data);
@@ -64,9 +67,9 @@ export default function FounderLogin() {
                             {err && <div className="err" style={{ marginBottom: 14 }}>{err}</div>}
                             <form onSubmit={submitPass}>
                                 <div className="f">
-                                    <label htmlFor="fl-e">البريد الإلكتروني</label>
-                                    <input id="fl-e" type="email" required autoComplete="username"
-                                           value={email} onChange={(e) => setEmail(e.target.value)} />
+                                    <label htmlFor="fl-e">البريد الإلكتروني أو اسم المستخدم</label>
+                                    <input id="fl-e" type="text" required autoComplete="username"
+                                           value={ident} onChange={(e) => setIdent(e.target.value)} />
                                 </div>
                                 <div className="f">
                                     <label htmlFor="fl-p">كلمة المرور</label>
@@ -81,7 +84,7 @@ export default function FounderLogin() {
                     ) : (
                         <>
                             <h1>رمز التحقّق</h1>
-                            <p>أُرسل رمزٌ من ستّ خاناتٍ إلى {email}.</p>
+                            <p>أُرسل رمزٌ من ستّ خاناتٍ إلى {otpEmail}.</p>
                             {err && <div className="err" style={{ marginBottom: 14 }}>{err}</div>}
                             <form onSubmit={submitOtp}>
                                 <div className="f">
