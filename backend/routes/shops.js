@@ -103,6 +103,11 @@ router.get('/search', optionalAuth, shopController.searchShops);
 // عرض جميع المحلات والمرافق للخريطة (عام)
 router.get('/map/all', optionalAuth, shopController.getAllShopsMap);
 
+/* أماكنُ الخريطة كـGeoJSON — يستهلكها محرّكُ بالنوفا والتطبيقاتُ المولَّدة.
+   قبل ‎/:id‎ لئلّا تُقرأ «geojson» معرّفاً. */
+router.get('/geojson', shopController.getPlacesGeoJSON);
+router.get('/vocab', shopController.getPlacesVocab);
+
 /* أقرب المحلّات إلى موضع الصورة — لاختيار وسم المشاركة.
    قبل ‎/:id‎ لئلّا تُقرأ «nearby» معرّفاً */
 router.get('/nearby', authenticateToken, shopController.getNearbyShops);

@@ -10,21 +10,41 @@ const DATA_API = (process.env.PALNOVAA_DATA_API || 'https://data.palnovaa.com/ap
 const ENABLED = String(process.env.PALNOVAA_LIBRARY || '1') !== '0';
 const TIMEOUT = parseInt(process.env.PALNOVAA_LIBRARY_TIMEOUT_MS, 10) || 6000;
 
-/* استعلامُ السياق. مهلةٌ قصيرة: المكتبة مُساعِدةٌ لا شرطٌ للبناء. */
+/* المصدرُ الثاني: أماكنُ خريطة بالنوفا (shops + مرافقُ الجامعات).
+   تعيش في قاعدة التطبيق الرئيس — وهي القاعدةُ نفسُها التي يعمل عليها المحرّك،
+   فالاستعلامُ محلّيٌّ لا شبكيّ. وصاحبُ الخريطة يُحدّثها باستمرار، فتُقرأ حيّةً. */
+const PLACES_API = (process.env.PALNOVAA_PLACES_API || 'https://palnovaa.com/api/shops').replace(/\/+$/, '');
+
+async function resolveMapPlaces(text) {
+    try {
+        const pool = require('../config/database');
+        const vocab = require('../services/placeVocab');
+        return await vocab.resolvePlaces(pool, text);
+    } catch { return null; }      // لا شيءَ هنا يُعطّل البناء
+}
+
+/* استعلامُ السياق. مهلةٌ قصيرة: المكتبة مُساعِدةٌ لا شرطٌ للبناء.
+   المصدرانِ يُسألان بالتوازي، ويكفي أن يُجيب أحدُهما. */
 async function resolveLibrary(text) {
     if (!ENABLED || !text) return null;
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), TIMEOUT);
-    try {
-        const r = await fetch(`${DATA_API}/data/resolve?text=${encodeURIComponent(String(text).slice(0, 1000))}`,
-            { signal: ac.signal, headers: { Accept: 'application/json' } });
-        clearTimeout(t);
-        if (!r.ok) return null;
-        const j = await r.json();
-        if (!j || !j.ok) return null;
-        if (!(j.layers || []).length && !j.place) return null;
-        return j;
-    } catch { clearTimeout(t); return null; }
+    const geo = (async () => {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), TIMEOUT);
+        try {
+            const r = await fetch(`${DATA_API}/data/resolve?text=${encodeURIComponent(String(text).slice(0, 1000))}`,
+                { signal: ac.signal, headers: { Accept: 'application/json' } });
+            clearTimeout(t);
+            if (!r.ok) return null;
+            const j = await r.json();
+            if (!j || !j.ok) return null;
+            if (!(j.layers || []).length && !j.place) return null;
+            return j;
+        } catch { clearTimeout(t); return null; }
+    })();
+
+    const [g, places] = await Promise.all([geo, resolveMapPlaces(text)]);
+    if (!g && !places) return null;
+    return { ...(g || { layers: [], place: null }), places };
 }
 
 /* رابطُ الجلب. تمييزٌ مهمّ:
@@ -45,10 +65,11 @@ const qUrl = (l, place) => {
    وشكلُ الاستجابة وسطرُ الرسم — فلا يخمّن النموذج شيئاً. */
 function buildLibraryInjection(ctx) {
     if (!ctx) return '';
-    const { layers = [], place } = ctx;
-    if (!layers.length && !place) return '';
+    const { layers = [], place, places } = ctx;
+    if (!layers.length && !place && !places) return '';
 
     const L = [];
+    if (!layers.length && !place) return buildPlacesBlock(places, L).join('\n');
     L.push('\n\n[مكتبة بيانات PalNovaa — بياناتٌ جغرافيّةٌ حقيقيّةٌ جاهزة]');
     L.push('مهمّ: استعمل هذه الواجهة لجلب البيانات. لا تخترع بياناتٍ تجريبيّةً لِما هو متاحٌ هنا.');
     L.push('الواجهة مفتوحةٌ بلا مفاتيح وتدعم CORS، وتُعيد GeoJSON مباشرةً.');
@@ -94,7 +115,45 @@ function buildLibraryInjection(ctx) {
     L.push('- لا ترسم حدوداً ولا مساحاتٍ تقريبيّةً من إحداثيّات النقاط (لا دائرةً ولا مُغلَّفاً محدّباً).');
     L.push('  الحدُّ الحقيقيّ يُجلَب من طبقة الحدود أعلاه كمضلّع GeoJSON ويُرسَم كما هو حرفيّاً.');
 
+    buildPlacesBlock(places, L);
     return L.join('\n');
 }
 
-module.exports = { resolveLibrary, buildLibraryInjection, DATA_API };
+/* كتلةُ أماكن الخريطة. مفصولةٌ عن الطبقات عمداً، لأنّ حُجّيّة المصدرَين
+   مختلفة: طبقاتُ GeoMOLG رسميّة، وهذه من إسهام مستخدمي بالنوفا. يجب أن
+   يعرف النموذجُ الفرق فلا يُقدّم محلّاً أضافه مستخدمٌ على أنّه مرجعٌ رسميّ. */
+function buildPlacesBlock(places, L = []) {
+    if (!places || !places.categories || !places.categories.length) return L;
+
+    L.push('\n\n[أماكنُ خريطة بالنوفا — مواقعُ حقيقيّةٌ من إسهام المستخدمين]');
+    L.push('هذه مواقعُ نقطيّةٌ يضيفها مستخدمو بالنوفا على الخريطة الرئيسة، ويُحدَّثون باستمرار.');
+    L.push('مصدرٌ مختلفٌ عن الطبقات الرسميّة أعلاه — استعمله لِما يناسبه ولا تخلط بينهما في الوصف.');
+
+    L.push(`\nالتصنيفاتُ المطابقةُ لهذا الطلب (${places.total} موقعاً):`);
+    places.categories.forEach((c) => {
+        L.push(`• ${c.category} — ${c.count} موقعاً   [${c.via}]`);
+    });
+    if (places.hasDirect && places.categories.some((c) => !c.direct)) {
+        L.push('  الأوّلُ ما سمّاه الطلبُ صراحةً، وما بعده قريبٌ منه — خذ ما يخدم الطلبَ ودعْ ما لا يخدمه.');
+    }
+
+    const cats = places.categories.map((c) => c.category).join(',');
+    L.push('\nرابطٌ جاهزٌ يجلبها كلَّها:');
+    L.push(`  ${PLACES_API}/geojson?category=${encodeURIComponent(cats)}`);
+    L.push('  الجواب: { ok, count, features: [ Feature نقطيّ ] } — الشكلُ نفسُه الذي تعرفه من المكتبة.');
+    L.push('  خصائصُ كلّ معلم: id, name, category, kind (shop|facility), image');
+
+    if (places.concepts && places.concepts.length) {
+        L.push('\nأو بالمفهوم بدل تعداد التصنيفات:');
+        places.concepts.forEach((c) => L.push(`  ${PLACES_API}/geojson?concept=${c.id}        (${c.label})`));
+    }
+    L.push('بارامتراتٌ أخرى: &q=<بحثٌ بالاسم>  &bbox=minLon,minLat,maxLon,maxLat  &limit=2000');
+
+    L.push('\nقواعدُ هذا المصدر:');
+    L.push('- لا تَعِدْ بتغطيةٍ شاملة: هذه ما أضافه المستخدمون، لا سجلٌّ رسميٌّ كامل. لا تكتب «كلُّ وزارات فلسطين».');
+    L.push('- إن كان العددُ صغيراً فاعرضه كما هو ولا تُكمِله ببياناتٍ مختلقة.');
+    L.push('- نقاطٌ بإحداثيّات، فتعمل مباشرةً مع واجهة التوجيه: نطاقُ وصولٍ حول كلّ موقع، أو أقربُ موقعٍ لنقطةٍ ما.');
+    return L;
+}
+
+module.exports = { resolveLibrary, buildLibraryInjection, buildPlacesBlock, DATA_API, PLACES_API };

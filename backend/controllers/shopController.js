@@ -1,6 +1,107 @@
 const pool = require('../config/database');
 const { uploadToCloud, uploadToSupabase } = require('../utils/storage');
 const { expandQuery, sqlNormalize } = require('../utils/searchTerms');
+const vocab = require('../services/placeVocab');
+
+/* ============================================================================
+   أماكنُ الخريطة كـGeoJSON — للمحرّك وللتطبيقات المولَّدة
+   ----------------------------------------------------------------------------
+   شكلُ الجواب مطابقٌ عمداً لمكتبة البيانات ({ ok, count, features }) حتّى لا
+   يتعلّم النموذجُ واجهةً ثانية. عامّةٌ بلا توكِن، وتحترم is_hidden كما يفعل
+   /map/all، فلا تُكشَف أماكنُ لم تكن مكشوفةً أصلاً.
+   ============================================================================ */
+const PLACES_SQL = `
+    SELECT id, name, category, profile_picture AS image, latitude, longitude, 'shop' AS kind
+      FROM shops
+     WHERE is_hidden = FALSE AND latitude IS NOT NULL AND longitude IS NOT NULL
+    UNION ALL
+    SELECT id, name, category, icon AS image, latitude, longitude, 'facility' AS kind
+      FROM university_facilities
+     WHERE latitude IS NOT NULL AND longitude IS NOT NULL`;
+
+const PLACES_SQL_FALLBACK = `
+    SELECT id, name, category, profile_picture AS image, latitude, longitude, 'shop' AS kind
+      FROM shops
+     WHERE is_hidden = FALSE AND latitude IS NOT NULL AND longitude IS NOT NULL`;
+
+// GET /api/shops/geojson?category=وزارة,بلدية | &concept=government | &q=…&bbox=…&limit=
+const getPlacesGeoJSON = async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim();
+        const limit = Math.min(5000, Math.max(1, parseInt(req.query.limit, 10) || 2000));
+
+        const cats = new Set(
+            String(req.query.category || '').split(',').map((s) => s.trim()).filter(Boolean),
+        );
+        // concept=government يُترجَم إلى التصنيفات الموجودة فعلاً تحته
+        const conceptIds = String(req.query.concept || '').split(',').map((s) => s.trim()).filter(Boolean);
+        if (conceptIds.length) {
+            const all = await vocab.loadCategories(pool);
+            for (const row of all) {
+                if (vocab.conceptsOf(row.category).some((c) => conceptIds.includes(c.id))) cats.add(row.category);
+            }
+        }
+
+        let bbox = null;
+        if (req.query.bbox) {
+            const p = String(req.query.bbox).split(',').map(Number);
+            if (p.length === 4 && p.every(Number.isFinite)) bbox = p;   // minLon,minLat,maxLon,maxLat
+        }
+
+        const where = [];
+        const args = [];
+        if (cats.size) { args.push([...cats]); where.push(`p.category = ANY($${args.length})`); }
+        if (q) { args.push(`%${q}%`); where.push(`p.name ILIKE $${args.length}`); }
+        if (bbox) {
+            args.push(bbox[0], bbox[1], bbox[2], bbox[3]);
+            const n = args.length;
+            where.push(`p.longitude BETWEEN $${n - 3} AND $${n - 1} AND p.latitude BETWEEN $${n - 2} AND $${n}`);
+        }
+        args.push(limit);
+
+        const build = (base) => `SELECT * FROM (${base}) p`
+            + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
+            + ` ORDER BY p.name LIMIT $${args.length}`;
+
+        let rows;
+        try { rows = (await pool.query(build(PLACES_SQL), args)).rows; }
+        catch { rows = (await pool.query(build(PLACES_SQL_FALLBACK), args)).rows; }
+
+        return res.json({
+            ok: true,
+            count: rows.length,
+            source: 'أماكن خريطة بالنوفا (إسهامُ المستخدمين)',
+            features: rows.map((r) => ({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [Number(r.longitude), Number(r.latitude)] },
+                properties: {
+                    id: r.id, name: r.name, category: r.category, kind: r.kind, image: r.image || null,
+                },
+            })),
+        });
+    } catch (e) {
+        console.error('getPlacesGeoJSON error:', e);
+        return res.status(500).json({ ok: false, reason: 'تعذّر جلبُ الأماكن' });
+    }
+};
+
+// GET /api/shops/vocab — التصنيفاتُ الحيّةُ ومفاهيمُها (للتشخيص ولواجهة الأدمن)
+const getPlacesVocab = async (_req, res) => {
+    try {
+        const cats = await vocab.loadCategories(pool);
+        return res.json({
+            ok: true,
+            total: cats.reduce((s, r) => s + (r.count || 0), 0),
+            categories: cats.map((r) => ({
+                category: r.category, count: r.count,
+                concepts: vocab.conceptsOf(r.category).map((c) => c.id),
+            })),
+            concepts: vocab.CONCEPTS.map((c) => ({ id: c.id, label: c.label })),
+        });
+    } catch (e) {
+        return res.status(500).json({ ok: false, reason: String(e.message || e) });
+    }
+};
 
 // --- 1. Search Shops ---
 const searchShops = async (req, res) => {
@@ -2536,5 +2637,7 @@ module.exports = {
     getFacilityProfile,
     getPostComments,
     getMunicipalityItems,
-    getShopPanoramas
+    getShopPanoramas,
+    getPlacesGeoJSON,
+    getPlacesVocab
 };
