@@ -210,6 +210,7 @@ export default function FounderPage() {
     const [flip, setFlip] = useState(false);
     const [toast, setToast] = useState('');
     const toastT = useRef(null);
+    const rootRef = useRef(null);   // وعاءُ التمرير — لا النافذة
 
     /* وضعُ التحرير */
     const { checked, admin } = useAdmin();
@@ -251,15 +252,17 @@ export default function FounderPage() {
         return () => { alive = false; };
     }, [slug]);
 
-    useEffect(() => { window.scrollTo(0, 0); }, [view, slug]);
+    useEffect(() => { rootRef.current?.scrollTo({ top: 0, behavior: 'auto' }); }, [view, slug]);
     useEffect(() => { document.title = one?.title || 'محمد حوشية'; }, [one]);
 
     /* ظهورٌ تدريجيٌّ عند التمرير */
     useEffect(() => {
+        const root = rootRef.current;
+        if (!root) return undefined;
         const io = new IntersectionObserver((es) => es.forEach((e) => {
             if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-        }), { threshold: 0.12 });
-        document.querySelectorAll('.fdr .rv:not(.in)').forEach((el) => io.observe(el));
+        }), { root, threshold: 0.12 });
+        root.querySelectorAll('.rv:not(.in)').forEach((el) => io.observe(el));
         return () => io.disconnect();
     }, [view, loading, one, posts.length]);
 
@@ -333,7 +336,7 @@ export default function FounderPage() {
     };
 
     return (
-        <div className="fdr">
+        <div className="fdr" ref={rootRef}>
             {/* ── أيقونات ── */}
             <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
                 <symbol id="fdr-in" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7" /></symbol>
