@@ -19,7 +19,7 @@ const ORIGINS = (process.env.DATA_API_ORIGINS || 'https://palnovaa.com,https://w
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);   // خلف Caddy
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '96mb' }));   // ملفّات GeoJSON المرفوعة
 
 /* CORS يدويّ: لا نضيف اعتماديّةً لأجل بضعة رؤوس */
 app.use((req, res, next) => {

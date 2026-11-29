@@ -48,6 +48,9 @@ export default function DataHub() {
     const [fvList, setFvList] = useState(null);     // { values:[{value,count}], method, exact }
     const [fvPick, setFvPick] = useState([]);
     const [fvQ, setFvQ] = useState('');
+    const [preCount, setPreCount] = useState(null);   // كم سيُرحَّل بالفلتر الحاليّ
+    const [outFields, setOutFields] = useState(null); // null = كلُّ الحقول
+    const [gj, setGj] = useState(null);               // نافذةُ رفع GeoJSON
     const [stats, setStats] = useState(null);        // تمايز حقول الطبقة المحرَّرة
     const poll = useRef(null);
 
@@ -79,6 +82,7 @@ export default function DataHub() {
     const pick = async (layer) => {
         setBusy('describe'); setSel(null); setForm(null);
         setFvField(''); setFvList(null); setFvPick([]); setFvQ('');
+        setPreCount(null); setOutFields(null);
         try {
             const { data } = await api.get('/data/describe', { params: { url: node.url, layer: layer.id }, timeout: 120000 });
             if (!data.ok) throw new Error(data.reason);
@@ -113,6 +117,21 @@ export default function DataHub() {
         } catch (e) { toast(err(e), 'err'); }
         setBusy('');
     };
+
+    /* عدٌّ مسبق: نسأل الخدمةَ كم معلماً يطابق الفلتر قبل أن نبدأ. مؤجَّلٌ
+       نصفَ ثانيةٍ حتّى لا نُرسل طلباً مع كلّ نقرةِ اختيار. */
+    useEffect(() => {
+        if (!sel?.url) { setPreCount(null); return undefined; }
+        let dead = false;
+        const t = setTimeout(async () => {
+            try {
+                const { data } = await api.get('/data/feature-count',
+                    { params: { url: sel.url, where: form?.where || '1=1' }, timeout: 90000 });
+                if (!dead) setPreCount(data?.ok ? data.count : null);
+            } catch { if (!dead) setPreCount(null); }
+        }, 500);
+        return () => { dead = true; clearTimeout(t); };
+    }, [sel?.url, form?.where]);
 
     /* ───── منتقي الفلتر ───── */
     const loadFieldValues = async (fieldName) => {
@@ -161,12 +180,50 @@ export default function DataHub() {
                 where: form.where || '1=1', license: form.license || null,
                 minzoom: Number(form.minzoom) || 10,
                 ...(form.maxFeatures ? { maxFeatures: Number(form.maxFeatures) } : {}),
+                ...(outFields && outFields.length ? { outFields } : {}),
             };
             const { data } = await api.post('/data/migrate', body);
             if (!data.ok) throw new Error(data.reason);
             toast(`أُضيفت المهمّة #${data.job.id} — يلتقطها العامل خلال ثوانٍ`);
             setSel(null); setForm(null);
             loadJobs();
+        } catch (e) { toast(err(e), 'err'); }
+        setBusy('');
+    };
+
+    /* ───── رفعُ GeoJSON كطبقة ───── */
+    const pickGeojson = async (file) => {
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            const feats = Array.isArray(parsed.features) ? parsed.features
+                : (parsed.type === 'Feature' ? [parsed] : null);
+            if (!feats || !feats.length) throw new Error('لا معالمَ في الملفّ — المتوقّع FeatureCollection');
+            /* نقترح الحقولَ وحقلَ الاسم من أوّل معلمٍ له خصائص */
+            const sample = feats.find((f) => f && f.properties && Object.keys(f.properties).length) || {};
+            const keys = Object.keys(sample.properties || {});
+            const guess = keys.find((k) => /(^|_)name|اسم|community|village|town|city/i.test(k)) || '';
+            const base = file.name.replace(/\.(geo)?json$/i, '').toLowerCase()
+                .replace(/[^a-z0-9_-]/g, '_').slice(0, 40) || 'layer';
+            setGj({ file: file.name, geojson: parsed, count: feats.length, keys,
+                slug: base, name_ar: file.name.replace(/\.(geo)?json$/i, ''),
+                category: '', name_field: guess, is_boundary: false, minzoom: 10, replace: false });
+        } catch (e) { toast(e.message || 'ملفٌّ غير صالح', 'err'); }
+    };
+    const uploadGeojson = async () => {
+        if (!gj) return;
+        setBusy('gj');
+        try {
+            const { data } = await api.post('/data/layers/geojson', {
+                slug: gj.slug, name_ar: gj.name_ar, category: gj.category || null,
+                name_field: gj.name_field || null, is_boundary: gj.is_boundary,
+                minzoom: Number(gj.minzoom) || 10, replace: gj.replace,
+                filename: gj.file, geojson: gj.geojson,
+            }, { timeout: 10 * 60 * 1000 });
+            if (!data.ok) throw new Error(data.reason);
+            toast(`أُضيفت «${gj.name_ar}» — ${data.inserted.toLocaleString('en')} معلماً`);
+            setGj(null); loadLayers(); setTab('catalog');
         } catch (e) { toast(err(e), 'err'); }
         setBusy('');
     };
@@ -433,6 +490,58 @@ export default function DataHub() {
                                     <input value={form.where} onChange={(e) => setForm({ ...form, where: e.target.value })}
                                         dir="ltr" placeholder="GOV_A='نابلس'" />
                                 </div>
+
+                                {/* كم سيُرحَّل فعلاً — يُسأل عنه الخادمُ مع كلّ تغيير */}
+                                <div className={`dh-pre ${preCount != null && sel?.count && preCount < sel.count ? 'on' : ''}`}>
+                                    {preCount == null ? <span className="dh-pre-w">يحسب العدد…</span> : (
+                                        <>
+                                            <b>{fmt(preCount)}</b>
+                                            <span>معلماً سيُرحَّل</span>
+                                            {sel?.count != null && (
+                                                <em>من أصل {fmt(sel.count)}
+                                                    {preCount < sel.count && ` · ${Math.round(preCount / sel.count * 100)}%`}</em>
+                                            )}
+                                            {form.maxFeatures && Number(form.maxFeatures) < preCount && (
+                                                <em className="dh-warn">حدُّ المعالم يقصُره إلى {fmt(Number(form.maxFeatures))}</em>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
+
+                                {/* الحقولُ المرحَّلة — أقلُّ حقولٍ يعني نقلاً أخفّ وتخزيناً أصغر */}
+                                <div className="dh-f">
+                                    <label>
+                                        الحقول المرحَّلة
+                                        <button className="dh-mini" onClick={() => setOutFields(
+                                            outFields ? null : (sel?.fields || []).map((f) => f.name))}>
+                                            {outFields ? 'الكلّ' : 'انتقاء'}
+                                        </button>
+                                    </label>
+                                    {!outFields ? (
+                                        <small className="dh-note">كلُّ الحقول ({(sel?.fields || []).length}). انتقِ ما يلزمك فقط للطبقات الضخمة.</small>
+                                    ) : (
+                                        <>
+                                            <div className="dh-of">
+                                                {(sel?.fields || []).map((f) => {
+                                                    const locked = f.name === form.name_field;
+                                                    const on = locked || outFields.includes(f.name);
+                                                    return (
+                                                        <label className={`dh-of-i ${on ? 'on' : ''} ${locked ? 'lk' : ''}`} key={f.name}>
+                                                            <input type="checkbox" checked={on} disabled={locked}
+                                                                onChange={() => setOutFields(on
+                                                                    ? outFields.filter((x) => x !== f.name)
+                                                                    : [...outFields, f.name])} />
+                                                            <span>{f.name}</span>
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                            <small className="dh-note">
+                                                {outFields.length} محدَّد. حقلُ الاسم ومعرّفُ الكائن يُضمّان دائماً.
+                                            </small>
+                                        </>
+                                    )}
+                                </div>
                                 <div className="dh-f2">
                                     <div className="dh-f">
                                         <label>أقلّ تكبيرٍ للبلاطات</label>
@@ -488,6 +597,61 @@ export default function DataHub() {
             </>)}
 
             {/* نافذة تصحيح وصف الطبقة */}
+            {gj && (
+                <div className="dh-modal" onClick={(e) => e.target.classList.contains('dh-modal') && setGj(null)}>
+                    <div className="dh-dlg">
+                        <h3>طبقةٌ من ملفّ<code>{gj.file}</code></h3>
+                        <div className="dh-gj-sum">
+                            <b>{fmt(gj.count)}</b> معلماً · {gj.keys.length} حقلاً
+                        </div>
+
+                        <div className="dh-f">
+                            <label>المعرّف (slug)</label>
+                            <input value={gj.slug} dir="ltr"
+                                onChange={(e) => setGj({ ...gj, slug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '_') })} />
+                        </div>
+                        <div className="dh-f">
+                            <label>الاسم بالعربيّة</label>
+                            <input value={gj.name_ar} onChange={(e) => setGj({ ...gj, name_ar: e.target.value })} />
+                        </div>
+                        <div className="dh-f2">
+                            <div className="dh-f">
+                                <label>حقل الاسم</label>
+                                <select value={gj.name_field} onChange={(e) => setGj({ ...gj, name_field: e.target.value })}>
+                                    <option value="">— بلا اسم —</option>
+                                    {gj.keys.map((k) => <option key={k} value={k}>{k}</option>)}
+                                </select>
+                            </div>
+                            <div className="dh-f">
+                                <label>التصنيف</label>
+                                <select value={gj.category} onChange={(e) => setGj({ ...gj, category: e.target.value })}>
+                                    <option value="">—</option>
+                                    {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                                </select>
+                            </div>
+                        </div>
+
+                        <label className="dh-check">
+                            <input type="checkbox" checked={gj.is_boundary}
+                                onChange={(e) => setGj({ ...gj, is_boundary: e.target.checked })} />
+                            <span><b>طبقةُ حدود</b><small>للمضلّعات فقط — تصير قاطعاً مكانيّاً للبحث والفهرسة.</small></span>
+                        </label>
+                        <label className="dh-check">
+                            <input type="checkbox" checked={gj.replace}
+                                onChange={(e) => setGj({ ...gj, replace: e.target.checked })} />
+                            <span><b>استبدال</b><small>إن وُجدت طبقةٌ بالمعرّف نفسِه، يُستبدَل محتواها بالكامل.</small></span>
+                        </label>
+
+                        <div className="dh-dlg-foot">
+                            <button className="dh-btn" onClick={() => setGj(null)}>إلغاء</button>
+                            <button className="dh-btn primary" disabled={!gj.slug || busy === 'gj'} onClick={uploadGeojson}>
+                                {busy === 'gj' ? <span className="dh-spin" /> : 'أضِف إلى المكتبة'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {edit && (
                 <div className="dh-modal" onClick={(e) => e.target.classList.contains('dh-modal') && setEdit(null)}>
                     <div className="dh-dlg">
@@ -626,7 +790,15 @@ export default function DataHub() {
             {/* ============ المكتبة ============ */}
             {tab === 'catalog' && (
                 <section className="dh-cat">
-                    {!layers.length && <div className="dh-empty">لا طبقاتٍ بعد — رحّل أوّل طبقةٍ من تبويب «استيراد».</div>}
+                    <div className="dh-cat-bar">
+                        <span>{layers.length} طبقة · {fmt(layers.reduce((a, l) => a + (l.feature_count || 0), 0))} معلم</span>
+                        <label className="dh-btn primary dh-up">
+                            <input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden
+                                onChange={(e) => { pickGeojson(e.target.files?.[0]); e.target.value = ''; }} />
+                            + أضِف طبقة GeoJSON
+                        </label>
+                    </div>
+                    {!layers.length && <div className="dh-empty">لا طبقاتٍ بعد — رحّل أوّل طبقةٍ من تبويب «استيراد»، أو ارفع ملفّ GeoJSON.</div>}
                     {layers.map((l) => (
                         <div className="dh-cat-row" key={l.slug}>
                             <div className="dh-cat-main">

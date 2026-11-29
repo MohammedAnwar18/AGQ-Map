@@ -45,7 +45,7 @@ async function insertBatch(client, layerId, nameField, features) {
 
     const r = await client.query(
         `INSERT INTO geo_features (layer_id, name, props, geom)
-         SELECT $1, t.n, t.p::jsonb, ST_SetSRID(ST_GeomFromGeoJSON(t.g), 4326)
+         SELECT $1, t.n, t.p::jsonb, ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON(t.g), 4326))
          FROM unnest($2::text[], $3::text[], $4::text[]) AS t(n, p, g)
          WHERE t.g IS NOT NULL`,
         [layerId, names, props, geoms]);
@@ -102,6 +102,11 @@ async function runJob(jobId, { onProgress } = {}) {
             where: src.where || '1=1',
             pageSize: Math.min(desc.maxRecordCount || 2000, 2000),
             maxFeatures: src.maxFeatures || Infinity,
+            /* نضمّ معرّفَ الكائن وحقلَ الاسم قسراً: بدون الأوّل يضطرب الترقيم،
+               وبدون الثاني تُرحَّل الطبقةُ بلا أسماءٍ فينكسر البحثُ والفهرسة. */
+            outFields: src.outFields
+                ? [...new Set([desc.objectIdField, src.name_field, ...src.outFields].filter(Boolean))]
+                : null,
         })) {
             done += await insertBatch(client, layerId, src.name_field, page);
             batches++;

@@ -358,7 +358,7 @@ router.post('/layers/:slug/features', authenticateToken, isAdmin, async (req, re
             try {
                 await client.query(
                     `INSERT INTO geo_features (layer_id, name, props, geom)
-                     VALUES ($1, $2, $3::jsonb, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326))`,
+                     VALUES ($1, $2, $3::jsonb, ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON($4), 4326)))`,
                     [layerId, nm, JSON.stringify(props), JSON.stringify(f.geometry)]);
                 n++;
             } catch { skipped++; }
@@ -658,6 +658,16 @@ router.get('/describe', authenticateToken, isAdmin, async (req, res) => {
 /* POST /api/data/migrate — إضافةُ مهمّةِ ترحيلٍ إلى الطابور
    { slug, serviceUrl, layerId, name_ar?, category?, name_field?, is_boundary?,
      where?, license?, minzoom?, maxFeatures? }                                   */
+/* كم معلماً سيُرحَّل بهذا الفلتر — يُحدَّث حيّاً مع كلّ اختيار */
+router.get('/feature-count', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        const url = (req.query.url || '').toString().trim();
+        if (!url) return bad(res, 400, 'أرسِل url');
+        const count = await arc.countWhere(url, (req.query.where || '1=1').toString());
+        return res.json({ ok: true, count });
+    } catch (e) { return bad(res, 502, String(e.message || e)); }
+});
+
 /* قيمُ حقلٍ في خدمةٍ خارجيّة — ليبني المستخدمُ الفلترَ بالاختيار لا بالكتابة */
 router.get('/field-values', authenticateToken, isAdmin, async (req, res) => {
     try {
@@ -667,6 +677,84 @@ router.get('/field-values', authenticateToken, isAdmin, async (req, res) => {
         const out = await arc.fieldValues(url, field, { limit: Math.min(num(req.query.limit, 500), 2000) });
         return res.json({ ok: true, ...out });
     } catch (e) { return bad(res, 502, String(e.message || e)); }
+});
+
+/* ===================== رفعُ GeoJSON مباشرةً =====================
+   لا كلَّ البيانات تأتي من ArcGIS. ملفٌّ واحدٌ يصير طبقةً في المكتبة
+   بالمسار نفسِه الذي يسلكه الترحيل، فتعمل عليها الفهرسةُ والبلاطاتُ
+   والاستعلامُ بلا استثناء. */
+router.post('/layers/geojson', authenticateToken, isAdmin, async (req, res) => {
+    const client = await pool.connect();
+    try {
+        await ensureSchema();
+        const b = req.body || {};
+        const slug = String(b.slug || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        if (!slug) return bad(res, 400, 'slug مطلوب');
+
+        const gj = b.geojson;
+        const feats = gj && (Array.isArray(gj.features) ? gj.features
+            : (gj.type === 'Feature' ? [gj] : null));
+        if (!feats || !feats.length) return bad(res, 400, 'لم أجد معالمَ في الملفّ — المتوقّع FeatureCollection');
+
+        const withGeom = feats.filter((f) => f && f.geometry && f.geometry.type);
+        if (!withGeom.length) return bad(res, 400, 'كلُّ المعالم بلا هندسة');
+
+        /* الحقول: اتّحادُ مفاتيح أوّل ألف معلمٍ — يكفي لتخمينٍ أمين */
+        const keys = new Map();
+        withGeom.slice(0, 1000).forEach((f) => {
+            Object.entries(f.properties || {}).forEach(([k, v]) => {
+                if (!keys.has(k)) keys.set(k, typeof v === 'number' ? 'Double' : 'String');
+            });
+        });
+        const fields = [...keys.entries()].map(([name, type]) => ({ name, alias: name, type }));
+        const nameField = b.name_field && keys.has(b.name_field) ? b.name_field : null;
+        const gtype = withGeom[0].geometry.type.replace(/^Multi/, '');
+
+        const exists = await client.query('SELECT id FROM geo_layers WHERE slug = $1', [slug]);
+        if (exists.rows.length && !b.replace) {
+            return bad(res, 409, 'طبقةٌ بهذا المعرّف موجودة — فعّل «استبدال» لتحلّ محلّها');
+        }
+
+        await client.query('BEGIN');
+        const lr = await client.query(
+            `INSERT INTO geo_layers (slug, name_ar, name_en, category, geometry_type, fields,
+                                     source, license, is_boundary, name_field, minzoom, status)
+             VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,'building')
+             ON CONFLICT (slug) DO UPDATE SET
+               name_ar=EXCLUDED.name_ar, category=EXCLUDED.category,
+               geometry_type=EXCLUDED.geometry_type, fields=EXCLUDED.fields,
+               source=EXCLUDED.source, license=EXCLUDED.license,
+               is_boundary=EXCLUDED.is_boundary, name_field=EXCLUDED.name_field,
+               minzoom=EXCLUDED.minzoom, status='building', updated_at=now()
+             RETURNING id`,
+            [slug, b.name_ar || slug, b.name_en || null, b.category || null, gtype,
+             JSON.stringify(fields), JSON.stringify({ kind: 'geojson', filename: b.filename || null }),
+             b.license || null, !!b.is_boundary, nameField,
+             Number.isFinite(b.minzoom) ? b.minzoom : 10]);
+        const layerId = lr.rows[0].id;
+        await client.query('DELETE FROM geo_features WHERE layer_id = $1', [layerId]);
+
+        let done = 0;
+        for (let i = 0; i < withGeom.length; i += 1000) {
+            done += await jobs.insertBatch(client, layerId, nameField, withGeom.slice(i, i + 1000));
+        }
+
+        const ext = await client.query(
+            `SELECT ST_XMin(e) xmin, ST_YMin(e) ymin, ST_XMax(e) xmax, ST_YMax(e) ymax
+             FROM (SELECT ST_Extent(geom) e FROM geo_features WHERE layer_id = $1) t`, [layerId]);
+        await client.query(
+            `UPDATE geo_layers SET feature_count = $2, extent = $3::jsonb, status = 'ready', updated_at = now()
+             WHERE id = $1`,
+            [layerId, done, JSON.stringify(ext.rows[0] || {})]);
+        await client.query('COMMIT');
+
+        return res.json({ ok: true, slug, inserted: done,
+            skipped: feats.length - withGeom.length, fields: fields.map((f) => f.name),
+            geometry_type: gtype, name_field: nameField });
+    } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        return bad(res, 500, String(e.message || e));
+    } finally { client.release(); }
 });
 
 router.post('/migrate', authenticateToken, isAdmin, async (req, res) => {
@@ -687,6 +775,7 @@ router.post('/migrate', authenticateToken, isAdmin, async (req, res) => {
             name_field: b.name_field || null, is_boundary: !!b.is_boundary,
             license: b.license || null, minzoom: Number.isFinite(b.minzoom) ? b.minzoom : 10,
             maxFeatures: Number.isFinite(b.maxFeatures) ? b.maxFeatures : undefined,
+            outFields: Array.isArray(b.outFields) && b.outFields.length ? b.outFields.slice(0, 80) : null,
         };
         const r = await pool.query(
             `INSERT INTO geo_jobs (layer_slug, source, created_by) VALUES ($1,$2::jsonb,$3)

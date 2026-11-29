@@ -91,13 +91,18 @@ async function describeLayer(serviceUrl, layerId) {
 
 /* ---- السحب المُرقَّم: يُسلّم دفعاتٍ عبر onBatch بدل تجميع كلّ شيءٍ في الذاكرة ----
    نرقّم بـresultOffset ما أمكن؛ وإن لم يدعمه الخادم نرقّم بمعرّفات الكائنات. */
-async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFeatures = Infinity } = {}) {
+async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFeatures = Infinity, outFields = null } = {}) {
     const base = clean(layerUrl);
     const w = encodeURIComponent(where || '1=1');
+    /* حقولٌ منتقاةٌ تُقلّل حجمَ النقل كثيراً على الطبقات الضخمة. نُبقي معرّف
+       الكائن دائماً وإلّا اضطرب الترقيم بين الصفحات. و* حين لا يُحدَّد شيء. */
+    const of = Array.isArray(outFields) && outFields.length
+        ? encodeURIComponent([...new Set(outFields)].join(','))
+        : '*';
     let offset = 0, yielded = 0, guard = 0;
 
     while (guard++ < 5000 && yielded < maxFeatures) {
-        const url = `${base}/query?where=${w}&outFields=*&outSR=4326&f=geojson&returnGeometry=true`
+        const url = `${base}/query?where=${w}&outFields=${of}&outSR=4326&f=geojson&returnGeometry=true&returnZ=false&returnM=false`
             + `&resultOffset=${offset}&resultRecordCount=${pageSize}`;
         const j = await getJSON(url);
         const feats = Array.isArray(j.features) ? j.features : [];
@@ -169,4 +174,16 @@ async function fieldValues(layerUrl, field, { limit = 500, sample = 4000 } = {})
     return { field: f, values, method: 'sample', exact: false, sampled: (j.features || []).length };
 }
 
-module.exports = { discover, describeLayer, fetchFeatures, fieldValues, getJSON };
+/* عددُ المعالم المطابقة لفلترٍ — ليرى المستخدمُ كم سيُرحَّل قبل أن يبدأ */
+async function countWhere(layerUrl, where) {
+    const u = clean(layerUrl).replace(/\/query.*$/i, '');
+    const j = await getJSON(
+        `${u}/query?where=${encodeURIComponent(where || '1=1')}&returnCountOnly=true&f=json`,
+        { timeoutMs: 90000 });
+    if (j && j.error) throw new Error(j.error.message || 'خطأٌ من الخادم');
+    const c = j.count != null ? j.count : (j.properties && j.properties.count);
+    if (c == null) throw new Error('الخادمُ لا يدعم عدَّ النتائج');
+    return Number(c);
+}
+
+module.exports = { discover, describeLayer, fetchFeatures, fieldValues, countWhere, getJSON };
