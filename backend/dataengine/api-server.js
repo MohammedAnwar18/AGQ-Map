@@ -21,10 +21,22 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);   // خلف Caddy
 app.use(express.json({ limit: '96mb' }));   // ملفّات GeoJSON المرفوعة
 
-/* CORS يدويّ: لا نضيف اعتماديّةً لأجل بضعة رؤوس */
+/* CORS يدويّ: لا نضيف اعتماديّةً لأجل بضعة رؤوس.
+   كان هذا يسمح لـpalnovaa.com وحدها، فكانت التطبيقاتُ المولَّدةُ محجوبةً تماماً:
+   المنشورةُ تعيش على <slug>.palnovaa.com، والمعاينةُ في إطارٍ مقيَّدٍ بلا
+   allow-same-origin فتُرسل Origin: null. كلتاهما كانت تفشل في كلّ متصفّح.
+   البياناتُ عامّةٌ أصلاً (طلبٌ بلا Origin يأخذ `*`)، فالتوسيعُ لا يكشف جديداً —
+   لكنّه يُحيي المكتبةَ والتوجيهَ في الاستعمال الحقيقيّ.
+   المساراتُ الإداريّةُ تبقى محميّةً بـJWT لا بالأصل، ولا نستعمل الكوكيز
+   (ولا نضع Allow-Credentials) فلا بابَ لتزوير الطلبات. */
+const SUBDOMAIN = /^https:\/\/[a-z0-9-]+\.palnovaa\.com$/i;
 app.use((req, res, next) => {
     const origin = req.headers.origin;
-    const allowed = !origin || ORIGINS.includes(origin) || /^http:\/\/localhost(:\d+)?$/.test(origin);
+    const allowed = !origin
+        || origin === 'null'                       // إطارُ المعاينة المقيَّد
+        || ORIGINS.includes(origin)
+        || SUBDOMAIN.test(origin)                  // التطبيقاتُ المنشورة
+        || /^http:\/\/localhost(:\d+)?$/.test(origin);
     if (allowed && origin) res.set('Access-Control-Allow-Origin', origin);
     else if (!origin) res.set('Access-Control-Allow-Origin', '*');
     res.set('Vary', 'Origin');
@@ -45,6 +57,7 @@ app.get('/health', async (_req, res) => {
 });
 
 app.use('/api/data', require('../routes/data'));
+app.use('/api/route', require('../routes/route'));   // التوجيه ونطاقاتُ الوصول — وسيطُ Valhalla
 
 app.use((req, res) => res.status(404).json({ ok: false, reason: 'مسارٌ غير معروف: ' + req.path }));
 
