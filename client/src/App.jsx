@@ -11,6 +11,7 @@ const Support = React.lazy(() => import('./pages/Support'));
 const PublishedView = React.lazy(() => import('./pages/PublishedView'));
 const DigitalLetterView = React.lazy(() => import('./pages/DigitalLetterView'));
 const GraduationEvent = React.lazy(() => import('./pages/GraduationEvent'));
+const FounderPage = React.lazy(() => import('./pages/FounderPage'));
 const GeoportalDesigner = React.lazy(() => import('./pages/GeoportalDesigner'));
 const GeoportalViewer = React.lazy(() => import('./pages/GeoportalViewer'));
 const PalNovaaForesightPage = React.lazy(() => import('./pages/PalNovaaForesightPage'));
@@ -163,6 +164,10 @@ function App() {
                         <Route path="/l/:slug" element={<DigitalLetterView />} />
                         <Route path="/enas-graduation" element={<GraduationEvent />} />
                         <Route path="/walid-sheikha" element={<WeddingInvite />} />
+                        {/* صفحة المؤسِّس ومدوّنتها — خارج هيكل التطبيق، لها شريطُها وتذييلُها */}
+                        <Route path="/founder" element={<FounderPage />} />
+                        <Route path="/founder/blog" element={<FounderPage />} />
+                        <Route path="/founder/blog/:slug" element={<FounderPage />} />
 
                     {/* All other routes inside AuthProvider */}
                     <Route path="*" element={

@@ -9,6 +9,7 @@ const DataHub = React.lazy(() => import('../components/datahub/DataHub'));
 
 import './AdminDashboard.css';
 import AdminDigitalLetters from './AdminDigitalLetters';
+import AdminFounder from './AdminFounder';
 import OrbisControlCenter from '../components/OrbisControlCenter';
 import OrbisMobileLens from '../components/OrbisMobileLens';
 import GeoportalDesigner from './GeoportalDesigner';
@@ -417,6 +418,7 @@ const AdminDashboard = () => {
                         { id: 'rasters', icon: '🖼️', label: 'راستر — طبقات الخريطة' },
                         { id: 'notifications', icon: '📢', label: 'إرسال إشعارات' },
                         { id: 'letters', icon: '✉️', label: 'أظرف ودعوات 3D' },
+                        { id: 'founder', icon: '🪪', label: 'صفحة المؤسِّس' },
                         { id: 'event-photos', icon: '📸', label: 'صور الفعاليات/الدعوات' },
                         { id: 'palnovaa-orbis', icon: '🛰️', label: 'PalNovaa Orbis' },
                     ].map(tab => (
@@ -452,6 +454,7 @@ const AdminDashboard = () => {
                                             activeTab === 'data' ? 'إدارة المحتوى والبيانات' :
                                                 activeTab === 'files' ? 'مكتبة الوسائط' :
                                                     activeTab === 'notifications' ? 'إرسال التنبيهات والبرودكاست' :
+                                                            activeTab === 'founder' ? 'صفحة المؤسِّس — المقالات والملف الشخصي' :
                                                             activeTab === 'letters' ? 'إدارة الأظرف والدعوات الرقمية' :
                                                                 activeTab === 'event-photos' ? 'إدارة صور ألبوم الفعاليات والدعوات' :
                                                                     activeTab === 'datahub' ? 'مكتبة البيانات الجغرافيّة — ترحيل وفهرسة' :
@@ -1417,6 +1420,10 @@ const AdminDashboard = () => {
 
 
                 {/* Digital Letters Management */}
+                {activeTab === 'founder' && (
+                    <AdminFounder />
+                )}
+
                 {activeTab === 'letters' && (
                     <AdminDigitalLetters />
                 )}
