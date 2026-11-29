@@ -288,10 +288,12 @@ export default function FounderPage() {
     }, [view, roles.join('|')]);
 
     const P = profile || {};
-    /* سطران في العنوان الكبير: ما قبل الكلمة الأخيرة، ثمّ الكلمة الأخيرة */
+    /* العنوانُ الكبير: اسمٌ من كلمتين يبقى سطراً واحداً («محمد حوشية» يُقرأ
+       هكذا)، وثلاثُ كلماتٍ فأكثر تُقسَم: ما قبل الأخيرة، ثمّ الأخيرة. */
     const nameLines = useMemo(() => {
-        const w = String(P.name || 'محمد أنور حوشية').trim().split(/\s+/).filter(Boolean);
-        return w.length > 1 ? [w.slice(0, -1).join(' '), w[w.length - 1]] : w;
+        const w = String(P.name || 'محمد حوشية').trim().split(/\s+/).filter(Boolean);
+        if (w.length <= 2) return [w.join(' ')];
+        return [w.slice(0, -1).join(' '), w[w.length - 1]];
     }, [P.name]);
     const cats = useMemo(() => ['الكل', ...new Set(posts.map((p) => p.cat).filter(Boolean))], [posts]);
     const drafts = useMemo(() => posts.filter((p) => p.status === 'draft').length, [posts]);

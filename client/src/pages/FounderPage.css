@@ -60,7 +60,10 @@
 .fdr .hello{display:inline-flex;align-items:center;gap:10px;font-size:15px;border:1px solid var(--line);border-radius:999px;padding:6px 14px 6px 8px;background:var(--bg)}
 .fdr .dot{width:8px;height:8px;border-radius:50%;background:var(--ink);animation:fdr-pulse 1.8s infinite}
 @keyframes fdr-pulse{50%{opacity:.25}}
-.fdr .name{font-size:clamp(46px,8.4vw,104px);font-weight:700;letter-spacing:-.01em;margin:22px 0 6px;line-height:1.02}
+.fdr .name{font-size:clamp(40px,8.4vw,104px);font-weight:700;letter-spacing:-.01em;margin:22px 0 6px;
+  /* 1.02 كان يقصّ نزولَ الحروف العربيّة (ح، و، ي) لأنّ الـspan عليه
+     overflow:hidden لأجل حركة الظهور. العربيّةُ تحتاج صندوقَ سطرٍ أوسع. */
+  line-height:1.28}
 .fdr .name span{display:block;overflow:hidden}
 .fdr .name span i{display:block;font-style:normal;transform:translateY(105%);animation:fdr-up .9s cubic-bezier(.2,.8,.2,1) forwards}
 .fdr .name span:nth-child(2) i{animation-delay:.12s}
