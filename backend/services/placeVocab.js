@@ -150,7 +150,14 @@ const detectConcepts = (text) => {
  * حلُّ الطلب إلى تصنيفاتٍ حقيقيّةٍ موجودةٍ في القاعدة.
  * يُعيد null إن لم يُذكَر شيءٌ — فلا نحقن ضجيجاً في البرومبت.
  */
-async function resolvePlaces(pool, text) {
+const PLACES_UNION = `
+    SELECT category, latitude, longitude FROM shops
+     WHERE is_hidden = FALSE AND latitude IS NOT NULL AND longitude IS NOT NULL
+    UNION ALL
+    SELECT category, latitude, longitude FROM university_facilities
+     WHERE latitude IS NOT NULL AND longitude IS NOT NULL`;
+
+async function resolvePlaces(pool, text, bbox) {
     if (!pool || !text) return null;
     const cats = await loadCategories(pool);
     if (!cats.length) return null;
@@ -182,6 +189,22 @@ async function resolvePlaces(pool, text) {
     }
 
     if (!picked.size) return null;
+
+    /* كم من هذه المواقع يقع داخل المنطقة التي ذكرها الطلب؟
+       أغلبُ أماكن الخريطة اليوم في رام الله، فطلبُ «وزارات نابلس» كان
+       سيُظهِر دبابيسَ رام الله منسوبةً إلى نابلس. نحسب العددَ الصادقَ هنا
+       ليقوله النموذجُ بدل أن يُخطئ به. */
+    let inPlace = null;
+    if (bbox && bbox.length === 4 && bbox.every(Number.isFinite)) {
+        try {
+            const r = await pool.query(
+                `SELECT count(*)::int n FROM (${PLACES_UNION}) p
+                  WHERE p.category = ANY($1)
+                    AND p.longitude BETWEEN $2 AND $4 AND p.latitude BETWEEN $3 AND $5`,
+                [[...picked.keys()], bbox[0], bbox[1], bbox[2], bbox[3]]);
+            inPlace = r.rows[0].n;
+        } catch { inPlace = null; }
+    }
     // الصريحُ أوّلاً ثمّ الأكثرُ عدداً — فيرى النموذجُ ما طُلب بالضبط في الصدارة
     const list = [...picked.values()].sort((a, b) =>
         (b.direct ? 1 : 0) - (a.direct ? 1 : 0) || (b.count || 0) - (a.count || 0));
@@ -189,6 +212,8 @@ async function resolvePlaces(pool, text) {
         categories: list,
         total: list.reduce((s, r) => s + (r.count || 0), 0),
         hasDirect: list.some((r) => r.direct),
+        inPlace,
+        bbox: inPlace === null ? null : bbox,
         concepts: concepts.map((c) => ({ id: c.id, label: c.label })),
     };
 }

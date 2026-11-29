@@ -606,7 +606,8 @@ router.get('/resolve', async (req, res) => {
               الأصغر مساحةً يفوز عند التعادل — «بيتا» أدقّ من «نابلس». */
         const pr = await pool.query(
             `SELECT f.id, f.name, l.slug AS layer, similarity(f.name, w) AS score,
-                    round(ST_Area(f.geom::geography)/1000000.0)::int AS area_km2
+                    round(ST_Area(f.geom::geography)/1000000.0)::int AS area_km2,
+                    ARRAY[ST_XMin(f.geom), ST_YMin(f.geom), ST_XMax(f.geom), ST_YMax(f.geom)] AS bbox
              FROM geo_features f
              JOIN geo_layers l ON l.id = f.layer_id, unnest($1::text[]) AS w
              WHERE l.is_boundary = TRUE AND f.name IS NOT NULL AND similarity(f.name, w) > 0.55

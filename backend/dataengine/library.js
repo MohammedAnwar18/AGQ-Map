@@ -15,34 +15,36 @@ const TIMEOUT = parseInt(process.env.PALNOVAA_LIBRARY_TIMEOUT_MS, 10) || 6000;
    فالاستعلامُ محلّيٌّ لا شبكيّ. وصاحبُ الخريطة يُحدّثها باستمرار، فتُقرأ حيّةً. */
 const PLACES_API = (process.env.PALNOVAA_PLACES_API || 'https://palnovaa.com/api/shops').replace(/\/+$/, '');
 
-async function resolveMapPlaces(text) {
+async function resolveMapPlaces(text, bbox) {
     try {
         const pool = require('../config/database');
         const vocab = require('../services/placeVocab');
-        return await vocab.resolvePlaces(pool, text);
+        return await vocab.resolvePlaces(pool, text, bbox);
     } catch { return null; }      // لا شيءَ هنا يُعطّل البناء
 }
 
 /* استعلامُ السياق. مهلةٌ قصيرة: المكتبة مُساعِدةٌ لا شرطٌ للبناء.
-   المصدرانِ يُسألان بالتوازي، ويكفي أن يُجيب أحدُهما. */
+   الطبقاتُ أوّلاً لأنّها تُعطي حدودَ المنطقة المذكورة، ثمّ تُسأل الأماكنُ
+   داخل تلك الحدود — فنعرف كم منها يقع فعلاً في المنطقة المطلوبة.
+   استعلامُ الأماكن محلّيٌّ بميلي‌ثانية، فالتسلسلُ لا يكلّف شيئاً. */
 async function resolveLibrary(text) {
     if (!ENABLED || !text) return null;
-    const geo = (async () => {
-        const ac = new AbortController();
-        const t = setTimeout(() => ac.abort(), TIMEOUT);
-        try {
-            const r = await fetch(`${DATA_API}/data/resolve?text=${encodeURIComponent(String(text).slice(0, 1000))}`,
-                { signal: ac.signal, headers: { Accept: 'application/json' } });
-            clearTimeout(t);
-            if (!r.ok) return null;
-            const j = await r.json();
-            if (!j || !j.ok) return null;
-            if (!(j.layers || []).length && !j.place) return null;
-            return j;
-        } catch { clearTimeout(t); return null; }
-    })();
 
-    const [g, places] = await Promise.all([geo, resolveMapPlaces(text)]);
+    let g = null;
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), TIMEOUT);
+    try {
+        const r = await fetch(`${DATA_API}/data/resolve?text=${encodeURIComponent(String(text).slice(0, 1000))}`,
+            { signal: ac.signal, headers: { Accept: 'application/json' } });
+        clearTimeout(t);
+        if (r.ok) {
+            const j = await r.json();
+            if (j && j.ok && ((j.layers || []).length || j.place)) g = j;
+        }
+    } catch { clearTimeout(t); }
+
+    const bbox = g && g.place && Array.isArray(g.place.bbox) ? g.place.bbox.map(Number) : null;
+    const places = await resolveMapPlaces(text, bbox);
     if (!g && !places) return null;
     return { ...(g || { layers: [], place: null }), places };
 }
@@ -137,9 +139,21 @@ function buildPlacesBlock(places, L = []) {
         L.push('  الأوّلُ ما سمّاه الطلبُ صراحةً، وما بعده قريبٌ منه — خذ ما يخدم الطلبَ ودعْ ما لا يخدمه.');
     }
 
+    /* الصدقُ الجغرافيّ: أغلبُ أماكن الخريطة اليوم في رام الله. فإن ذُكرت
+       منطقةٌ أخرى وجب أن يعرف النموذجُ أنّ لا شيءَ فيها، فلا ينسب دبابيسَ
+       مدينةٍ إلى مدينةٍ أخرى. */
+    const bq = places.bbox ? `&bbox=${places.bbox.map((n) => Number(n).toFixed(5)).join(',')}` : '';
+    if (places.inPlace === 0) {
+        L.push('\n⚠ لا شيءَ من هذه المواقع يقع داخل المنطقة المذكورة في الطلب — كلُّها خارجها.');
+        L.push('  فلا تعرضها على أنّها مواقعُ تلك المنطقة. إمّا أن تبني على الطبقات الرسميّة أعلاه،');
+        L.push('  وإمّا أن تذكر في ردّك النصّيّ (لا في الواجهة) أنّ خريطةَ بالنوفا لا تغطّي هذه المنطقة بعد.');
+    } else if (places.inPlace > 0 && places.inPlace < places.total) {
+        L.push(`\nداخل المنطقة المذكورة منها ${places.inPlace} فقط من ${places.total}. استعمل bbox أدناه لتقتصر عليها.`);
+    }
+
     const cats = places.categories.map((c) => c.category).join(',');
     L.push('\nرابطٌ جاهزٌ يجلبها كلَّها:');
-    L.push(`  ${PLACES_API}/geojson?category=${encodeURIComponent(cats)}`);
+    L.push(`  ${PLACES_API}/geojson?category=${encodeURIComponent(cats)}${bq}`);
     L.push('  الجواب: { ok, count, features: [ Feature نقطيّ ] } — الشكلُ نفسُه الذي تعرفه من المكتبة.');
     L.push('  خصائصُ كلّ معلم: id, name, category, kind (shop|facility), image');
 
