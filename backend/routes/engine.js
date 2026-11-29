@@ -11,6 +11,7 @@ const { PutObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } = require(
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { r2Client } = require('../config/r2');
 const { detectSkills, buildSkillsContext, TEMPLATES } = require('../engine-skills');
+const insight = require('../services/engineInsight');
 const geojsonvt = require('geojson-vt');
 const vtpbf = require('vt-pbf');
 let _geotiff = null;                        // تحميل كسول (حزمة ESM) لتفادي كسر تهيئة الدالّة
@@ -261,6 +262,8 @@ function ensureTable() {
                     created_at TIMESTAMPTZ DEFAULT now()
                 );`);
             await pool.query(`CREATE INDEX IF NOT EXISTS idx_engine_versions_proj ON engine_versions(project_id);`);
+            // لقطةُ مشروعٍ موسّعٍ بلا ملفّاتها ناقصة: استعادتُها كانت تُسطّحه إلى ملفٍّ واحد
+            await pool.query(`ALTER TABLE engine_versions ADD COLUMN IF NOT EXISTS files JSONB;`);
             await pool.query(`
                 CREATE TABLE IF NOT EXISTS engine_datasets (
                     id SERIAL PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
@@ -366,11 +369,13 @@ async function publishFilesToR2(slug, files) {
 /* ---- نُسَخ: لقطة قبل التغيير + تقليم ---- */
 async function snapshot(projectId, label) {
     try {
-        const r = await pool.query('SELECT html, title, summary FROM engine_projects WHERE id=$1', [projectId]);
+        const r = await pool.query('SELECT html, title, summary, files FROM engine_projects WHERE id=$1', [projectId]);
         if (!r.rows.length || !r.rows[0].html) return;
         const p = r.rows[0];
-        await pool.query('INSERT INTO engine_versions (project_id, html, title, summary, label) VALUES ($1,$2,$3,$4,$5)',
-            [projectId, p.html, p.title, p.summary, label || null]);
+        await pool.query(
+            'INSERT INTO engine_versions (project_id, html, title, summary, label, files) VALUES ($1,$2,$3,$4,$5,$6::jsonb)',
+            [projectId, p.html, p.title, p.summary, label || null,
+             p.files && typeof p.files === 'object' ? JSON.stringify(p.files).slice(0, 8000000) : null]);
         await pool.query(
             `DELETE FROM engine_versions WHERE project_id=$1 AND id NOT IN
              (SELECT id FROM engine_versions WHERE project_id=$1 ORDER BY id DESC LIMIT $2)`,
@@ -1295,7 +1300,8 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
                     layers: (lib.layers || []).map((l) => ({ slug: l.slug, name: l.name, count: l.count })) });
             }
         }
-        if (KIT_ON && isGeoportal(prompt)) { prompt += '\n\n' + GEO_LINES.join('\n'); send({ type: 'template', name: 'geoportal' }); }
+        let usedGeoportal = false;
+        if (KIT_ON && isGeoportal(prompt)) { prompt += '\n\n' + GEO_LINES.join('\n'); usedGeoportal = true; send({ type: 'template', name: 'geoportal' }); }
 
         // ـــ خطّ الإنتاج ـــ المخطّط والتصميم للبناء الجديد فقط؛ التعديل يتخطّاهما توفيراً للتوكِنز.
         // وهما مستقلّان ⇒ ننفّذهما بالتوازي فنكلّف أطولَهما لا مجموعَهما. والمخطّط
@@ -1329,11 +1335,23 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
         const { text, usage } = await streamModel(KEY, prompt, curHtml, (t) => send({ type: 'delta', text: t }), skillsCtx, design, (t) => send({ type: 'think', text: t }));
         send({ type: 'stage', id: 'test' });
         const elapsed = Date.now() - t0;
-        if (looksLooped(text)) { send({ type: 'error', reason: 'دخل الموديل في حلقة تكرار (شائع في الموديلات المجّانيّة). أعِد المحاولة، أو استخدم موديلاً أقوى مثل Claude.' }); return res.end(); }
+        if (looksLooped(text)) {
+            await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
+                expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal, streamed: true,
+                elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
+                message: 'حلقةُ تكرارٍ في مخرَج الموديل (looped output)' });
+            send({ type: 'error', reason: 'دخل الموديل في حلقة تكرار (شائع في الموديلات المجّانيّة). أعِد المحاولة، أو استخدم موديلاً أقوى مثل Claude.' }); return res.end();
+        }
         const out = expanded
           ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
           : (curHtml ? applyEdits(text, curHtml, prompt) : parseGenerated(text, prompt));
-        if (!out.html || out.html.length < 60) { send({ type: 'error', reason: 'no_html' }); return res.end(); }
+        if (!out.html || out.html.length < 60) {
+            await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
+                mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
+                streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
+                message: 'الموديلُ لم يُخرِج مستنداً صالحاً (no_html)' });
+            send({ type: 'error', reason: 'no_html' }); return res.end();
+        }
         // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
         const issues = auditHtml(out.html);
         send({ type: 'audit', issues });
@@ -1341,6 +1359,10 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
         let balance = null;
         if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; balance = balanceOf(acct); }
         await recordUsage(ident, usage);
+        await insight.record({ kind: 'build', ok: true, ident, model: MODEL_NAME, slug: b.slug,
+            mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
+            streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
+            issues: Array.isArray(issues) ? issues.length : 0 });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, files: out.files || null });
         return res.end();
     } catch (err) {
@@ -1348,6 +1370,8 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
         const transient = /high demand|overload|unavailable|try again|temporar|503|502|429|rate limit|quota|exhausted/i.test(m);
         if (/ETIMEDOUT|timeout|socket hang|ECONNRESET|ENETUNREACH/i.test(m)) m = 'المزوّد لم يستجب في الوقت المحدّد (بطء/ازدحام في المزوّد المجّاني). جرّب مزوّداً أسرع مثل Groq (gsk_) أو Gemini، أو أعِد المحاولة.';
         else if (/404|not found|does not exist|is not found/i.test(m)) m = `الموديل «${pickProvider(KEY).model}» غير متاح لهذا المفتاح/المزوّد (404). جرّب مفتاحاً آخر أو أخبِرني بالمزوّد. التفصيل: ${m}`;
+        await insight.record({ kind: 'build', ok: false, ident: identOf(req), model: MODEL_NAME,
+            slug: (req.body || {}).slug, streamed: true, message: m });
         send({ type: 'error', reason: transient ? 'المزوّد رفض الطلب (ازدحامٌ أو تجاوزُ حصّة). التفصيل: ' + m : m });
         return res.end();
     }
@@ -1392,7 +1416,8 @@ router.post('/generate', optionalAuth, async (req, res) => {
         const lib = await resolveLibrary(prompt).catch(() => null);
         if (lib) prompt += buildLibraryInjection(lib);
     }
-    if (KIT_ON && isGeoportal(prompt)) prompt += '\n\n' + GEO_LINES.join('\n');
+    let usedGeoportal2 = false;
+    if (KIT_ON && isGeoportal(prompt)) { prompt += '\n\n' + GEO_LINES.join('\n'); usedGeoportal2 = true; }
 
     if (!currentHtml && isComplexPrompt(prompt)) {   // تخطيطٌ صامت للطلبات المعقّدة ثمّ بناء
         const plan = await silentPlan(KEY_FAST, prompt);
@@ -1422,6 +1447,9 @@ router.post('/generate', optionalAuth, async (req, res) => {
             let balance = null;
             if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; balance = balanceOf(acct); }
             await recordUsage(ident, usage);
+            await insight.record({ kind: 'build', ok: true, ident, model: MODEL_NAME, slug: b.slug,
+                mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal2,
+                streamed: false, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output });
             return res.json({ ok: true, model: MODEL_NAME, usage, elapsed, balance, ...out });
         } catch (err) {
             lastErr = String(err.message || 'unavailable');
@@ -1431,6 +1459,9 @@ router.post('/generate', optionalAuth, async (req, res) => {
     let reason = isTransient(lastErr) ? 'المزوّد رفض الطلب (ازدحامٌ أو تجاوزُ حصّة). التفصيل: ' + lastErr : lastErr;
     if (/ETIMEDOUT|timeout|socket hang|ECONNRESET|ENETUNREACH/i.test(lastErr)) reason = 'المزوّد لم يستجب في الوقت المحدّد (بطء/ازدحام في المزوّد المجّاني). جرّب مزوّداً أسرع مثل Groq (gsk_) أو Gemini، أو أعِد المحاولة.';
     else if (/404|not found|does not exist|is not found/i.test(lastErr)) reason = `الموديل «${pickProvider(KEY).model}» غير متاح لهذا المفتاح/المزوّد (404). التفصيل: ${lastErr}`;
+    await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
+        expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal2,
+        streamed: false, message: lastErr });
     return res.json({ ok: false, reason, model: MODEL_NAME });
 });
 
@@ -1557,7 +1588,11 @@ router.get('/projects/:slug/versions', optionalAuth, async (req, res) => {
         await ensureTable();
         const p = await pool.query(`SELECT id FROM engine_projects WHERE slug=$1`, [req.params.slug]);
         if (!p.rows.length) return res.status(404).json({ ok: false, reason: 'not found' });
-        const r = await pool.query(`SELECT id, title, label, created_at FROM engine_versions WHERE project_id=$1 ORDER BY id DESC`, [p.rows[0].id]);
+        const r = await pool.query(
+            `SELECT id, title, label, created_at,
+                    CASE WHEN files IS NULL THEN 0
+                         ELSE (SELECT count(*) FROM jsonb_object_keys(files)) END AS file_count
+             FROM engine_versions WHERE project_id=$1 ORDER BY id DESC`, [p.rows[0].id]);
         return res.json({ ok: true, versions: r.rows });
     } catch (err) {
         return res.status(500).json({ ok: false, reason: String(err.message || 'db error'), versions: [] });
@@ -1572,14 +1607,27 @@ router.post('/projects/:slug/restore', optionalAuth, async (req, res) => {
         if (!p.rows.length) return res.status(404).json({ ok: false, reason: 'not found' });
         if (!canEdit(p.rows[0], req)) return res.status(403).json({ ok: false, reason: 'forbidden' });
         const vid = parseInt(req.body?.versionId, 10);
-        const v = await pool.query(`SELECT html, title, summary FROM engine_versions WHERE id=$1 AND project_id=$2`, [vid, p.rows[0].id]);
+        const v = await pool.query(`SELECT html, title, summary, files FROM engine_versions WHERE id=$1 AND project_id=$2`, [vid, p.rows[0].id]);
         if (!v.rows.length) return res.status(404).json({ ok: false, reason: 'version not found' });
         await snapshot(p.rows[0].id, 'قبل الاسترجاع');
         const ver = v.rows[0];
-        await pool.query(`UPDATE engine_projects SET html=$1, title=$2, summary=$3, updated_at=now() WHERE slug=$4`, [ver.html, ver.title, ver.summary, req.params.slug]);
-        const publicUrl = await publishToR2(req.params.slug, ver.html);
+        const vFiles = ver.files && typeof ver.files === 'object' && !Array.isArray(ver.files)
+            && Object.keys(ver.files).length ? ver.files : null;
+
+        /* files يُكتَب دائماً، لا عند وجوده فقط. لو تُرِك وشأنه عند استعادة نسخةٍ
+           أحاديّةِ الملفّ، بقيت ملفّاتُ النسخة الأحدثِ في السجلّ بينما html من
+           الأقدم — مشروعٌ متناقضٌ مع نفسه: المعاينةُ شيءٌ وعارضُ الكود شيءٌ آخر. */
+        await pool.query(
+            `UPDATE engine_projects SET html=$1, title=$2, summary=$3, files=$4::jsonb, updated_at=now() WHERE slug=$5`,
+            [ver.html, ver.title, ver.summary,
+             vFiles ? JSON.stringify(vFiles).slice(0, 8000000) : null, req.params.slug]);
+
+        /* والنشرُ يتبع شكلَ النسخة المستعادة لا شكلَ ما كان منشوراً */
+        const publicUrl = vFiles ? await publishFilesToR2(req.params.slug, vFiles)
+                                 : await publishToR2(req.params.slug, ver.html);
         if (publicUrl) await pool.query(`UPDATE engine_projects SET public_url=$1 WHERE slug=$2`, [publicUrl, req.params.slug]);
-        return res.json({ ok: true, project: { slug: req.params.slug, title: ver.title, summary: ver.summary, html: ver.html, public_url: publicUrl } });
+        return res.json({ ok: true, project: { slug: req.params.slug, title: ver.title, summary: ver.summary,
+            html: ver.html, files: vFiles, public_url: publicUrl } });
     } catch (err) {
         return res.status(500).json({ ok: false, reason: String(err.message || 'db error') });
     }
@@ -1590,24 +1638,29 @@ router.post('/projects/:slug/restore', optionalAuth, async (req, res) => {
 router.post('/projects/:slug/fork', optionalAuth, async (req, res) => {
     try {
         await ensureTable();
-        const src = await pool.query(`SELECT title, summary, prompt, html, thread FROM engine_projects WHERE slug=$1`, [req.params.slug]);
+        const src = await pool.query(`SELECT title, summary, prompt, html, thread, files FROM engine_projects WHERE slug=$1`, [req.params.slug]);
         if (!src.rows.length) return res.status(404).json({ ok: false, reason: 'not found' });
         const s = src.rows[0];
+        const sFiles = s.files && typeof s.files === 'object' && !Array.isArray(s.files)
+            && Object.keys(s.files).length ? s.files : null;
         const ownerId = ownerOf(req);
         const title = `${s.title} (نسخة)`.slice(0, 160);
         let slug = makeSlug(), saved = null;
         for (let i = 0; i < 5; i++) {
             try {
                 const r = await pool.query(
-                    `INSERT INTO engine_projects (slug, title, prompt, summary, html, owner_id, forked_from, thread)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id, slug, title, summary, created_at`,
-                    [slug, title, s.prompt, s.summary, s.html, ownerId, req.params.slug, s.thread ? JSON.stringify(s.thread) : null]
+                    `INSERT INTO engine_projects (slug, title, prompt, summary, html, owner_id, forked_from, thread, files)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb) RETURNING id, slug, title, summary, created_at`,
+                    [slug, title, s.prompt, s.summary, s.html, ownerId, req.params.slug,
+                     s.thread ? JSON.stringify(s.thread) : null,
+                     sFiles ? JSON.stringify(sFiles).slice(0, 8000000) : null]
                 );
                 saved = r.rows[0]; break;
             } catch (e) { if (/unique/i.test(e.message)) { slug = makeSlug(); continue; } throw e; }
         }
         if (!saved) throw new Error('slug conflict');
-        const publicUrl = await publishToR2(saved.slug, s.html);
+        const publicUrl = sFiles ? await publishFilesToR2(saved.slug, sFiles)
+                                 : await publishToR2(saved.slug, s.html);
         if (publicUrl) { await pool.query(`UPDATE engine_projects SET public_url=$1 WHERE slug=$2`, [publicUrl, saved.slug]); saved.public_url = publicUrl; }
         return res.json({ ok: true, project: saved, url: `/pe/${saved.slug}` });
     } catch (err) {
@@ -2304,6 +2357,48 @@ router.post('/docs/:slug/attach', optionalAuth, async (req, res) => {
     const saved = await createDatasetFromContent({ name: (d.title || 'مستند').slice(0, 60), kind, content: body, ownerId: ownerOf(req) });
     return res.json({ ok: true, dataset: saved });
   } catch (err) { return res.json({ ok: false, reason: String(err.message || 'error') }); }
+});
+
+/* ====================== عينا المحرّك: السجلّ والقراءة ======================
+   خطأُ التشغيل يصل من الإطار المعزول إلى صفحة المحرّك عبر postMessage، ثمّ
+   كان يموت هناك. هذا المسارُ يُبقيه. الصفحةُ هي التي تُبلّغ لا الإطارُ نفسُه:
+   الإطارُ معزولٌ بلا أصلٍ مشترك، وفتحُ منفذٍ له يعني قبولَ طلباتٍ من كودٍ
+   ولّده نموذج. */
+
+const RT_SEEN = new Map();   // كبحٌ بسيط: توقيعٌ واحدٌ لكلّ مشروعٍ كلَّ دقيقة
+
+router.post('/events/runtime', optionalAuth, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const msg = String(b.msg || '').trim().slice(0, 1000);
+        if (!msg) return res.json({ ok: true, skipped: 'empty' });
+
+        /* بلا كبحٍ يملأ تطبيقٌ ينهار في حلقةٍ آلافَ الصفوف في دقيقة. */
+        const key = (b.slug || '-') + '|' + insight.signature(msg);
+        const now = Date.now();
+        if (RT_SEEN.size > 500) { for (const [k, t] of RT_SEEN) if (now - t > 60000) RT_SEEN.delete(k); }
+        if (now - (RT_SEEN.get(key) || 0) < 60000) return res.json({ ok: true, skipped: 'throttled' });
+        RT_SEEN.set(key, now);
+
+        await insight.record({
+            kind: 'runtime', ok: false, ident: identOf(req),
+            slug: b.slug ? String(b.slug).slice(0, 80) : null,
+            expanded: !!b.expanded, mode: b.mode ? String(b.mode).slice(0, 40) : null,
+            message: msg,
+        });
+        return res.json({ ok: true });
+    } catch (err) { return res.json({ ok: false }); }   // لا يُزعِج المستخدمَ أبداً
+});
+
+// GET /api/engine/insights?days=7  — للأدمن وحده
+router.get('/insights', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        const data = await insight.summary(parseInt(req.query.days, 10) || 7,
+                                           parseInt(req.query.limit, 10) || 12);
+        return res.json({ ok: true, ...data });
+    } catch (err) {
+        return res.status(500).json({ ok: false, reason: String(err.message || 'db error') });
+    }
 });
 
 module.exports = router;

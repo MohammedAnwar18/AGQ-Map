@@ -211,8 +211,12 @@ export default function PalNovaaEnginePage() {
   const messagesRef = useRef([]);
   const autoHealRef = useRef({ tries: 0, lastErr: '' });  // الإصلاح الذاتيّ: ميزانيّة محاولاتٍ لكلّ بناء
   const codeScrollRef = useRef(null);  // تمرير عرض الكود تلقائياً أثناء الكتابة الحيّة
+  const slugRef = useRef('');          // يقرأهما مستمعُ أخطاء المعاينة، وعمرُه عمرُ الصفحة
+  const filesRef = useRef(null);
 
   useEffect(() => { messagesRef.current = messages; }, [messages]);
+  useEffect(() => { slugRef.current = slug; }, [slug]);
+  useEffect(() => { filesRef.current = files; }, [files]);
 
   // تجديد المعاينة فوراً عند أيّ تغيير في الكود، والانتقال لتبويب المعاينة
   useEffect(() => { if (html) { setPvKey((k) => k + 1); setTab('app'); } }, [html]);
@@ -295,9 +299,20 @@ export default function PalNovaaEnginePage() {
     return () => { document.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); };
   }, []);
 
-  /* self-heal: استقبال أخطاء المعاينة */
+  /* self-heal: استقبال أخطاء المعاينة — وتسجيلُها.
+     كانت الرسالةُ تُعرَض ثمّ تموت، فلا يبقى أثرٌ لِما يُخطئ فيه المولِّدُ
+     مراراً. الصفحةُ هي التي تُبلّغ لا الإطارُ المعزول: فتحُ منفذٍ للإطار
+     يعني قبولَ طلباتٍ من كودٍ ولّده نموذج. والإبلاغُ لا يُعطّل شيئاً. */
   useEffect(() => {
-    const onMsg = (e) => { const d = e.data; if (d && d.__pne === 'err' && d.msg) setIframeErr(d.msg); };
+    const onMsg = (e) => {
+      const d = e.data;
+      if (!d || d.__pne !== 'err' || !d.msg) return;
+      setIframeErr(d.msg);
+      jpost('/engine/events/runtime', {
+        msg: d.msg, slug: slugRef.current || undefined,
+        expanded: !!filesRef.current, mode: filesRef.current ? 'files' : 'single',
+      }).catch(() => {});
+    };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, []);
@@ -323,7 +338,7 @@ export default function PalNovaaEnginePage() {
   useEffect(() => {
     if (!slug || !html) return;
     const t = setTimeout(() => {
-      jput(`/engine/projects/${slug}`, { html, title, summary, thread: serializeThread(messagesRef.current) })
+      jput(`/engine/projects/${slug}`, { html, title, summary, thread: serializeThread(messagesRef.current), files: files || undefined })
         .then((d) => { if (d?.public_url) setPublicUrl(d.public_url); setDirty(false); }).catch(() => {});
     }, 1100);
     return () => clearTimeout(t);
@@ -779,7 +794,15 @@ export default function PalNovaaEnginePage() {
   const restoreVersion = async (vid) => {
     setMenu(null); showToast('جارٍ الاسترجاع…');
     const d = await jpost(`/engine/projects/${slug}/restore`, { versionId: vid });
-    if (d?.ok) { setHtml(d.project.html); setFiles(null); setTitle(d.project.title); setSummary(d.project.summary || ''); if (d.project.public_url) setPublicUrl(d.project.public_url); setIframeErr(''); showToast('استُرجعت النسخة'); }
+    if (d?.ok) {
+      /* كان setFiles(null) دائماً، فتُسطَّح المشاريعُ الموسّعةُ إلى ملفٍّ واحد
+         عند أيّ استرجاع. الآن نتبع شكلَ النسخة نفسِها كما أعادها الخادم. */
+      const rf = d.project.files && typeof d.project.files === 'object' ? d.project.files : null;
+      setHtml(d.project.html); setFiles(rf);
+      setTitle(d.project.title); setSummary(d.project.summary || '');
+      if (d.project.public_url) setPublicUrl(d.project.public_url);
+      setIframeErr(''); showToast(rf ? `استُرجعت النسخة · ${Object.keys(rf).length} ملفّات` : 'استُرجعت النسخة');
+    }
     else showToast('تعذّر الاسترجاع');
   };
 
@@ -2101,7 +2124,7 @@ export default function PalNovaaEnginePage() {
             <h6>النُّسَخ (تراجع)</h6>
             {versions.length === 0 && <div style={{ padding: '8px 10px', color: 'var(--faint)', fontSize: 12.5 }}>لا نُسَخ محفوظة بعد — تُسجَّل مع كلّ تعديل.</div>}
             {versions.map((v) => (
-              <button className="menu-item" key={v.id} onClick={() => restoreVersion(v.id)}><span className="mi-ic">{Ico.history}</span><span><b>{v.title || 'نسخة'}</b><small>{v.label || 'تلقائيّ'} · {new Date(v.created_at).toLocaleString('ar')}</small></span></button>
+              <button className="menu-item" key={v.id} onClick={() => restoreVersion(v.id)}><span className="mi-ic">{Ico.history}</span><span><b>{v.title || 'نسخة'}</b><small>{v.label || 'تلقائيّ'} · {new Date(v.created_at).toLocaleString('ar')}{v.file_count > 0 ? ` · ${v.file_count} ملفّات` : ''}</small></span></button>
             ))}
           </>)}
         </div>
