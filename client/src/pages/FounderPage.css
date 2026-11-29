@@ -245,6 +245,63 @@
 .fdr .skel{border:1px solid var(--line);border-radius:22px;min-height:300px;background:linear-gradient(90deg,var(--soft),color-mix(in srgb,var(--soft) 50%,var(--bg)),var(--soft));background-size:200% 100%;animation:fdr-shim 1.4s linear infinite}
 @keyframes fdr-shim{to{background-position:-200% 0}}
 
+/* ═══════════ وضعُ التحرير (للأدمن وحده) ═══════════ */
+.fdr .ebar{position:sticky;top:65px;z-index:49;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  padding:10px max(5vw,16px);background:var(--ink);color:var(--inv);font-size:14px}
+.fdr .ebar b{font:600 14px "IBM Plex Sans Arabic";display:flex;align-items:center;gap:8px}
+.fdr .ebar .sp{margin-inline-start:auto}
+.fdr .ebtn{border:1px solid color-mix(in srgb,var(--inv) 45%,transparent);background:transparent;color:var(--inv);
+  border-radius:999px;padding:0 14px;min-height:36px;font:500 13.5px "IBM Plex Sans Arabic";cursor:pointer;
+  display:inline-flex;align-items:center;gap:7px;transition:.2s;text-decoration:none}
+.fdr .ebtn:hover{background:var(--inv);color:var(--ink)}
+.fdr .ebtn[disabled]{opacity:.5;cursor:default}
+.fdr .ebtn svg{width:16px;height:16px}
+.fdr .epill{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--inv) 18%,transparent);
+  border-radius:999px;padding:3px 11px;font-size:12.5px}
+
+/* أزرارٌ عائمةٌ فوق البطاقات في وضع التحرير */
+.fdr .ewrap{position:relative}
+.fdr .ewrap .etools{position:absolute;inset-block-start:10px;inset-inline-start:10px;z-index:5;display:flex;gap:6px;opacity:0;transition:.2s}
+.fdr .ewrap:hover .etools,.fdr .ewrap:focus-within .etools{opacity:1}
+.fdr .etools button{border:0;background:var(--ink);color:var(--inv);border-radius:999px;min-height:32px;padding:0 12px;
+  font:600 12.5px "IBM Plex Sans Arabic";cursor:pointer;box-shadow:0 6px 18px -6px rgba(0,0,0,.5)}
+.fdr .etools button:hover{outline:2px solid var(--inv)}
+
+/* حوارات */
+.fdr dialog{border:0;border-radius:24px;padding:0;width:min(760px,94vw);background:var(--bg);color:var(--ink);
+  box-shadow:0 40px 100px -20px rgba(0,0,0,.5);font:16px/1.7 "IBM Plex Sans Arabic",system-ui,sans-serif;direction:rtl}
+.fdr dialog::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(4px)}
+.fdr .dh{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line)}
+.fdr .dh h2{font-size:21px}
+.fdr .x{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer;display:grid;place-items:center}
+.fdr .db{padding:20px 22px;display:grid;gap:15px;max-height:66vh;overflow:auto}
+.fdr .f{display:grid;gap:6px}
+.fdr .f label{font-weight:600;font-size:14px}
+.fdr .f input,.fdr .f textarea,.fdr .f select{font:16px "IBM Plex Sans Arabic";color:var(--ink);background:var(--bg);
+  border:1px solid var(--line);border-radius:14px;padding:11px 14px;width:100%}
+.fdr .f textarea{min-height:200px;resize:vertical;line-height:1.85}
+.fdr .f small{color:var(--mute);font-size:13px}
+.fdr .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.fdr .df{display:flex;justify-content:space-between;gap:10px;padding:15px 22px;border-top:1px solid var(--line);flex-wrap:wrap}
+.fdr .imgrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.fdr .imgrow img{width:110px;height:62px;object-fit:cover;border-radius:10px;filter:grayscale(1);border:1px solid var(--line)}
+.fdr .imgrow img.rnd{width:58px;height:58px;border-radius:50%}
+.fdr .f input[type=file]{border:1px dashed var(--line);background:var(--soft);cursor:pointer}
+.fdr .err{background:color-mix(in srgb,#dc2626 14%,transparent);border:1px solid color-mix(in srgb,#dc2626 40%,transparent);
+  border-radius:12px;padding:10px 14px;font-size:14px}
+
+/* صفحة الدخول */
+.fdr .login{min-height:100vh;display:grid;place-items:center;padding:40px max(5vw,16px)}
+.fdr .lbox{width:min(440px,100%);border:1px solid var(--line);border-radius:26px;padding:clamp(24px,5vw,38px);background:var(--bg);
+  box-shadow:0 40px 90px -40px rgba(0,0,0,.4)}
+.fdr .lbox .mono{width:52px;height:52px;border-radius:16px;font-size:18px;margin-bottom:18px}
+.fdr .lbox h1{font-size:30px;margin-bottom:6px}
+.fdr .lbox>p{color:var(--mute);margin:0 0 26px;font-size:15px}
+.fdr .lbox .f{margin-bottom:14px}
+.fdr .lbox .btn{width:100%;justify-content:center;margin-top:8px}
+.fdr .lback{display:inline-flex;align-items:center;gap:8px;margin-top:20px;font-size:14px;color:var(--mute);text-decoration:none}
+.fdr .otp{letter-spacing:.5em;text-align:center;font:600 22px "Space Grotesk";direction:ltr}
+
 @media(max-width:900px){
   .fdr .hero .wrap,.fdr .about,.fdr .pgrid,.fdr .feat{grid-template-columns:minmax(0,1fr)}
   .fdr .hero .wrap{min-height:auto;padding-block:48px}
@@ -256,6 +313,8 @@
   .fdr .facts{grid-template-columns:repeat(3,minmax(0,1fr))}
   .fdr .body{font-size:17px}
   .fdr .links a.blog{text-align:center}
+  .fdr .two{grid-template-columns:minmax(0,1fr)}
+  .fdr .ebar{top:0;position:relative}
 }
 @media(prefers-reduced-motion:reduce){
   .fdr *,.fdr *::before,.fdr *::after{animation:none!important;transition:none!important}

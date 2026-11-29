@@ -12,6 +12,7 @@ const PublishedView = React.lazy(() => import('./pages/PublishedView'));
 const DigitalLetterView = React.lazy(() => import('./pages/DigitalLetterView'));
 const GraduationEvent = React.lazy(() => import('./pages/GraduationEvent'));
 const FounderPage = React.lazy(() => import('./pages/FounderPage'));
+const FounderLogin = React.lazy(() => import('./pages/FounderLogin'));
 const GeoportalDesigner = React.lazy(() => import('./pages/GeoportalDesigner'));
 const GeoportalViewer = React.lazy(() => import('./pages/GeoportalViewer'));
 const PalNovaaForesightPage = React.lazy(() => import('./pages/PalNovaaForesightPage'));
@@ -166,6 +167,7 @@ function App() {
                         <Route path="/walid-sheikha" element={<WeddingInvite />} />
                         {/* صفحة المؤسِّس ومدوّنتها — خارج هيكل التطبيق، لها شريطُها وتذييلُها */}
                         <Route path="/founder" element={<FounderPage />} />
+                        <Route path="/founder/login" element={<FounderLogin />} />
                         <Route path="/founder/blog" element={<FounderPage />} />
                         <Route path="/founder/blog/:slug" element={<FounderPage />} />
 

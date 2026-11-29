@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useParams, useLocation, useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { useAdmin, PostDialog, ProfileDialog } from './FounderEdit';
 import './FounderPage.css';
 
 /* ───────────────────────── أدوات ───────────────────────── */
@@ -210,19 +211,26 @@ export default function FounderPage() {
     const [toast, setToast] = useState('');
     const toastT = useRef(null);
 
+    /* وضعُ التحرير */
+    const { checked, admin } = useAdmin();
+    const [postDlg, setPostDlg] = useState(null);   // null | {post|null}
+    const [profDlg, setProfDlg] = useState(false);
+
     const say = useCallback((m) => {
         setToast(m); clearTimeout(toastT.current);
         toastT.current = setTimeout(() => setToast(''), 2200);
     }, []);
 
-    /* تحميلٌ أوّليّ: الملفُّ الشخصيُّ وقائمةُ المقالات */
+    /* تحميلٌ أوّليّ: الملفُّ الشخصيُّ وقائمةُ المقالات.
+       ننتظر نتيجةَ فحص الدور، فالأدمنُ يرى المسودّاتِ أيضاً (all=1). */
     useEffect(() => {
+        if (!checked) return;
         let alive = true;
         (async () => {
             try {
                 const [p, l] = await Promise.all([
                     api.get('/founder/profile').catch(() => null),
-                    api.get('/founder/posts').catch(() => null),
+                    api.get(`/founder/posts${admin ? '?all=1' : ''}`).catch(() => null),
                 ]);
                 if (!alive) return;
                 if (p?.data?.profile) setProfile(p.data.profile);
@@ -230,7 +238,7 @@ export default function FounderPage() {
             } finally { if (alive) setLoading(false); }
         })();
         return () => { alive = false; };
-    }, []);
+    }, [checked, admin]);
 
     /* المقالُ المفرد — يُجلَب كاملاً بمعرّفه */
     useEffect(() => {
@@ -283,6 +291,7 @@ export default function FounderPage() {
         return w.length > 1 ? [w.slice(0, -1).join(' '), w[w.length - 1]] : w;
     }, [P.name]);
     const cats = useMemo(() => ['الكل', ...new Set(posts.map((p) => p.cat).filter(Boolean))], [posts]);
+    const drafts = useMemo(() => posts.filter((p) => p.status === 'draft').length, [posts]);
     const list = useMemo(() => {
         const q = query.trim().toLowerCase();
         return posts.filter((p) => (cat === 'الكل' || p.cat === cat)
@@ -293,6 +302,27 @@ export default function FounderPage() {
         e.preventDefault(); e.stopPropagation();
         try { await navigator.clipboard.writeText(P.email || ''); say('تم نسخ البريد'); }
         catch { say(P.email || ''); }
+    };
+
+    /* ما بعد الحفظ/الحذف: نُحدّث القائمةَ محلّيّاً بدل إعادة جلبِ كلّ شيء */
+    const onSaved = (p, isNew) => {
+        setPosts((list) => (isNew ? [p, ...list] : list.map((x) => (x.id === p.id ? p : x)))
+            .sort((a, b) => b.created - a.created));
+        if (one && one.id === p.id) setOne(p);
+        setPostDlg(null);
+        say(isNew ? 'نُشر المقال' : 'حُفظت التعديلات');
+        if (isNew) navigate(`/founder/blog/${encodeURIComponent(p.slug)}`);
+        else if (one && one.id === p.id && p.slug !== slug) navigate(`/founder/blog/${encodeURIComponent(p.slug)}`, { replace: true });
+    };
+    const onDeleted = (p) => {
+        setPosts((list) => list.filter((x) => x.id !== p.id));
+        setPostDlg(null);
+        say('حُذف المقال');
+        if (one && one.id === p.id) navigate('/founder/blog');
+    };
+    const logout = () => {
+        localStorage.removeItem('token'); localStorage.removeItem('user');
+        window.location.assign('/founder');
     };
 
     const go = (to) => (e) => { e.preventDefault(); setOpen(false); navigate(to); };
@@ -344,6 +374,20 @@ export default function FounderPage() {
                             onClick={() => setOpen((v) => !v)}><Icon n="menu" /></button>
                 </div>
             </header>
+
+            {/* ── شريطُ التحرير: لا يظهر إلّا لأدمنٍ مسجَّل ── */}
+            {admin && (
+                <div className="ebar">
+                    <b><Icon n="edit" style={{ width: 17, height: 17 }} />وضعُ التحرير</b>
+                    {drafts > 0 && <span className="epill">{drafts} مسودّة</span>}
+                    <button className="ebtn" type="button" onClick={() => setProfDlg(true)}>تعديل الصفحة</button>
+                    <button className="ebtn" type="button" onClick={() => setPostDlg({ post: null })}>+ مقال جديد</button>
+                    {view === 'post' && one && (
+                        <button className="ebtn" type="button" onClick={() => setPostDlg({ post: one })}>تعديل هذا المقال</button>
+                    )}
+                    <button className="ebtn sp" type="button" onClick={logout}>خروج</button>
+                </div>
+            )}
 
             {/* ══════════ الرئيسية ══════════ */}
             {view === 'home' && (
@@ -509,6 +553,11 @@ export default function FounderPage() {
                                     {posts[0] && <span>آخر نشر: {fShort.format(posts[0].created)}</span>}
                                 </div>
                             </div>
+                            {admin && (
+                                <button className="btn" type="button" onClick={() => setPostDlg({ post: null })}>
+                                    <Icon n="edit" />مقال جديد
+                                </button>
+                            )}
                         </div>
                     </section>
                     <section className="band" style={{ paddingTop: 36 }}>
@@ -532,29 +581,47 @@ export default function FounderPage() {
                                 </div>
                             ) : (
                                 <>
-                                    <Link className="feat rise" to={`/founder/blog/${encodeURIComponent(list[0].slug)}`}>
-                                        <div className="cv"><Cover post={list[0]} /></div>
-                                        <div className="tx">
-                                            <span className="cat">{list[0].cat || 'عام'}</span>
-                                            <h2>{list[0].title}</h2>
-                                            <p>{list[0].excerpt}</p>
-                                            <div className="meta foot"><Meta p={list[0]} /></div>
-                                        </div>
-                                    </Link>
+                                    <div className="ewrap">
+                                        {admin && (
+                                            <div className="etools">
+                                                <button type="button" onClick={() => setPostDlg({ post: list[0] })}>✏️ تعديل</button>
+                                            </div>
+                                        )}
+                                        <Link className="feat rise" to={`/founder/blog/${encodeURIComponent(list[0].slug)}`}>
+                                            <div className="cv"><Cover post={list[0]} /></div>
+                                            <div className="tx">
+                                                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                                    <span className="cat">{list[0].cat || 'عام'}</span>
+                                                    {list[0].status === 'draft' && <span className="draft">مسودة</span>}
+                                                </div>
+                                                <h2>{list[0].title}</h2>
+                                                <p>{list[0].excerpt}</p>
+                                                <div className="meta foot"><Meta p={list[0]} /></div>
+                                            </div>
+                                        </Link>
+                                    </div>
                                     <div className="grid">
                                         {list.slice(1).map((p, i) => (
-                                            <Link className="post rise" key={p.id} style={{ animationDelay: `${0.08 * (i + 1)}s` }}
-                                                  to={`/founder/blog/${encodeURIComponent(p.slug)}`}>
-                                                <div className="cv"><Cover post={p} /></div>
-                                                <div className="tx">
-                                                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                                                        <span className="cat">{p.cat || 'عام'}</span>
+                                            <div className="ewrap" key={p.id}>
+                                                {admin && (
+                                                    <div className="etools">
+                                                        <button type="button" onClick={() => setPostDlg({ post: p })}>✏️ تعديل</button>
                                                     </div>
-                                                    <h3>{p.title}</h3>
-                                                    <p>{p.excerpt}</p>
-                                                    <div className="meta foot"><Meta p={p} /></div>
-                                                </div>
-                                            </Link>
+                                                )}
+                                                <Link className="post rise" style={{ animationDelay: `${0.08 * (i + 1)}s`, height: '100%' }}
+                                                      to={`/founder/blog/${encodeURIComponent(p.slug)}`}>
+                                                    <div className="cv"><Cover post={p} /></div>
+                                                    <div className="tx">
+                                                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                                            <span className="cat">{p.cat || 'عام'}</span>
+                                                            {p.status === 'draft' && <span className="draft">مسودة</span>}
+                                                        </div>
+                                                        <h3>{p.title}</h3>
+                                                        <p>{p.excerpt}</p>
+                                                        <div className="meta foot"><Meta p={p} /></div>
+                                                    </div>
+                                                </Link>
+                                            </div>
                                         ))}
                                     </div>
                                 </>
@@ -592,6 +659,11 @@ export default function FounderPage() {
                                         <div><b>{P.name}</b><div className="lbl">{P.tagline}</div></div>
                                     </div>
                                     <div className="actions">
+                                        {admin && (
+                                            <button className="btn sm" type="button" onClick={() => setPostDlg({ post: one })}>
+                                                <Icon n="edit" />تعديل المقال
+                                            </button>
+                                        )}
                                         <button className="btn ghost sm" type="button" onClick={async () => {
                                             try { await navigator.clipboard.writeText(window.location.href); say('تم نسخ رابط المقال'); }
                                             catch { say('انسخ الرابط من شريط العنوان'); }
@@ -618,7 +690,29 @@ export default function FounderPage() {
             <footer>
                 <span>© {new Date().getFullYear()} {P.name || 'محمد أنور حوشية'}</span>
                 <span className="en">GIS · AI · Web — Palestine</span>
+                {checked && !admin && (
+                    <Link to="/founder/login" style={{ opacity: .55, textDecoration: 'none' }}>دخول</Link>
+                )}
             </footer>
+
+            {admin && (
+                <>
+                    <PostDialog
+                        open={!!postDlg}
+                        post={postDlg?.post || null}
+                        cats={cats.slice(1)}
+                        onClose={() => setPostDlg(null)}
+                        onSaved={onSaved}
+                        onDeleted={onDeleted}
+                    />
+                    <ProfileDialog
+                        open={profDlg}
+                        profile={profile}
+                        onClose={() => setProfDlg(false)}
+                        onSaved={(p) => { setProfile(p); setProfDlg(false); say('حُفظت الصفحة'); }}
+                    />
+                </>
+            )}
 
             <div className={`toast${toast ? ' show' : ''}`}>{toast}</div>
         </div>
