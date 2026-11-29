@@ -4,7 +4,7 @@
    التقدّم يُكتَب في geo_jobs فتقرأه لوحة Data Hub لحظةً بلحظة.
    ============================================================================ */
 const pool = require('../config/database');
-const { describeLayer, fetchFeatures } = require('./arcgis');
+const { describeLayer, fetchFeatures, countWhere } = require('./arcgis');
 
 let schemaReady = null;
 function ensureJobs() {
@@ -74,7 +74,18 @@ async function runJob(jobId, { onProgress } = {}) {
     try {
         if (src.kind !== 'arcgis') throw new Error(`مصدرٌ غير مدعوم: ${src.kind}`);
         const desc = await describeLayer(src.serviceUrl, src.layerId);
-        await mark({ total: desc.count ?? null, message: `السحب من «${desc.name}»…` });
+
+        /* المجموعُ المعروضُ في شريط التقدّم يجب أن يكون ما سيُرحَّل فعلاً.
+           كان يأخذ عددَ الطبقة كلِّها، فتظهر مهمّةٌ مفلترةٌ «2,000 من 474,148»
+           وكأنّها تعطّلت. نسأل الخادمَ بالفلتر نفسِه، وإن أبى نعود للكلّ. */
+        const hasWhere = src.where && src.where.trim() && src.where.trim() !== '1=1';
+        let planned = desc.count ?? null;
+        if (hasWhere) {
+            try { planned = await countWhere(`${src.serviceUrl}/${src.layerId}`, src.where); }
+            catch (e) { /* العدُّ ترفٌ لا شرط: نمضي بعدد الطبقة كلِّها */ }
+        }
+        if (Number.isFinite(src.maxFeatures) && planned != null) planned = Math.min(planned, src.maxFeatures);
+        await mark({ total: planned, message: `السحب من «${desc.name}»…` });
 
         // الطبقة في الكتالوج: تُنشأ أو تُحدَّث
         const lr = await client.query(
@@ -112,7 +123,7 @@ async function runJob(jobId, { onProgress } = {}) {
             batches++;
             if (batches % 3 === 0 || done === page.length) {
                 await mark({ done, message: `أُدرِج ${done.toLocaleString('en')} معلماً…` });
-                if (onProgress) onProgress({ done, total: desc.count });
+                if (onProgress) onProgress({ done, total: planned });
             }
             // فحصُ إلغاء
             const st = await pool.query('SELECT status FROM geo_jobs WHERE id = $1', [jobId]);

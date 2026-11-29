@@ -168,6 +168,13 @@ export default function DataHub() {
     };
     const clearPick = () => { setFvPick([]); setForm((p) => ({ ...p, where: '' })); };
 
+    /* ما سيُرحَّل فعلاً = العدُّ بعد الفلتر، مقصوصاً بالحدّ الأعلى إن وُضِع.
+       قبل وصول العدِّ المسبق نعرض عدد الطبقة كلِّها — وهو الصحيح بلا فلتر. */
+    const willMigrate = Math.min(
+        preCount != null ? preCount : (sel?.count ?? 0),
+        form?.maxFeatures && Number(form.maxFeatures) > 0 ? Number(form.maxFeatures) : Infinity,
+    );
+
     /* ---------------- بدء الترحيل ---------------- */
     const migrate = async () => {
         if (!form.slug) return toast('المعرّف (slug) مطلوب', 'err');
@@ -561,10 +568,11 @@ export default function DataHub() {
                             </details>
 
                             <button className="dh-btn primary wide" disabled={busy === 'migrate'} onClick={migrate}>
-                                {busy === 'migrate' ? <span className="dh-spin" /> : `رحّل ${fmt(sel.count)} معلماً`}
+                                {busy === 'migrate' ? <span className="dh-spin" />
+                                    : `رحّل ${fmt(willMigrate)} معلماً${willMigrate < sel.count ? ` (من ${fmt(sel.count)})` : ''}`}
                             </button>
-                            {sel.count > 200000 && (
-                                <p className="dh-warn">طبقةٌ ضخمة — قد يستغرق الترحيل دقائق. استعمل فلتر SQL لترحيل جزءٍ منها إن أردت.</p>
+                            {willMigrate > 200000 && (
+                                <p className="dh-warn">طبقةٌ ضخمة — قد يستغرق الترحيل دقائق. استعمل الفلترَ أعلاه لترحيل جزءٍ منها.</p>
                             )}
                         </>)}
                     </aside>
