@@ -125,7 +125,11 @@ async function runJob(jobId, { onProgress } = {}) {
                 await mark({ done, message: `أُدرِج ${done.toLocaleString('en')} معلماً…` });
                 if (onProgress) onProgress({ done, total: planned });
             }
-            // فحصُ إلغاء
+            /* فحصُ إلغاء — عمداً عبر pool لا عبر client.
+               العميلُ داخل معاملةٍ مفتوحة، فلن يرى تعديلَ «ألغِ» الذي كتبته
+               وأودعته اتّصالٌ آخر. اتّصالٌ منفصلٌ وحده يراه. لا تُحوّلْه إلى
+               client.query: الإلغاءُ سيتوقّف عن العمل بصمت.
+               ولهذا تحتاج بِركةُ العامل اتّصالَين فأكثر. */
             const st = await pool.query('SELECT status FROM geo_jobs WHERE id = $1', [jobId]);
             if (st.rows[0]?.status === 'canceled') throw new Error('أُلغيت المهمّة');
         }
@@ -144,6 +148,7 @@ async function runJob(jobId, { onProgress } = {}) {
         return { ok: true, layerId, count: fc };
     } catch (e) {
         await mark({ status: 'error', finished_at: new Date(), message: String(e.message || e).slice(0, 500) });
+        // أيضاً عبر pool: معاملةُ العميل أُجهضت هنا، فأيُّ client.query عليها يفشل
         await pool.query(`UPDATE geo_layers SET status='error' WHERE slug=$1`, [job.layer_slug]).catch(() => {});
         throw e;
     } finally { client.release(); }

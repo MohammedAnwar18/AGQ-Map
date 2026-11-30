@@ -270,7 +270,7 @@ exports.uploadLayer = async (req, res) => {
                 )
                 RETURNING *;
             `;
-            const result = await pool.query(insertQuery, [
+            const result = await client.query(insertQuery, [
                 id, layerName, geomType,
                 file_key || null,
                 file_url,

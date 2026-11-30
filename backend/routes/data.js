@@ -336,10 +336,10 @@ router.post('/layers', authenticateToken, isAdmin, async (req, res) => {
 // POST /api/data/layers/:slug/features  { features: [GeoJSON Feature], replace?:bool }
 // إدراجٌ دفعيّ بمعاملةٍ واحدة — الترحيل يستدعيه على دفعاتٍ متتابعة.
 router.post('/layers/:slug/features', authenticateToken, isAdmin, async (req, res) => {
+    await ensureSchema();                      // قبل الحجز: يستعمل البِركة بنفسه
     const client = await pool.connect();
     try {
-        await ensureSchema();
-        const lr = await pool.query('SELECT id, name_field FROM geo_layers WHERE slug = $1', [req.params.slug]);
+        const lr = await client.query('SELECT id, name_field FROM geo_layers WHERE slug = $1', [req.params.slug]);
         if (!lr.rows.length) return bad(res, 404, 'الطبقة غير موجودة');
         const { id: layerId, name_field } = lr.rows[0];
 
@@ -375,7 +375,7 @@ router.post('/layers/:slug/features', authenticateToken, isAdmin, async (req, re
              WHERE id = $1`, [layerId]);
         await client.query('COMMIT');
 
-        const c = await pool.query('SELECT feature_count FROM geo_layers WHERE id = $1', [layerId]);
+        const c = await client.query('SELECT feature_count FROM geo_layers WHERE id = $1', [layerId]);
         return res.json({ ok: true, inserted: n, skipped, total: c.rows[0].feature_count });
     } catch (e) {
         try { await client.query('ROLLBACK'); } catch { /* */ }
@@ -479,9 +479,9 @@ router.get('/layers/:slug/areas', async (req, res) => {
 
 /* تشغيلُ الفهرسة — الأدمن وحده */
 router.post('/layers/:slug/index-areas', authenticateToken, isAdmin, async (req, res) => {
+    await ensureSchema();                      // قبل الحجز: يستعمل البِركة بنفسه
     const client = await pool.connect();
     try {
-        await ensureSchema();
         const boundary = (req.body && req.body.boundary || '').toString().trim();
         if (!boundary) return bad(res, 400, 'حدّد طبقةَ الحدود (boundary)');
 
@@ -685,9 +685,9 @@ router.get('/field-values', authenticateToken, isAdmin, async (req, res) => {
    بالمسار نفسِه الذي يسلكه الترحيل، فتعمل عليها الفهرسةُ والبلاطاتُ
    والاستعلامُ بلا استثناء. */
 router.post('/layers/geojson', authenticateToken, isAdmin, async (req, res) => {
+    await ensureSchema();                      // قبل الحجز: يستعمل البِركة بنفسه
     const client = await pool.connect();
     try {
-        await ensureSchema();
         const b = req.body || {};
         const slug = String(b.slug || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
         if (!slug) return bad(res, 400, 'slug مطلوب');

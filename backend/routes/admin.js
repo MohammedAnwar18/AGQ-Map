@@ -30,6 +30,21 @@ const upload = require('../middleware/upload');
 router.use(authenticateToken);
 router.use(isAdmin);
 
+/* حالةُ بِركة الاتّصالات — للتحقّق من أثر التحويل إلى مُجمِّع Supabase.
+   لا يكشف كلمةَ مرورٍ ولا سلسلةَ اتّصال، فقط المضيفَ والمنفذَ والعدّادات. */
+router.get('/db-pool', (_req, res) => {
+    const pool = require('../config/database');
+    const info = typeof pool.poolInfo === 'function' ? pool.poolInfo() : null;
+    if (!info) return res.status(500).json({ ok: false, reason: 'poolInfo غير متاح' });
+    return res.json({
+        ok: true,
+        ...info,
+        hint: info.pooled
+            ? 'متّصلٌ عبر المُجمِّع ✓'
+            : 'اتّصالٌ مباشر — حوّلْ DATABASE_URL إلى مُجمِّع Supabase (منفذ 6543).',
+    });
+});
+
 // Dashboard Stats
 router.get('/stats', getDashboardStats);
 
