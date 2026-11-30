@@ -665,6 +665,8 @@ const Login = () => {
                             <span className="sep">·</span>
                             <Link to="/privacy" state={{ mode: isLogin ? 'login' : 'register' }}>سياسة الخصوصية</Link>
                             <span className="sep">·</span>
+                            <Link to="/founder">المؤسس</Link>
+                            <span className="sep">·</span>
                             <span>© {new Date().getFullYear()} PalNovaa</span>
                         </div>
                     </div>
@@ -685,8 +687,6 @@ const Login = () => {
                 <section className={`eng-demo ${demoIn ? 'in' : ''}`} ref={demoRef}>
                     <div className="eng-demo-head">
                         <span className="eng-demo-kicker">PalNovaa Engine</span>
-                        <h2>شاهد المحرّك وهو يبني تطبيق خرائط حقيقيّاً</h2>
-                        <p>اكتب فكرتك، وأرفق بياناتك المكانيّة — ويُولّد المحرّك تطبيق GIS متكاملاً في ثوانٍ.</p>
                     </div>
                     <div className="eng-demo-frame">
                         <iframe
