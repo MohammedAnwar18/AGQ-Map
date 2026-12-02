@@ -7,6 +7,15 @@ import CustomCalendar from '../components/CustomCalendar';
 import { GoogleLogin } from '@react-oauth/google';
 import './Login.css';
 
+// تاريخُ المقال ومدّةُ قراءته — بأرقامٍ لاتينيّة كصفحة المدوّنة
+const postDateFmt = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
+const postDate = (t) => { try { return postDateFmt.format(new Date(t)); } catch { return ''; } };
+const postRead = (p) => {
+    const w = String(p.body || p.excerpt || '').trim().split(/\s+/).filter(Boolean).length;
+    const m = Math.max(1, Math.round(w / 180));
+    return (m === 1 ? 'دقيقة واحدة' : m === 2 ? 'دقيقتان' : m + (m <= 10 ? ' دقائق' : ' دقيقة')) + ' قراءة';
+};
+
 const Login = () => {
     const navigate = useNavigate();
     const location = useLocation();
@@ -40,7 +49,6 @@ const Login = () => {
     const cardsRef = useRef(null);
     const [demoIn, setDemoIn] = useState(false);
     const [cardsIn, setCardsIn] = useState(false);
-    const [openCard, setOpenCard] = useState(null);
     const scrollToDemo = () => demoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     useEffect(() => {
         if (typeof IntersectionObserver === 'undefined') return;
@@ -49,29 +57,17 @@ const Login = () => {
         const b = mk(cardsRef.current, setCardsIn);
         return () => { a?.disconnect(); b?.disconnect(); };
     }, [fromEngine]);
-    const ENG_FEATURES = [
-        {
-            img: '/engine-feat-ai.jpg',
-            kicker: 'الذكاء الاصطناعيّ',
-            title: 'عقلٌ يفهم المكان',
-            teaser: 'محرّكٌ ذكيّ دُرّب على لغة الخرائط والتحليل المكانيّ — يقرأ فكرتك ويحوّلها إلى تطبيقٍ حيّ.',
-            more: 'لا يكتفي بتوليد كودٍ عامّ؛ بل يفهم الطبقات وأنظمة الإسناد والتحليل الجغرافيّ، ويختار الأدوات المناسبة بنفسه. وراء البساطة التي تراها هندسةٌ دقيقة تُترجم جملةً واحدة إلى خريطةٍ تفاعليّة كاملة… والباقي اكتشفه بنفسك.',
-        },
-        {
-            img: '/engine-feat-data.jpg',
-            kicker: 'البيانات المكانيّة',
-            title: 'بياناتٌ يصعب الوصول إليها — بين يديك',
-            teaser: 'جمع البيانات المكانيّة الدقيقة رحلةٌ شاقّة: مسحٌ ميدانيّ، ومصادر مبعثرة، وصيغٌ متضاربة.',
-            more: 'قضينا وقتاً طويلاً في جمع طبقات فلسطين، وتنظيمها، وتوحيد صيغها ومراجع إسنادها، لتصل إليك نظيفةً وجاهزة. ما كان يحتاج فِرَقاً ومعدّاتٍ وأسابيع من العمل الميدانيّ، صار مصدراً تُضيفه إلى مشروعك بنقرةٍ واحدة.',
-        },
-        {
-            img: '/engine-feat-build.jpg',
-            kicker: 'البناء لا الإعداد',
-            title: 'من أمرٍ واحد… إلى أداةٍ مخصّصة',
-            teaser: 'بدل تعلّم ArcGIS أو QGIS وساعاتٍ من الإعداد، تكتب ما تريد — فيُبنى لك.',
-            more: 'يحوّل المحرّك وصفك إلى أدوات تحليلٍ وعرضٍ مُفصّلة على حالتك، ويرشدك خطوةً بخطوة كأنّه خبيرٌ بجانبك. فتنجز وحدك ما كان يتطلّب مختصّين وفريقاً كاملاً — بسرعةٍ وبلغةٍ تفهمها.',
-        },
-    ];
+    // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك — تُجلب مرّةً حين يُعرض المحرّك؛ إن فشل الجلبُ أو لم توجد مقالاتٌ يختفي القسم
+    const [posts, setPosts] = useState(null);   // null = يُحمَّل · [] = لا شيء
+    useEffect(() => {
+        if (!fromEngine) return undefined;
+        let alive = true;
+        fetch('/api/founder/posts')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => { if (alive) setPosts(Array.isArray(j?.posts) ? j.posts.slice(0, 3) : []); })
+            .catch(() => { if (alive) setPosts([]); });
+        return () => { alive = false; };
+    }, [fromEngine]);
 
     // زائر عائد أم أول مرة؟ (لإخفاء "مرحباً بعودتك" عن المستخدم الجديد)
     const RETURNING_VISITOR_KEY = 'palnovaa_returning_visitor';
@@ -690,7 +686,7 @@ const Login = () => {
                     <div className="eng-demo-frame">
                         <iframe
                             className="eng-demo-video"
-                            src="https://www.youtube-nocookie.com/embed/rOKIfe3jImc?rel=0&modestbranding=1"
+                            src="https://www.youtube-nocookie.com/embed/X_jbM_JWgnc?rel=0&modestbranding=1"
                             title="PalNovaa Engine"
                             frameBorder="0"
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -700,30 +696,50 @@ const Login = () => {
                     </div>
                 </section>
 
-                {/* بطاقاتٌ تعريفيّة */}
-                <section className={`eng-cards ${cardsIn ? 'in' : ''}`} ref={cardsRef}>
-                    <div className="eng-cards-head">
-                        <h2>لماذا PalNovaa Engine؟</h2>
-                        <p>ثلاثة أسسٍ بنينا عليها المحرّك — من العقل الذي يفهمك، إلى البيانات الجاهزة، إلى طريقةٍ جديدةٍ للبناء.</p>
+                {/* أحدثُ مقالات المدوّنة — كلُّ بطاقةٍ رابطٌ إلى المقال */}
+                {(posts === null || posts.length > 0) && (
+                <section className={`eng-cards eng-blog ${cardsIn ? 'in' : ''}`} ref={cardsRef} aria-labelledby="eng-blog-h">
+                    <div className="eng-blog-head">
+                        <div>
+                            <span className="eng-blog-kicker">المدوّنة</span>
+                            <h2 id="eng-blog-h">أحدث المقالات</h2>
+                        </div>
+                        <Link to="/founder/blog" className="eng-blog-all">
+                            كلّ المقالات
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+                        </Link>
                     </div>
                     <div className="eng-cards-grid">
-                        {ENG_FEATURES.map((f, i) => (
-                            <article className={`eng-card-item ${openCard === i ? 'open' : ''}`} key={f.title} style={{ transitionDelay: `${i * 0.12}s` }}>
-                                <div className="eng-ci-top"><span className="eng-ci-dot" aria-hidden="true" /><span className="eng-ci-kicker">{f.kicker}</span></div>
-                                <div className="eng-ci-media"><img src={f.img} alt={f.title} loading="lazy" /></div>
-                                <div className="eng-ci-body">
-                                    <h3>{f.title}</h3>
-                                    <p className="eng-ci-teaser">{f.teaser}</p>
-                                    <p className="eng-ci-more">{f.more}</p>
-                                    <button className="eng-ci-readmore" onClick={() => setOpenCard(openCard === i ? null : i)}>
-                                        {openCard === i ? 'إخفاء' : 'اقرأ المزيد'}
-                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-                                    </button>
+                        {(posts || [0, 1, 2]).map((p, i) => (p && p.slug ? (
+                            <Link to={`/founder/blog/${encodeURIComponent(p.slug)}`} className="eng-card-item eng-post" key={p.slug} style={{ transitionDelay: `${i * 0.12}s` }}>
+                                <div className="eng-ci-top"><span className="eng-ci-dot" aria-hidden="true" /><span className="eng-ci-kicker">{p.cat || 'مقال'}</span></div>
+                                <div className="eng-ci-media">
+                                    {p.img
+                                        ? <img src={p.img} alt="" loading="lazy" />
+                                        : <div className="eng-post-ph" aria-hidden="true"><img src="/engine-login-map.jpg" alt="" loading="lazy" /><b>{p.cat || 'PalNovaa'}</b></div>}
                                 </div>
-                            </article>
-                        ))}
+                                <div className="eng-ci-body">
+                                    <h3>{p.title}</h3>
+                                    <p className="eng-ci-teaser eng-post-excerpt">{p.excerpt}</p>
+                                    <div className="eng-post-foot">
+                                        <span className="eng-post-meta">{postDate(p.created)} · {postRead(p)}</span>
+                                        <span className="eng-ci-readmore">
+                                            اقرأ المقال
+                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+                                        </span>
+                                    </div>
+                                </div>
+                            </Link>
+                        ) : (
+                            <div className="eng-card-item eng-post-skel" key={i} aria-hidden="true">
+                                <div className="eng-ci-top"><span className="sk sk-k" /></div>
+                                <div className="eng-ci-media sk" />
+                                <div className="eng-ci-body"><span className="sk sk-t" /><span className="sk sk-l" /><span className="sk sk-l short" /></div>
+                            </div>
+                        )))}
                     </div>
                 </section>
+                )}
             </div>
         );
     }
