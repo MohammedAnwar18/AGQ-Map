@@ -50,13 +50,16 @@ const Login = () => {
     const cardsRef = useRef(null);
     const [demoIn, setDemoIn] = useState(false);
     const [cardsIn, setCardsIn] = useState(false);
+    const dlRef = useRef(null);                       // قسمُ تنزيل تطبيق سطح المكتب
+    const [dlIn, setDlIn] = useState(false);
     const scrollToDemo = () => demoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     useEffect(() => {
         if (typeof IntersectionObserver === 'undefined') return;
         const mk = (el, set) => { if (!el) return null; const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) set(true); }), { threshold: 0.18 }); io.observe(el); return io; };
         const a = mk(demoRef.current, setDemoIn);
         const b = mk(cardsRef.current, setCardsIn);
-        return () => { a?.disconnect(); b?.disconnect(); };
+        const c = mk(dlRef.current, setDlIn);
+        return () => { a?.disconnect(); b?.disconnect(); c?.disconnect(); };
     }, [fromEngine]);
     // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك. تُجلب عند الفتح، ثمّ تُعاد كلّما عاد الزائر إلى التبويب —
     // فأيُّ تعديلٍ أو حذفٍ أو إخفاءٍ يجريه الأدمن يظهر دون إعادة تحميل الصفحة. فشلُ إعادة الجلب لا يمسح ما يظهر.
@@ -707,26 +710,44 @@ const Login = () => {
                         <div className="eng-demo-glow" aria-hidden="true" />
                     </div>
 
-                    {/* حزمةُ سطح المكتب — مثبّتُ ويندوز. النسخةُ والحجم من آخر إصدارٍ فعليّ، والرابطُ ثابتٌ يحوّل إليه */}
-                    <div className="eng-desk" aria-labelledby="eng-desk-t">
-                        <span className="eng-desk-label">حزمة Desktop</span>
-                        <div className="eng-desk-card">
-                            <img className="eng-desk-logo" src="/palnovaa-engine-icon.svg" alt="" width="64" height="64" />
-                            <div className="eng-desk-id">
-                                <div className="eng-desk-name"><b id="eng-desk-t" dir="ltr">PalNovaa Engine</b><span className="eng-desk-exe" dir="ltr">.exe</span></div>
-                                <small>لويندوز 10 و11 (64-bit){desktopRel ? <> · الإصدار <span dir="ltr">{desktopRel.version}</span> · <span dir="ltr">{Math.round(desktopRel.size / 1048576)} MB</span></> : null}</small>
-                            </div>
-                            <ul className="eng-desk-feats">
-                                <li>ملفّاتٌ ضخمة تُعالَج على جهازك</li>
-                                <li>مشاريعُك محفوظةٌ على حاسوبك</li>
-                                <li>تطبيقاتُك تعمل دون إنترنت</li>
+                </section>
+
+                {/* حزمةُ سطح المكتب — قسمٌ مستقلٌّ بنصفين: الهويّةُ والعنوان، وبطاقةُ التنزيل.
+                    النسخةُ والحجم والتاريخ من آخر إصدارٍ فعليّ؛ والرابطُ ثابتٌ يحوّل إليه دائماً */}
+                <section className={`eng-dl ${dlIn ? 'in' : ''}`} ref={dlRef} aria-labelledby="eng-dl-t">
+                    <div className="eng-dl-bg" aria-hidden="true" />
+                    <div className="eng-dl-inner">
+                        <div className="eng-dl-intro">
+                            <img className="eng-dl-logo" src="/palnovaa-engine-icon.svg" alt="PalNovaa Engine" width="76" height="76" />
+                            <span className="eng-dl-eyebrow">حزمة Desktop</span>
+                            <h2 id="eng-dl-t">حمّل <span dir="ltr">PalNovaa Engine</span></h2>
+                            <p>قدرةُ حاسوبك في خدمة المحرّك — المحرّكُ كاملاً بحسابك، وفوقه ما لا يقدر عليه المتصفّح.</p>
+                            <ul className="eng-dl-feats">
+                                <li><b>معالجةٌ محلّيّة</b> لملفّاتٍ بأيّ حجم، على معالجك</li>
+                                <li><b>مشاريعُك</b> محفوظةٌ على جهازك</li>
+                                <li><b>تطبيقاتُك</b> تعمل دون إنترنت</li>
                             </ul>
-                            <a className="eng-desk-btn" href="/api/engine/desktop/download" rel="noopener">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-                                تنزيل لويندوز
-                            </a>
                         </div>
-                        <p className="eng-desk-note">إن ظهر تنبيهُ ويندوز عند التثبيت: اختر «مزيد من المعلومات» ثمّ «تشغيل على أيّ حال».</p>
+
+                        <div className="eng-dl-card">
+                            <div className="eng-dl-os">
+                                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z" /></svg>
+                                <span dir="ltr">Windows · Desktop</span>
+                                <span className="eng-dl-exe" dir="ltr">.exe</span>
+                            </div>
+                            <div className="eng-dl-rule" />
+                            <dl className="eng-dl-meta">
+                                <div><dt>الإصدار الحاليّ</dt><dd dir="ltr">{desktopRel ? desktopRel.version : '—'}</dd></div>
+                                <div><dt>حجمُ المثبّت</dt><dd dir="ltr">{desktopRel ? `${Math.round(desktopRel.size / 1048576)} MB` : '—'}</dd></div>
+                                <div><dt>تاريخُ الإصدار</dt><dd>{desktopRel ? new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(desktopRel.publishedAt)) : '—'}</dd></div>
+                                <div><dt>النظام</dt><dd>ويندوز 10 / 11 <span dir="ltr">(64-bit)</span></dd></div>
+                            </dl>
+                            <a className="eng-dl-btn" href="/api/engine/desktop/download" rel="noopener">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                                تنزيل {desktopRel ? <span dir="ltr">{desktopRel.version}</span> : 'لويندوز'}
+                            </a>
+                            <p className="eng-dl-note">يتحدّث التطبيقُ تلقائياً بعد التثبيت. إن ظهر تنبيهُ ويندوز: «مزيد من المعلومات» ← «تشغيل على أيّ حال».</p>
+                        </div>
                     </div>
                 </section>
 
