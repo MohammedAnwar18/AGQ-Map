@@ -5,18 +5,22 @@ import './PalNovaaEngine.css';
 
 /* ============================================================================
    PalNovaa Engine — صفحة الأسعار  (/palnovaa-engine/pricing)
-   بنفس هويّة المحرّك (.pne-root). خطّة Pro بـ$5. جاهزةٌ لـPaddle:
-   تفتح الدفع تلقائياً إذا ضُبِط VITE_PADDLE_TOKEN + VITE_PADDLE_PRO_PRICE،
-   وإلّا تعرض «قريباً» بدل دفعٍ وهميّ.
+   الاشتراك بالدفع المحلّيّ: يحوّل المشترك 15₪ عبر Reflect أو iBuraq إلى رقم PalNovaa،
+   ثمّ يرسل بريدَه والرقمَ الذي حوّل منه. يظهر له «قيد المعالجة»، وحين يُطابَق التحويل
+   تُفعَّل Pro على حسابه تلقائياً (تراقبها الصفحة وتحوّله للمحرّك).
+   بياناتُ التحويل (الرقم، السعر، الطرق) تأتي من الخادم: GET /engine/pay/info.
    ============================================================================ */
 
 const API = import.meta.env.VITE_API_URL || '/api';
-const DEF_TOKEN = import.meta.env.VITE_PADDLE_TOKEN || '';
-const DEF_PRICE = import.meta.env.VITE_PADDLE_PRO_PRICE || '';
-const DEF_ENV = import.meta.env.VITE_PADDLE_ENV || 'production';
+const FALLBACK = { to: '0595723393', ils: 15, usd: 5, days: 30, contact: 'palnovaa.contact@gmail.com', methods: [{ id: 'reflect', name: 'Reflect' }, { id: 'iburaq', name: 'iBuraq' }] };
+const METHOD_HINT = { reflect: 'من تطبيق Reflect: تحويل ← إلى رقم هاتف', iburaq: 'من تطبيق بنكك: الدفع الفوريّ iBuraq ← إلى رقم هاتف' };
 
 const Check = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3DB37E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>;
 const Dash = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A616B" strokeWidth="2.2" strokeLinecap="round"><path d="M5 12h14" /></svg>;
+const XIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>;
+const CopyIcon = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>;
+const Clock = <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+const Spark = <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>;
 
 const PLANS = [
   {
@@ -33,7 +37,7 @@ const PLANS = [
   },
   {
     id: 'pro', name: 'Pro', tag: 'للمحترفين والعمل الجادّ', price: '5', unit: '/ شهر',
-    cta: 'اشترك بـ $5', feat: true, badge: 'الأكثر شيوعاً',
+    feat: true, badge: 'الأكثر شيوعاً',
     items: [
       { ok: true, t: '~100 توليدة في اليوم' },
       { ok: true, t: 'مشاريع غير محدودة' },
@@ -45,42 +49,27 @@ const PLANS = [
   },
 ];
 
+const authHeaders = () => { const t = localStorage.getItem('token'); return t ? { Authorization: `Bearer ${t}` } : {}; };
+const storedUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}') || {}; } catch { return {}; } };
+const fmtDay = (d) => { try { return new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d)); } catch { return ''; } };
+
 export default function PalNovaaEnginePricing() {
   const navigate = useNavigate();
   useEngineBranding();
   const [toast, setToast] = useState('');
-  const [cfg, setCfg] = useState({ token: DEF_TOKEN, priceId: DEF_PRICE, env: DEF_ENV, gumroadUrl: '', provider: '' });
+  const [info, setInfo] = useState(FALLBACK);
+  const [mine, setMine] = useState(null);          // { request, plan, periodEnd } للمستخدم المسجَّل
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ method: 'reflect', email: '', phone: '', reference: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [editing, setEditing] = useState(false);   // تعديلُ طلبٍ معلّقٍ دون أن تتغيّر حالتُه
   const contoursRef = useRef(null);
   const toastTimer = useRef(null);
-  const pollRef = useRef(null);
-  const gumroadLinkRef = useRef(null);  // رابط Gumroad مخفيّ لفتح الـoverlay (نتحكّم بالزرّ المرئيّ بالكامل)
+  const loggedIn = !!localStorage.getItem('token');
 
   const showToast = (m) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 2600); };
-
-  useEffect(() => () => { clearTimeout(toastTimer.current); if (pollRef.current) clearInterval(pollRef.current); }, []);
-
-  /* مراقبة تفعيل Pro بعد فتح الدفع → تحويلٌ تلقائيّ للمحرّك (مستقلّ عن Gumroad) */
-  const startProWatch = () => {
-    if (pollRef.current) return;
-    const token = localStorage.getItem('token');
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const t0 = Date.now();
-    const check = async () => {
-      try {
-        const r = await fetch(`${API}/engine/balance`, { headers });
-        const d = await r.json();
-        if (d?.ok && d.balance?.plan === 'pro') {
-          clearInterval(pollRef.current); pollRef.current = null;
-          showToast('تم تفعيل Pro! يتم تحويلك للمحرّك…');
-          setTimeout(() => navigate('/palnovaa-engine'), 1200);
-          return;
-        }
-      } catch { /* */ }
-      if (Date.now() - t0 > 8 * 60 * 1000) { clearInterval(pollRef.current); pollRef.current = null; }  // توقّف بعد 8 دقائق
-    };
-    pollRef.current = setInterval(check, 4000);
-    setTimeout(check, 1500);  // فحصٌ مبكّر
-  };
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   /* خلفيّة الكونتور */
   useEffect(() => {
@@ -99,63 +88,83 @@ export default function PalNovaaEnginePricing() {
     svg.innerHTML = h;
   }, []);
 
-  /* جلب إعداد الدفع من الخادم (قيمٌ عامّة) */
+  /* بياناتُ التحويل العامّة */
   useEffect(() => {
-    fetch(`${API}/engine/billing-config`).then((r) => r.json()).then((d) => {
-      if (d?.ok) setCfg({ token: d.token || DEF_TOKEN, priceId: d.priceId || DEF_PRICE, env: d.env || DEF_ENV, gumroadUrl: d.gumroadUrl || '', provider: d.provider || '' });
-    }).catch(() => {});
+    fetch(`${API}/engine/pay/info`).then((r) => r.json()).then((d) => { if (d?.ok) setInfo({ ...FALLBACK, ...d }); }).catch(() => {});
   }, []);
 
-  /* تحميل overlay تبع Gumroad إن تمّ تفعيله */
-  useEffect(() => {
-    if (!cfg.gumroadUrl || document.getElementById('gumroad-js')) return;
-    const s = document.createElement('script'); s.id = 'gumroad-js'; s.src = 'https://gumroad.com/js/gumroad.js'; s.async = true;
-    document.body.appendChild(s);
-  }, [cfg.gumroadUrl]);
-
-  /* تحميل Paddle.js فقط إن توفّر الـtoken */
-  useEffect(() => {
-    if (!cfg.token || window.Paddle) return;
-    const s = document.createElement('script');
-    s.src = 'https://cdn.paddle.com/paddle/v2/paddle.js';
-    s.async = true;
-    s.onload = () => {
-      try {
-        if (cfg.env !== 'production' && window.Paddle?.Environment?.set) window.Paddle.Environment.set(cfg.env);
-        window.Paddle?.Initialize?.({ token: cfg.token });
-      } catch { /* */ }
-    };
-    document.body.appendChild(s);
-  }, [cfg.token, cfg.env]);
-
-  /* رابط Gumroad overlay (نفس الصفحة) مع تمرير هويّة المستخدم */
-  const gumroadHref = (() => {
-    if (!cfg.gumroadUrl) return '';
-    const u = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
-    const uid = u?.id || u?.userId;
-    const params = new URLSearchParams({ wanted: 'true' });
-    if (uid) params.set('ident', `u:${uid}`);
-    if (u?.email) params.set('email', u.email);
-    return cfg.gumroadUrl + (cfg.gumroadUrl.includes('?') ? '&' : '?') + params.toString();
-  })();
-
-  const subscribe = (plan) => {
-    if (plan === 'free') { navigate('/palnovaa-engine'); return; }
-    // Pro عبر Paddle (احتياطيّ إن لم يُفعّل Gumroad) — Gumroad يُفتح مباشرةً من زرّ الرابط
-    const u = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
-    const uid = u?.id || u?.userId;
-    if (window.Paddle && cfg.priceId) {
-      try {
-        window.Paddle.Checkout.open({
-          items: [{ priceId: cfg.priceId, quantity: 1 }],
-          ...(u?.email ? { customer: { email: u.email } } : {}),
-          ...(uid ? { customData: { ident: `u:${uid}` } } : {}),
-        });
-      } catch { showToast('تعذّر فتح الدفع، جرّب لاحقاً'); }
-      return;
-    }
-    showToast('سيُفعّل الدفع قريباً');
+  /* حالةُ المستخدم: آخرُ طلبٍ وخطّتُه */
+  const loadMine = () => {
+    if (!localStorage.getItem('token')) return Promise.resolve(null);
+    return fetch(`${API}/engine/pay/mine`, { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.ok) { setMine(d); return d; } return null; })
+      .catch(() => null);
   };
+  useEffect(() => { loadMine(); }, []);
+
+  const pending = mine?.request?.status === 'pending';
+  const isPro = mine?.plan === 'pro';
+
+  /* أثناء انتظار المعالجة: مراقبةٌ هادئة؛ حين تُفعَّل Pro نُبلغه ونحوّله */
+  useEffect(() => {
+    if (!pending) return undefined;
+    const id = setInterval(async () => {
+      const d = await loadMine();
+      if (d?.plan === 'pro' && d?.request?.status === 'approved') {
+        clearInterval(id);
+        showToast('تمّ تفعيل Pro على حسابك! يتمّ تحويلك للمحرّك…');
+        setTimeout(() => navigate('/palnovaa-engine'), 1600);
+      }
+    }, 15000);
+    return () => clearInterval(id);
+  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openCheckout = () => {
+    if (!loggedIn) { navigate('/login', { state: { from: '/palnovaa-engine/pricing' } }); return; }
+    const u = storedUser();
+    const r = mine?.request;
+    setForm({
+      method: (pending && r?.method) || 'reflect',
+      email: (pending && r?.email) || u.email || '',
+      phone: (pending && r?.phone) || '',
+      reference: (pending && r?.reference) || '',
+    });
+    setErr('');
+    setEditing(false);
+    setOpen(true);
+  };
+
+  const copy = (text) => {
+    const done = () => showToast('نُسخ الرقم');
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => {});
+    else { try { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); done(); } catch { /* */ } }
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr('');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim())) { setErr('أدخل بريداً إلكترونيّاً صحيحاً'); return; }
+    const digits = form.phone.replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/\D/g, '');
+    if (!/^(05\d{8}|(00)?(970|972)5\d{8})$/.test(digits)) { setErr('أدخل رقم الهاتف الذي حوّلت منه بصيغة 05XXXXXXXX'); return; }
+    setBusy(true);
+    try {
+      const r = await fetch(`${API}/engine/pay/request`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ ...form, email: form.email.trim(), phone: digits }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401 || r.status === 403) { navigate('/login', { state: { from: '/palnovaa-engine/pricing' } }); return; }
+      if (!r.ok || !d?.ok) { setErr(d?.reason || 'تعذّر إرسال الطلب، حاول مجدّداً'); return; }
+      setMine((m) => ({ ...(m || {}), request: d.request }));
+      setEditing(false);
+    } catch { setErr('تعذّر الاتّصال، تحقّق من الإنترنت وحاول مجدّداً'); }
+    finally { setBusy(false); }
+  };
+
+  const req = mine?.request;
+  const showStatus = req?.status === 'pending' && !editing;
+  const methodName = (id) => (info.methods.find((m) => m.id === id) || {}).name || id;
 
   return (
     <div className="pne-root" dir="rtl">
@@ -176,7 +185,7 @@ export default function PalNovaaEnginePricing() {
             <div className="pricing-inner">
               <div className="peyebrow"><span>خطط محرّك بالنوفا</span></div>
               <h1>ابنِ تطبيقات GIS بلا حدود</h1>
-              <p className="sub">ابدأ مجاناً، ثمّ ارتقِ إلى Pro حين تجدّ. تُدار المدفوعات بأمانٍ عبر مزوّدٍ موثوق.</p>
+              <p className="sub">ابدأ مجاناً، ثمّ ارتقِ إلى Pro حين تجدّ. ادفع محلّيّاً بسهولة عبر Reflect أو iBuraq.</p>
 
               <div className="plans">
                 {PLANS.map((p) => (
@@ -185,24 +194,36 @@ export default function PalNovaaEnginePricing() {
                     <h3>{p.name}</h3>
                     <div className="ptag">{p.tag}</div>
                     <div className="price">
-                      <b>${p.price}</b><small>{p.unit}</small>
+                      <b>${p.id === 'pro' ? info.usd : p.price}</b><small>{p.unit}</small>
                     </div>
+                    {p.id === 'pro' ? <div className="pils">= {info.ils}₪ شهريّاً عبر Reflect أو iBuraq</div> : <div className="pils">&nbsp;</div>}
                     <div className="pline" />
                     <ul>
                       {p.items.map((it, i) => (<li key={i}>{it.ok ? Check : Dash}<span style={{ color: it.ok ? 'var(--text-2)' : 'var(--faint)' }}>{it.t}</span></li>))}
                     </ul>
                     <div className="cta">
-                      {p.id === 'pro' && gumroadHref
-                        ? <button className="btn pro-cta" onClick={() => { startProWatch(); gumroadLinkRef.current?.click(); }}>{p.cta}</button>
-                        : <button className={`btn ${p.feat ? 'accent' : ''}`} onClick={() => subscribe(p.id)}>{p.cta}</button>}
+                      {p.id === 'free' && <button className="btn" onClick={() => navigate('/palnovaa-engine')}>ابدأ مجاناً</button>}
+                      {p.id === 'pro' && pending && (
+                        <button className="btn pro-pending" onClick={openCheckout}><span className="pp-dot" />طلبك قيد المعالجة</button>
+                      )}
+                      {p.id === 'pro' && !pending && isPro && (
+                        <button className="btn pro-cta" onClick={openCheckout}>
+                          {mine?.periodEnd ? `خطّتك الحاليّة · حتى ${fmtDay(mine.periodEnd)} — تجديد` : 'خطّتك الحاليّة — تجديد'}
+                        </button>
+                      )}
+                      {p.id === 'pro' && !pending && !isPro && (
+                        <button className="btn pro-cta" onClick={openCheckout}>اشترك بـ {info.ils}₪</button>
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
 
               <div className="pfoot">
-                الأسعار بالدولار الأمريكيّ، وتُجدَّد تلقائياً حتى الإلغاء. بالاشتراك توافق على
-                {' '}<b style={{ cursor: 'pointer' }} onClick={() => navigate('/terms')}>شروط الخدمة</b>،{' '}
+                يُدفع اشتراك Pro شهريّاً ({info.ils}₪ ≈ ${info.usd}) ويُجدَّد بتحويلٍ جديد. للاستفسار:{' '}
+                <a href={`mailto:${info.contact}`} dir="ltr" style={{ color: 'var(--text-2)' }}>{info.contact}</a>.
+                {' '}بالاشتراك توافق على{' '}
+                <b style={{ cursor: 'pointer' }} onClick={() => navigate('/terms')}>شروط الخدمة</b>،{' '}
                 <b style={{ cursor: 'pointer' }} onClick={() => navigate('/privacy')}>سياسة الخصوصيّة</b>، و
                 {' '}<b style={{ cursor: 'pointer' }} onClick={() => navigate('/refund')}>سياسة الاسترداد</b>.
               </div>
@@ -210,7 +231,95 @@ export default function PalNovaaEnginePricing() {
           </section>
         </main>
       </div>
-      {gumroadHref && <a ref={gumroadLinkRef} className="gumroad-button" href={gumroadHref} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1}>اشتراك</a>}
+
+      {open && (
+        <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setOpen(false); }}>
+          <div className="modal paym" role="dialog" aria-modal="true" aria-labelledby="paym-title">
+            <div className="modal-head">
+              <div className="s-ic paym-ic">{showStatus ? Clock : <b style={{ fontSize: 13 }}>₪</b>}</div>
+              <div>
+                <b id="paym-title">{showStatus ? 'طلبك قيد المعالجة' : 'الاشتراك في Pro'}</b>
+                <small>{info.ils}₪ شهريّاً · ≈ ${info.usd}</small>
+              </div>
+              <button className="icon-btn" onClick={() => setOpen(false)} aria-label="إغلاق" disabled={busy}>{XIcon}</button>
+            </div>
+
+            {showStatus ? (
+              <>
+                <div className="modal-body">
+                  <div className="paym-done">
+                    <div className="paym-done-ic">{Spark}</div>
+                    <p>استلمنا طلبك. نتحقّق من التحويل ونفعّل <b>Pro</b> على حسابك في أقرب وقت، وسيصلك تأكيدٌ على بريدك.</p>
+                  </div>
+                  <dl className="paym-sum">
+                    <div><dt>طريقة الدفع</dt><dd>{methodName(req.method)}</dd></div>
+                    <div><dt>المبلغ</dt><dd>{req.amountIls}₪</dd></div>
+                    <div><dt>الرقم المحوِّل</dt><dd dir="ltr">{req.phone}</dd></div>
+                    <div><dt>البريد</dt><dd dir="ltr">{req.email}</dd></div>
+                    {req.reference && <div><dt>رقم العمليّة</dt><dd dir="ltr">{req.reference}</dd></div>}
+                  </dl>
+                  <p className="paym-note">ستتحوّل هذه الصفحة تلقائياً حين يُفعَّل حسابك. أيّ سؤال؟ راسلنا على <a href={`mailto:${info.contact}`} dir="ltr">{info.contact}</a></p>
+                </div>
+                <div className="modal-foot">
+                  <button className="btn" onClick={() => setEditing(true)}>تعديل البيانات</button>
+                  <span className="sp" />
+                  <button className="btn primary" onClick={() => setOpen(false)}>تمّ</button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={submit} noValidate>
+                <div className="modal-body">
+                  {req?.status === 'rejected' && (
+                    <div className="paym-err" role="status">لم نتمكّن من مطابقة تحويلك السابق.تأكّد من الرقم الذي حوّلت منه وأعد الإرسال، أو راسلنا.</div>
+                  )}
+                  {/* ١. الطريقة */}
+                  <div className="paym-step"><span>1</span>اختر طريقة الدفع</div>
+                  <div className="paym-methods" role="radiogroup">
+                    {info.methods.map((m) => (
+                      <button type="button" key={m.id} role="radio" aria-checked={form.method === m.id}
+                        className={`paym-method ${form.method === m.id ? 'on' : ''}`} onClick={() => setForm((f) => ({ ...f, method: m.id }))}>
+                        <b>{m.name}</b><small>{m.id === 'reflect' ? 'محفظة Reflect' : 'الدفع الفوريّ من البنوك'}</small>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* ٢. التحويل */}
+                  <div className="paym-step"><span>2</span>حوّل <b>&nbsp;{info.ils}₪&nbsp;</b> إلى الرقم</div>
+                  <div className="paym-to">
+                    <div><b dir="ltr">{info.to}</b><small>{METHOD_HINT[form.method] || ''}</small></div>
+                    <button type="button" className="btn" onClick={() => copy(info.to)}>{CopyIcon}نسخ</button>
+                  </div>
+
+                  {/* ٣. التأكيد */}
+                  <div className="paym-step"><span>3</span>أكّد بياناتك</div>
+                  <div className="field">
+                    <label htmlFor="paym-phone">رقم الهاتف الذي حوّلت منه</label>
+                    <input id="paym-phone" inputMode="tel" autoComplete="tel" placeholder="05XXXXXXXX" value={form.phone}
+                      onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="paym-email">بريد حسابك — يصلك عليه تأكيد التفعيل</label>
+                    <input id="paym-email" type="email" autoComplete="email" placeholder="name@example.com" value={form.email}
+                      onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="paym-ref">رقم العمليّة <span style={{ color: 'var(--faint)' }}>(اختياريّ — يسرّع التفعيل)</span></label>
+                    <input id="paym-ref" placeholder="مثال: 48213977" value={form.reference}
+                      onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
+                  </div>
+                  {err && <div className="paym-err" role="alert">{err}</div>}
+                </div>
+                <div className="modal-foot">
+                  <span className="note">للاستفسار: <a href={`mailto:${info.contact}`} dir="ltr">{info.contact}</a></span>
+                  <span className="sp" />
+                  <button type="submit" className="btn accent" disabled={busy}>{busy ? 'جارٍ الإرسال…' : 'حوّلتُ المبلغ — أرسل الطلب'}</button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className={`toast ${toast ? 'show' : ''}`}><i /><span>{toast}</span></div>
     </div>
   );

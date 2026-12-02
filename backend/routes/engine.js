@@ -2241,10 +2241,212 @@ router.get('/admin/payments', authenticateToken, isAdmin, async (req, res) => {
         // ملخّصٌ سريع
         const activeCount = rows.filter((x) => x.active).length;
         const revenueUsd = +rows.reduce((s, x) => s + (x.currency === 'USD' || !x.currency ? (x.amount || 0) : 0), 0).toFixed(2);
-        return res.json({ ok: true, count: rows.length, activeCount, revenueUsd, rows });
+        // المحصَّلُ بالشيكل من التحويلات المحلّيّة — مجموعُ كلّ الطلبات الموافَق عليها، لا آخرُ دفعةٍ لكلّ حساب
+        let revenueIls = 0;
+        try { await ensurePay(); revenueIls = +Number((await pool.query(`SELECT COALESCE(sum(amount_ils),0) s FROM engine_pay_requests WHERE status='approved'`)).rows[0].s).toFixed(2); } catch { /* */ }
+        return res.json({ ok: true, count: rows.length, activeCount, revenueUsd, revenueIls, rows });
     } catch (err) {
         return res.status(500).json({ ok: false, reason: String(err.message || 'error') });
     }
+});
+
+/* ============================ الدفع المحلّيّ (Reflect / iBuraq) ============================
+   المشترك يحوّل 15₪ إلى رقم PalNovaa عبر Reflect أو iBuraq، ثمّ يرسل طلباً فيه بريدُ حسابه والرقمُ
+   الذي حوّل منه. الأدمن يطابق التحويلَ الواصل مع الطلب من «إدارة الدفع» ويوافق ← تُفعَّل Pro فوراً.
+   المشترك لا يرى إلّا «قيد المعالجة» ثمّ «فُعِّلت» — لا شيء في واجهته يقول إنّ التفعيل يدويّ. */
+const PAY = {
+    to: process.env.PALNOVAA_PAY_PHONE || '0595723393',
+    ils: Number(process.env.PALNOVAA_PRO_ILS || 15),
+    usd: Number(process.env.PALNOVAA_PRO_USD_PRICE || 5),
+    days: 30,
+    contact: process.env.PALNOVAA_CONTACT_EMAIL || 'palnovaa.contact@gmail.com',
+    methods: { reflect: 'Reflect', iburaq: 'iBuraq' },
+};
+let payReady = null;
+function ensurePay() {
+    if (!payReady) {
+        payReady = (async () => {
+            await ensureTable();
+            await pool.query(`
+                CREATE TABLE IF NOT EXISTS engine_pay_requests (
+                    id SERIAL PRIMARY KEY,
+                    ident TEXT NOT NULL,
+                    user_id INTEGER,
+                    email TEXT NOT NULL,
+                    phone TEXT NOT NULL,
+                    method TEXT NOT NULL,
+                    amount_ils NUMERIC(10,2) NOT NULL,
+                    reference TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    admin_note TEXT,
+                    created_at TIMESTAMPTZ DEFAULT now(),
+                    decided_at TIMESTAMPTZ
+                );`);
+            await pool.query(`CREATE INDEX IF NOT EXISTS engine_pay_requests_ident_idx ON engine_pay_requests (ident, created_at DESC)`);
+            await pool.query(`CREATE INDEX IF NOT EXISTS engine_pay_requests_status_idx ON engine_pay_requests (status, created_at DESC)`);
+        })().catch((e) => { payReady = null; throw e; });
+    }
+    return payReady;
+}
+// رقمٌ فلسطينيّ: 05XXXXXXXX أو بالمفتاح الدوليّ 970/972 (وأرقامٌ عربيّةٌ مقبولة) — يُحفظ دائماً 05XXXXXXXX
+function normPhone(v) {
+    let d = String(v || '').replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/\D/g, '');
+    if (/^(00)?(970|972)5\d{8}$/.test(d)) d = '0' + d.replace(/^(00)?(970|972)/, '');
+    return /^05\d{8}$/.test(d) ? d : null;
+}
+const PAY_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const payRow = (r) => ({
+    id: r.id, status: r.status, email: r.email, phone: r.phone, method: r.method,
+    methodName: PAY.methods[r.method] || r.method, amountIls: Number(r.amount_ils), reference: r.reference || '',
+    createdAt: r.created_at, decidedAt: r.decided_at,
+});
+const mailShell = (title, body) => `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;background:#0E1114;font-family:Tahoma,Arial,sans-serif;direction:rtl;text-align:right">
+<table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px"><tr><td align="center">
+<table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#151A20;border:1px solid #262C34;border-radius:14px">
+<tr><td style="padding:22px 26px;border-bottom:1px solid #262C34;color:#E07B39;font-weight:700;font-size:15px">PalNovaa Engine</td></tr>
+<tr><td style="padding:26px;color:#E9E2DA;font-size:15px;line-height:1.9"><h2 style="margin:0 0 14px;font-size:20px;color:#fff">${title}</h2>${body}</td></tr>
+<tr><td style="padding:16px 26px;border-top:1px solid #262C34;color:#7A828C;font-size:12px">للاستفسار: ${PAY.contact}</td></tr>
+</table></td></tr></table></body></html>`;
+const sendMailSafe = (opts) => { try { require('../utils/emailService').sendEmail(opts).catch(() => {}); } catch { /* */ } };
+
+// GET /api/engine/pay/info — بياناتُ التحويل العامّة (الرقم والسعر والطرق)
+router.get('/pay/info', (req, res) => {
+    res.json({ ok: true, to: PAY.to, ils: PAY.ils, usd: PAY.usd, days: PAY.days, contact: PAY.contact,
+        methods: Object.entries(PAY.methods).map(([id, name]) => ({ id, name })) });
+});
+
+// GET /api/engine/pay/mine — آخرُ طلبٍ للمستخدم وحالةُ خطّته
+router.get('/pay/mine', authenticateToken, async (req, res) => {
+    try {
+        await ensurePay();
+        const ident = identOf(req);
+        const r = await pool.query('SELECT * FROM engine_pay_requests WHERE ident=$1 ORDER BY created_at DESC LIMIT 1', [ident]);
+        const acct = await getAccount(ident);
+        return res.json({ ok: true, request: r.rows[0] ? payRow(r.rows[0]) : null, plan: acct.plan, periodEnd: acct.period_end || null });
+    } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+});
+
+// POST /api/engine/pay/request — { email, phone, method, reference? }
+router.post('/pay/request', authenticateToken, async (req, res) => {
+    try {
+        await ensurePay();
+        const ident = identOf(req);
+        const userId = ownerOf(req);
+        const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200);
+        const phone = normPhone(req.body?.phone);
+        const method = String(req.body?.method || '').toLowerCase();
+        const reference = String(req.body?.reference || '').trim().slice(0, 80) || null;
+        if (!PAY_EMAIL_RE.test(email)) return res.status(400).json({ ok: false, reason: 'أدخل بريداً إلكترونيّاً صحيحاً' });
+        if (!phone) return res.status(400).json({ ok: false, reason: 'أدخل رقم الهاتف الذي حوّلت منه بصيغة 05XXXXXXXX' });
+        if (!Object.prototype.hasOwnProperty.call(PAY.methods, method)) return res.status(400).json({ ok: false, reason: 'اختر طريقة الدفع' });
+
+        // حدٌّ معقول: خمسةُ إرسالاتٍ في اليوم لكلّ حساب
+        const today = await pool.query(`SELECT count(*)::int n FROM engine_pay_requests WHERE ident=$1 AND created_at > now() - interval '1 day'`, [ident]);
+        if (today.rows[0].n >= 5) return res.status(429).json({ ok: false, reason: `وصلتَ للحدّ اليوميّ للطلبات. راسلنا على ${PAY.contact}` });
+
+        // طلبٌ معلّقٌ واحدٌ لكلّ حساب: إعادةُ الإرسال تُحدِّثه بدل أن تكرّره
+        const pend = await pool.query(`SELECT id FROM engine_pay_requests WHERE ident=$1 AND status='pending' ORDER BY id DESC LIMIT 1`, [ident]);
+        const row = pend.rows.length
+            ? (await pool.query(
+                `UPDATE engine_pay_requests SET email=$2, phone=$3, method=$4, reference=$5, amount_ils=$6 WHERE id=$1 RETURNING *`,
+                [pend.rows[0].id, email, phone, method, reference, PAY.ils])).rows[0]
+            : (await pool.query(
+                `INSERT INTO engine_pay_requests (ident, user_id, email, phone, method, amount_ils, reference) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+                [ident, userId, email, phone, method, PAY.ils, reference])).rows[0];
+
+        // إشعارُ الأدمن — لا ينتظره الردّ ولا يُفشله
+        sendMailSafe({
+            to: PAY.contact, replyTo: email, fromName: 'PalNovaa Payments',
+            subject: `طلب اشتراك Pro — ${PAY.methods[method]} — ${phone}`,
+            text: `طلب #${row.id}\nالبريد: ${email}\nالرقم المحوِّل: ${phone}\nالطريقة: ${PAY.methods[method]}\nالمبلغ: ${PAY.ils}₪\nالمرجع: ${reference || '—'}\n\nطابِق التحويل ثمّ فعّل من: https://palnovaa.com/palnovaa-engine/payments`,
+            html: mailShell('طلب اشتراك Pro جديد', `
+                <p style="margin:0 0 6px">طلب <b>#${row.id}</b></p>
+                <p style="margin:0">البريد: <b dir="ltr">${escHtml(email)}</b><br>الرقم المحوِّل: <b dir="ltr">${phone}</b><br>
+                الطريقة: <b>${PAY.methods[method]}</b><br>المبلغ: <b>${PAY.ils}₪</b><br>المرجع: <b dir="ltr">${escHtml(reference || '—')}</b></p>
+                <p style="margin:18px 0 0"><a href="https://palnovaa.com/palnovaa-engine/payments" style="color:#E07B39">طابِق التحويل وفعِّل من إدارة الدفع ←</a></p>`),
+        });
+
+        return res.json({ ok: true, request: payRow(row) });
+    } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+});
+
+// GET /api/engine/admin/pay-requests — كلُّ الطلبات، المعلّقةُ أوّلاً
+router.get('/admin/pay-requests', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        await ensurePay();
+        const r = await pool.query(
+            `SELECT p.*, u.username, u.full_name, u.email AS user_email, a.plan, a.period_end
+             FROM engine_pay_requests p
+             LEFT JOIN users u ON u.id = p.user_id
+             LEFT JOIN engine_accounts a ON a.ident = p.ident
+             ORDER BY (p.status = 'pending') DESC, p.created_at DESC LIMIT 500`);
+        const now = Date.now();
+        const rows = r.rows.map((x) => ({
+            ...payRow(x), userId: x.user_id, name: x.full_name || x.username || null, accountEmail: x.user_email || null,
+            proActive: x.plan === 'pro' && (!x.period_end || new Date(x.period_end).getTime() > now), periodEnd: x.period_end || null,
+            adminNote: x.admin_note || '',
+        }));
+        return res.json({ ok: true, pending: rows.filter((x) => x.status === 'pending').length, rows });
+    } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+});
+
+// POST /api/engine/admin/pay-requests/:id/approve — يفعّل Pro ثلاثين يوماً (تُضاف لما تبقّى إن كان فعّالاً)
+router.post('/admin/pay-requests/:id/approve', authenticateToken, isAdmin, async (req, res) => {
+    try { await ensurePay(); } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const p = (await client.query(`SELECT * FROM engine_pay_requests WHERE id=$1 FOR UPDATE`, [req.params.id])).rows[0];
+        if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, reason: 'الطلب غير موجود' }); }
+        if (p.status === 'approved') { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, reason: 'فُعِّل هذا الطلب من قبل' }); }
+        const cur = (await client.query('SELECT plan, period_end FROM engine_accounts WHERE ident=$1', [p.ident])).rows[0];
+        const base = cur && cur.plan === 'pro' && cur.period_end && new Date(cur.period_end).getTime() > Date.now()
+            ? new Date(cur.period_end).getTime() : Date.now();
+        const periodEnd = new Date(base + PAY.days * 86400000).toISOString();
+        await client.query(
+            `INSERT INTO engine_accounts (ident, plan, allowance_micro, used_micro, period_end, email, provider, price_cents, currency, last_sale_at, updated_at)
+             VALUES ($1,'pro',$2,0,$3,$4,$5,$6,'ILS',now(),now())
+             ON CONFLICT (ident) DO UPDATE SET plan='pro', allowance_micro=$2, used_micro=0, period_end=$3, email=COALESCE($4, engine_accounts.email),
+                 provider=$5, price_cents=$6, currency='ILS', last_sale_at=now(), updated_at=now()`,
+            [p.ident, PRO_MICRO, periodEnd, p.email, p.method, Math.round(Number(p.amount_ils) * 100)]);
+        await client.query(`UPDATE engine_pay_requests SET status='approved', decided_at=now(), admin_note=$2 WHERE id=$1`,
+            [p.id, String(req.body?.note || '').slice(0, 300) || null]);
+        await client.query('COMMIT');
+
+        const until = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(periodEnd));
+        sendMailSafe({
+            to: p.email, fromName: 'PalNovaa Engine', replyTo: PAY.contact,
+            subject: 'تمّ تفعيل خطّة Pro على حسابك — PalNovaa Engine',
+            text: `تمّ تفعيل خطّة Pro على حسابك حتى ${until}.\nابدأ البناء: https://palnovaa.com/palnovaa-engine`,
+            html: mailShell('تمّ تفعيل خطّة Pro', `<p style="margin:0">شكراً لاشتراكك. خطّة <b>Pro</b> فعّالةٌ على حسابك حتى <b>${until}</b>.</p>
+                <p style="margin:18px 0 0"><a href="https://palnovaa.com/palnovaa-engine" style="display:inline-block;background:#E07B39;color:#1A0D04;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:700">ابدأ البناء</a></p>`),
+        });
+        return res.json({ ok: true, periodEnd });
+    } catch (err) {
+        try { await client.query('ROLLBACK'); } catch { /* */ }
+        return res.status(500).json({ ok: false, reason: String(err.message || 'error') });
+    } finally { client.release(); }
+});
+
+// POST /api/engine/admin/pay-requests/:id/reject — { reason? } — يُبلَّغ المشترك بلطف
+router.post('/admin/pay-requests/:id/reject', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        await ensurePay();
+        const reason = String(req.body?.reason || '').trim().slice(0, 300) || null;
+        const r = await pool.query(`UPDATE engine_pay_requests SET status='rejected', decided_at=now(), admin_note=$2 WHERE id=$1 AND status='pending' RETURNING *`,
+            [req.params.id, reason]);
+        if (!r.rows.length) return res.status(409).json({ ok: false, reason: 'الطلب ليس معلّقاً' });
+        const p = r.rows[0];
+        sendMailSafe({
+            to: p.email, fromName: 'PalNovaa Engine', replyTo: PAY.contact,
+            subject: 'بخصوص طلب اشتراكك في PalNovaa Engine',
+            text: `لم نتمكّن من مطابقة تحويلك بعد${reason ? ': ' + reason : '.'}\nتأكّد من الرقم الذي حوّلت منه وأعد الإرسال، أو راسلنا على ${PAY.contact}`,
+            html: mailShell('لم نتمكّن من مطابقة تحويلك', `<p style="margin:0">${reason ? escHtml(reason) : 'لم يصلنا تحويلٌ يطابق بيانات طلبك بعد.'}</p>
+                <p style="margin:12px 0 0">تأكّد من الرقم الذي حوّلت منه وأعد الإرسال من صفحة الأسعار، أو راسلنا وسنساعدك.</p>`),
+        });
+        return res.json({ ok: true });
+    } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
 });
 
 /* ============================ مركز المستندات (Docs) ============================ */

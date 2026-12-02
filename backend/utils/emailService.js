@@ -198,6 +198,34 @@ const sendOtpEmail = async (to, otpCode) => {
     return false;
 };
 
-module.exports = { sendOtpEmail };
+/**
+ * إرسالُ بريدٍ عامّ (إشعاراتُ الدفع وغيرها) — نفسُ ترتيب المزوّدين: SMTP أوّلاً ثمّ Resend.
+ * لا يرمي أبداً: يعيد true/false، فلا يُسقِط فشلُ البريد العمليّةَ التي استدعته.
+ */
+const sendEmail = async ({ to, subject, html, text, fromName = 'PalNovaa', replyTo }) => {
+    const domain = process.env.RESEND_DOMAIN || 'palnovaa.com';
+    if (transporter) {
+        try {
+            await transporter.sendMail({
+                from: `"${fromName}" <${process.env.EMAIL_USER || `noreply@${domain}`}>`,
+                to, subject, text, html, ...(replyTo ? { replyTo } : {}),
+            });
+            return true;
+        } catch (err) { console.error('❌ sendEmail SMTP:', err.message); }
+    }
+    if (resend) {
+        try {
+            const { error } = await resend.emails.send({
+                from: `${fromName} <${process.env.RESEND_FROM || `noreply@${domain}`}>`,
+                to: Array.isArray(to) ? to : [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}),
+            });
+            if (!error) return true;
+            console.error('❌ sendEmail Resend:', error);
+        } catch (err) { console.error('❌ sendEmail Resend:', err.message); }
+    }
+    return false;
+};
+
+module.exports = { sendOtpEmail, sendEmail };
 
 
