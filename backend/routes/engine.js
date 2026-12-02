@@ -2635,4 +2635,6 @@ router.get('/insights', authenticateToken, isAdmin, async (req, res) => {
     }
 });
 
+// أدواتُ الجلب الآمنة (حماية SSRF) لمساراتٍ أخرى — المجتمعُ يعاين بها الروابط
+router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 module.exports = router;

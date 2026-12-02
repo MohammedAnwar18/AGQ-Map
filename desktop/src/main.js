@@ -234,6 +234,35 @@ function waitIdle(w, ms) { return new Promise((ok) => { const t = setTimeout(ok,
 
 /* ─────────────────────────── التطبيق والتحديثات ─────────────────────────── */
 let updater = null, updateState = { status: 'idle' };
+/* التحديثُ يُنزَّل في الخلفيّة مرّةً واحدة، ثمّ يُسأل المستخدم: الآن أم لاحقاً.
+   «لاحقاً» يعني التثبيتَ عند الإغلاق. ما دام تحديثٌ جاهزاً لا نعيد الفحص
+   (كان الفحصُ اليدويّ يعيد مرحلةَ «التنزيل» على الملفّ المخزَّن ويُظهر السؤالَ مرّتين). */
+let prompting = false, manualCheck = false;
+async function promptRestart(version) {
+    if (prompting) return;
+    prompting = true;
+    try {
+        const r = await dialog.showMessageBox(mainWin, {
+            type: 'info', buttons: ['إعادة التشغيل الآن', 'لاحقاً'], defaultId: 0, cancelId: 1,
+            title: 'تحديثٌ جاهز', message: `نسخةٌ جديدة من PalNovaa Engine (${version}) جاهزة.`,
+            detail: 'نُزِّل التحديث. يُثبَّت عند إعادة التشغيل — أو تلقائياً حين تغلق التطبيق.\nقد يطلب ويندوز الموافقة إن كان التطبيقُ مثبّتاً لكلّ المستخدمين.',
+        });
+        if (r.response === 0) setImmediate(() => updater.quitAndInstall(false, true));
+    } finally { prompting = false; }
+}
+function checkUpdates(manual) {
+    if (!updater) {
+        if (manual) dialog.showMessageBox(mainWin, { message: 'التحديثُ يعمل في النسخة المثبّتة فقط' });
+        return Promise.resolve();
+    }
+    if (updateState.status === 'ready') { if (manual) promptRestart(updateState.version); return Promise.resolve(); }
+    if (updateState.status === 'downloading' || updateState.status === 'checking') {
+        if (manual) dialog.showMessageBox(mainWin, { type: 'info', title: 'التحديث', message: `يجري تنزيلُ التحديث${updateState.percent ? ` (${updateState.percent}%)` : ''} — سنُعلمك حين يجهز.` });
+        return Promise.resolve();
+    }
+    manualCheck = !!manual;
+    return updater.checkForUpdates().catch(() => {});
+}
 function setupUpdates() {
     if (!app.isPackaged) return;
     try { updater = require('electron-updater').autoUpdater; } catch { return; }
@@ -241,26 +270,29 @@ function setupUpdates() {
     updater.autoInstallOnAppQuit = true;
     const set = (s) => { updateState = s; send('app:update', s); };
     updater.on('checking-for-update', () => set({ status: 'checking' }));
-    updater.on('update-not-available', () => set({ status: 'latest', version: VERSION }));
+    updater.on('update-not-available', () => {
+        set({ status: 'latest', version: VERSION });
+        if (manualCheck) dialog.showMessageBox(mainWin, { type: 'info', title: 'التحديث', message: `لديك أحدثُ نسخة (${VERSION}).` });
+        manualCheck = false;
+    });
     updater.on('update-available', (i) => set({ status: 'downloading', version: i.version, percent: 0 }));
     updater.on('download-progress', (p) => set({ status: 'downloading', version: updateState.version, percent: Math.round(p.percent) }));
-    updater.on('error', (e) => set({ status: 'error', reason: String(e && e.message || e).slice(0, 160) }));
-    updater.on('update-downloaded', async (i) => {
-        set({ status: 'ready', version: i.version });
-        const r = await dialog.showMessageBox(mainWin, {
-            type: 'info', buttons: ['إعادة التشغيل الآن', 'لاحقاً'], defaultId: 0, cancelId: 1,
-            title: 'تحديثٌ جاهز', message: `نسخةٌ جديدة من PalNovaa Engine (${i.version}) جاهزة.`,
-            detail: 'سيُثبَّت التحديث عند إعادة التشغيل — أو تلقائياً حين تغلق التطبيق.',
-        });
-        if (r.response === 0) setImmediate(() => updater.quitAndInstall());
+    updater.on('error', (e) => {
+        set({ status: 'error', reason: String(e && e.message || e).slice(0, 160) });
+        if (manualCheck) dialog.showMessageBox(mainWin, { type: 'warning', title: 'التحديث', message: 'تعذّر التحقّق من التحديثات الآن.', detail: 'تحقّق من اتّصالك ثمّ أعد المحاولة.' });
+        manualCheck = false;
     });
-    const check = () => updater.checkForUpdates().catch(() => {});
-    setTimeout(check, 4000);
-    setInterval(check, 6 * 3600 * 1000);
+    updater.on('update-downloaded', (i) => {
+        manualCheck = false;
+        set({ status: 'ready', version: i.version });
+        promptRestart(i.version);
+    });
+    setTimeout(() => checkUpdates(false), 4000);
+    setInterval(() => checkUpdates(false), 6 * 3600 * 1000);
 }
 function registerApp() {
     handle('app:info', () => ({ ok: true, version: VERSION, platform: process.platform, arch: process.arch, offline: offlineMode, update: updateState, cores: require('os').cpus().length, memoryGB: Math.round(require('os').totalmem() / 1073741824) }));
-    handle('app:checkUpdates', async () => { if (!updater) return { ok: false, reason: 'التحديثُ يعمل في النسخة المثبّتة فقط' }; await updater.checkForUpdates().catch(() => {}); return { ok: true, update: updateState }; });
+    handle('app:checkUpdates', async () => { if (!updater) return { ok: false, reason: 'التحديثُ يعمل في النسخة المثبّتة فقط' }; await checkUpdates(true); return { ok: true, update: updateState }; });
     handle('app:retryOnline', () => { mainWin.loadURL(START); return { ok: true }; });
     handle('app:openData', () => { shell.openPath(store.root); return { ok: true }; });
 }
@@ -277,7 +309,7 @@ function buildMenu() {
             { type: 'separator' }, { role: 'togglefullscreen', label: 'ملء الشاشة' },
             ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]) ] },
         { label: 'مساعدة', submenu: [
-            { label: 'التحقّق من التحديثات', click: () => updater ? updater.checkForUpdates().catch(() => {}) : dialog.showMessageBox(mainWin, { message: 'التحديثُ يعمل في النسخة المثبّتة فقط' }) },
+            { label: 'التحقّق من التحديثات', click: () => checkUpdates(true) },
             { label: 'palnovaa.com', click: () => shell.openExternal(SITE) },
             { label: `عن PalNovaa Engine ${VERSION}`, click: () => dialog.showMessageBox(mainWin, { title: 'PalNovaa Engine', message: `PalNovaa Engine ${VERSION}`, detail: `Electron ${process.versions.electron} · Chromium ${process.versions.chrome}\n© PalNovaa` }) } ] },
     ];

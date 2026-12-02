@@ -6,6 +6,10 @@ import useEngineBranding from '../hooks/useEngineBranding';
 import CustomCalendar from '../components/CustomCalendar';
 import { GoogleLogin } from '@react-oauth/google';
 import { STACK_LOGOS } from './engine/stackLogos';
+import CommunityGlobe from '../components/CommunityGlobe';
+
+// داخل تطبيق سطح المكتب (الجسرُ من preload) — المجتمعُ للويب فقط
+const IN_DESKTOP = typeof window !== 'undefined' && !!window.palnovaaDesktop;
 import './Login.css';
 
 // تاريخُ المقال ومدّةُ قراءته — بأرقامٍ لاتينيّة كصفحة المدوّنة
@@ -24,7 +28,7 @@ const Login = () => {
     // فتحٌ من رابط محرّك بالنوفا → واجهةٌ وعلامةٌ مخصّصة، تبقى حتى بعد تحديث الصفحة (عبر sessionStorage)
     const stateFrom = location.state?.from || '';
     const fromEngine = (() => {
-        const s = stateFrom.startsWith('/palnovaa-engine');
+        const s = stateFrom.startsWith('/palnovaa-engine') || stateFrom.startsWith('/palnovaa-community');
         try { if (s) sessionStorage.setItem('pne_login', '1'); return s || sessionStorage.getItem('pne_login') === '1'; }
         catch { return s; }
     })();
@@ -52,6 +56,8 @@ const Login = () => {
     const [cardsIn, setCardsIn] = useState(false);
     const dlRef = useRef(null);                       // قسمُ تنزيل تطبيق سطح المكتب
     const [dlIn, setDlIn] = useState(false);
+    const comRef = useRef(null);                      // قسمُ PalNovaa Community
+    const [comIn, setComIn] = useState(false);
     const scrollToDemo = () => demoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     useEffect(() => {
         if (typeof IntersectionObserver === 'undefined') return;
@@ -59,7 +65,8 @@ const Login = () => {
         const a = mk(demoRef.current, setDemoIn);
         const b = mk(cardsRef.current, setCardsIn);
         const c = mk(dlRef.current, setDlIn);
-        return () => { a?.disconnect(); b?.disconnect(); c?.disconnect(); };
+        const d = mk(comRef.current, setComIn);
+        return () => { a?.disconnect(); b?.disconnect(); c?.disconnect(); d?.disconnect(); };
     }, [fromEngine]);
     // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك. تُجلب عند الفتح، ثمّ تُعاد كلّما عاد الزائر إلى التبويب —
     // فأيُّ تعديلٍ أو حذفٍ أو إخفاءٍ يجريه الأدمن يظهر دون إعادة تحميل الصفحة. فشلُ إعادة الجلب لا يمسح ما يظهر.
@@ -719,7 +726,6 @@ const Login = () => {
                     <div className="eng-dl-inner">
                         <div className="eng-dl-intro">
                             <img className="eng-dl-logo" src="/palnovaa-engine-icon.svg" alt="PalNovaa Engine" width="76" height="76" />
-                            <span className="eng-dl-eyebrow">حزمة Desktop</span>
                             <h2 id="eng-dl-t">حمّل <span dir="ltr">PalNovaa Engine</span></h2>
                             <p>قدرةُ حاسوبك في خدمة المحرّك — المحرّكُ كاملاً بحسابك، وفوقه ما لا يقدر عليه المتصفّح.</p>
                             <ul className="eng-dl-feats">
@@ -750,6 +756,34 @@ const Login = () => {
                         </div>
                     </div>
                 </section>
+
+                {/* PalNovaa Community — كرةٌ أرضيّةٌ حيّة بجانب العنوان، ودعوةٌ للدخول */}
+                {/* المجتمعُ للويب وحده — لا يظهر داخل تطبيق سطح المكتب */}
+                {!IN_DESKTOP && (
+                <section className={`eng-com ${comIn ? 'in' : ''}`} ref={comRef} aria-labelledby="eng-com-t">
+                    <div className="eng-com-bg" aria-hidden="true"><i /><i /><i /></div>
+                    <div className="eng-com-inner">
+                        <div className="eng-com-text">
+                            <h2 id="eng-com-t" lang="en" dir="ltr">PalNovaa <span>Community</span></h2>
+                            <p className="eng-com-lead">مساحةٌ مفتوحة لمن يبني بالخرائط والكود: شارك مشروعك ومستودعك وتصميمك، واطّلع على ما يصنعه الآخرون، وناقشه في التعليقات.</p>
+                            <ul className="eng-com-kinds">
+                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg>مستودعات GitHub</li>
+                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" /></svg>واجهاتٌ بكودها ومعاينتها</li>
+                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z" /><path d="M9 4v13.5M15 6.5V20" /></svg>خرائطُ وبوسترات</li>
+                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5-9 4.5z" /><path d="M3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5" /></svg>مشاريعُ وملفّاتٌ وسِيَرٌ ذاتيّة</li>
+                            </ul>
+                            <div className="eng-com-cta">
+                                <Link to="/palnovaa-community" className="eng-com-btn">
+                                    ادخل المجتمع
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+                                </Link>
+                                <small>التصفّحُ مفتوحٌ للجميع · النشرُ والتعليقُ بحسابك نفسِه</small>
+                            </div>
+                        </div>
+                        <div className="eng-com-globe"><CommunityGlobe size={480} /></div>
+                    </div>
+                </section>
+                )}
 
                 {/* أحدثُ مقالات المدوّنة — كلُّ بطاقةٍ رابطٌ إلى المقال */}
                 {(posts === null || posts.length > 0) && (

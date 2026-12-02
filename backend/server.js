@@ -110,6 +110,7 @@ app.use('/api/helly', require('./routes/helly'));
 app.use('/api/foresight', require('./routes/foresight'));
 app.use('/api/engine', require('./routes/engine'));
 app.use('/api/founder', require('./routes/founder'));   // صفحة المؤسِّس ومدوّنتها — /founder
+app.use('/api/pnc', require('./routes/community'));   // PalNovaa Community — /palnovaa-community
 app.use('/api/data', require('./routes/data'));   // PalNovaa Data Engine — مكتبة البيانات المركزيّة
 app.use('/api/game', require('./routes/game'));
 app.use('/api/regional-events', regionalEventsRoutes);

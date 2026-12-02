@@ -728,7 +728,6 @@
 .eng-login .eng-dl.in .eng-dl-intro, .eng-login .eng-dl.in .eng-dl-card { opacity: 1; transform: none; }
 
 .eng-login .eng-dl-logo { width: 76px; height: 76px; border-radius: 18px; display: block; margin-bottom: 26px; box-shadow: 0 16px 40px -14px rgba(224, 123, 57, 0.6); }
-.eng-login .eng-dl-eyebrow { display: block; color: #E0954F; font-size: 0.86rem; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; margin-bottom: 12px; }
 .eng-login .eng-dl-intro h2 {
     margin: 0 0 18px; color: #fff; font-weight: 900; line-height: 1.12; letter-spacing: -0.3px;
     font-size: clamp(2.3rem, 5vw, 3.9rem);
@@ -779,4 +778,81 @@
 }
 @media (prefers-reduced-motion: reduce) {
     .eng-login .eng-dl-intro, .eng-login .eng-dl-card { transition: none; opacity: 1; transform: none; }
+}
+
+/* ===== PalNovaa Community — عنوانٌ بجانب كرةٍ أرضيّةٍ حيّة =====
+   الخلفيّةُ سائلٌ برتقاليٌّ ينساب من الحبر الداكن (كما الصورة المرجعيّة):
+   ثلاثُ بقعٍ ضبابيّةٍ تتحرّك ببطء، والنصُّ على الجهة المعتمة ليبقى مقروءاً. */
+.eng-login .eng-com {
+    direction: rtl; position: relative; overflow: hidden; isolation: isolate;
+    padding: 104px 24px; background: var(--eng-ink); border-top: 1px solid rgba(233, 226, 218, 0.06);
+}
+.eng-login .eng-com-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.eng-login .eng-com-bg i { position: absolute; border-radius: 50%; filter: blur(70px); will-change: transform; }
+.eng-login .eng-com-bg i:nth-child(1) {
+    width: 62%; height: 120%; left: -6%; top: -30%;
+    background: radial-gradient(closest-side, rgba(255, 244, 222, 0.85), rgba(244, 150, 52, 0.75) 45%, rgba(174, 78, 20, 0) 100%);
+    animation: eng-com-a 16s ease-in-out infinite alternate;
+}
+.eng-login .eng-com-bg i:nth-child(2) {
+    width: 55%; height: 110%; left: 6%; top: 30%;
+    background: radial-gradient(closest-side, rgba(214, 96, 22, 0.8), rgba(120, 40, 8, 0.5) 60%, transparent);
+    animation: eng-com-b 20s ease-in-out infinite alternate;
+}
+.eng-login .eng-com-bg i:nth-child(3) {
+    width: 40%; height: 80%; left: 30%; top: -20%;
+    background: radial-gradient(closest-side, rgba(248, 170, 80, 0.45), transparent);
+    animation: eng-com-a 24s ease-in-out infinite alternate-reverse;
+}
+.eng-login .eng-com::after {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(270deg, var(--eng-ink) 0%, rgba(11, 13, 16, 0.92) 38%, rgba(11, 13, 16, 0.35) 70%, rgba(11, 13, 16, 0.1) 100%);
+}
+@keyframes eng-com-a { to { transform: translate(6%, 8%) scale(1.08) rotate(8deg); } }
+@keyframes eng-com-b { to { transform: translate(-5%, -10%) scale(1.12) rotate(-10deg); } }
+.eng-login .eng-com-inner {
+    width: min(1180px, 100%); margin: 0 auto;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr); gap: 56px; align-items: center;
+}
+.eng-login .eng-com-text, .eng-login .eng-com-globe {
+    opacity: 0; transform: translateY(26px); transition: opacity 0.8s ease, transform 0.8s cubic-bezier(.2,.7,.2,1);
+}
+.eng-login .eng-com-globe { transition-delay: 0.15s; display: flex; justify-content: center; }
+.eng-login .eng-com.in .eng-com-text, .eng-login .eng-com.in .eng-com-globe { opacity: 1; transform: none; }
+.eng-login .eng-com-text h2 {
+    margin: 0 0 20px; color: #fff; font-weight: 900; line-height: 1.08; letter-spacing: -0.5px; text-align: right;
+    font-size: clamp(2.4rem, 5.4vw, 4.2rem);
+}
+.eng-login .eng-com-text h2 span { color: #E0954F; }
+.eng-login .eng-com-lead { margin: 0 0 26px; color: rgba(233, 226, 218, 0.72); font-size: clamp(1.02rem, 1.6vw, 1.22rem); line-height: 1.9; max-width: 540px; }
+.eng-login .eng-com-kinds { list-style: none; margin: 0 0 34px; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.eng-login .eng-com-kinds li {
+    display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 999px;
+    color: var(--eng-cream); font-size: 0.92rem; font-weight: 600;
+    background: rgba(233, 226, 218, 0.05); border: 1px solid rgba(233, 226, 218, 0.12); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.eng-login .eng-com-kinds svg { color: #E0954F; flex: none; }
+.eng-login .eng-com-cta { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.eng-login .eng-com-btn {
+    display: inline-flex; align-items: center; gap: 10px; height: 58px; padding: 0 30px; border-radius: 16px; text-decoration: none;
+    background: #E0954F; color: #1A0F06; font-weight: 900; font-size: 1.1rem; font-family: 'Tajawal', sans-serif;
+    box-shadow: 0 18px 44px -12px rgba(224, 149, 79, 0.7); transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease;
+}
+.eng-login .eng-com-btn:hover { transform: translateY(-2px); filter: brightness(1.06); box-shadow: 0 22px 50px -12px rgba(224, 149, 79, 0.85); }
+.eng-login .eng-com-btn svg { transition: transform 0.18s ease; }
+.eng-login .eng-com-btn:hover svg { transform: translateX(-4px); }
+.eng-login .eng-com-cta small { color: rgba(233, 226, 218, 0.55); font-size: 0.88rem; }
+@media (max-width: 960px) {
+    .eng-login .eng-com { padding: 72px 20px; }
+    .eng-login .eng-com-inner { grid-template-columns: 1fr; gap: 26px; text-align: center; }
+    .eng-login .eng-com-globe { order: -1; max-width: 300px; margin: 0 auto; }
+    .eng-login .eng-com-text h2 { text-align: center; }
+    .eng-login .eng-com-lead { margin-inline: auto; }
+    .eng-login .eng-com-kinds, .eng-login .eng-com-cta { justify-content: center; }
+    .eng-login .eng-com::after { background: linear-gradient(0deg, var(--eng-ink) 0%, rgba(11, 13, 16, 0.88) 45%, rgba(11, 13, 16, 0.3) 100%); }
+    .eng-login .eng-com-bg i:nth-child(1) { width: 120%; height: 70%; left: -10%; top: -10%; }
+    .eng-login .eng-com-bg i:nth-child(2) { width: 100%; height: 60%; left: 0; top: 10%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .eng-login .eng-com-bg i { animation: none; }
 }

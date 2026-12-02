@@ -21,6 +21,7 @@ const PalNovaaDataBuilderPage = React.lazy(() => import('./pages/PalNovaaDataBui
 const PalNovaaEnginePricing = React.lazy(() => import('./pages/PalNovaaEnginePricing'));
 const PalNovaaEngineView = React.lazy(() => import('./pages/PalNovaaEngineView'));
 const PalNovaaPayments = React.lazy(() => import('./pages/PalNovaaPayments'));
+const PalNovaaCommunity = React.lazy(() => import('./pages/PalNovaaCommunity'));
 import WeddingInvite from './pages/WeddingInvite';
 
 import OfflinePage from './components/OfflinePage';
@@ -202,6 +203,10 @@ function App() {
                                 <Route path="/palnovaa-engine/payments" element={<AdminRoute><PalNovaaPayments /></AdminRoute>} />
                                 <Route path="/pricing" element={<Navigate to="/palnovaa-engine/pricing" replace />} />
                                 <Route path="/engine" element={<Navigate to="/palnovaa-engine" replace />} />
+                                {/* PalNovaa Community — مفتوحٌ للتصفّح، والنشرُ بحساب */}
+                                <Route path="/palnovaa-community" element={window.palnovaaDesktop ? <Navigate to="/palnovaa-engine" replace /> : <PublicMapRoute><PalNovaaCommunity /></PublicMapRoute>} />
+                                <Route path="/planovaa-community" element={<Navigate to="/palnovaa-community" replace />} />
+                                <Route path="/community" element={<Navigate to="/palnovaa-community" replace />} />
                                 <Route path="/" element={<Navigate to="/map" replace />} />
                                 <Route path="*" element={<OfflinePage />} />
                             </Routes>
