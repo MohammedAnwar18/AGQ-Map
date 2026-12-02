@@ -513,8 +513,7 @@
     .eng-login .eng-hero-side { display: none; }
     .eng-login .eng-form-side { padding: 32px 22px 92px; }
     .eng-login .eng-legal { padding-bottom: 8px; }
-    .eng-login .eng-scroll-cue { bottom: 14px; gap: 3px; font-size: 0.78rem; }
-    .eng-login .eng-scroll-cue span { display: none; }  /* السهم فقط على الجوّال لمنع التداخل */
+    .eng-login .eng-scroll-cue { bottom: 14px; }
 }
 
 /* ===== سهم التمرير اللطيف ===== */

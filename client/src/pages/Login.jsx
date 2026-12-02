@@ -676,9 +676,8 @@ const Login = () => {
                         <div className="eng-hero-vignette" aria-hidden="true" />
                     </div>
 
-                    {/* سهمٌ لطيف للتمرير نحو الفيديو التعريفيّ */}
+                    {/* سهمٌ وحدَه للتمرير نحو الفيديو — بلا نصّ؛ aria-label يبقى لقارئات الشاشة */}
                     <button className="eng-scroll-cue" onClick={scrollToDemo} aria-label="شاهد كيف يعمل">
-                        <span>شاهد كيف يعمل</span>
                         <svg className="eng-cue-arrow" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
                     </button>
                 </div>
