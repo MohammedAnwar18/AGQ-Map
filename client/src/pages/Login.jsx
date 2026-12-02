@@ -719,14 +719,9 @@ const Login = () => {
                             ))}
                         </div>
                     </div>
+                    {/* العنوانُ بنمط عنوان الفيديو أعلاه نفسِه (eng-demo-kicker) — حجماً ولوناً وتباعداً، وفي الوسط */}
                     <div className="eng-blog-head">
-                        <div>
-                            <h2 id="eng-blog-h" lang="en" dir="ltr">PalNovaa Engine Blog</h2>
-                        </div>
-                        <Link to="/founder/blog" className="eng-blog-all">
-                            كلّ المقالات
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
-                        </Link>
+                        <h2 id="eng-blog-h" className="eng-demo-kicker" lang="en" dir="ltr">PalNovaa Engine Blog</h2>
                     </div>
                     <div className="eng-cards-grid">
                         {(posts || [0, 1, 2]).map((p, i) => (p && p.slug ? (
@@ -754,6 +749,12 @@ const Login = () => {
                                 <div className="eng-ci-body"><span className="sk sk-t" /><span className="sk sk-l" /><span className="sk sk-l short" /></div>
                             </div>
                         )))}
+                    </div>
+                    <div className="eng-blog-more">
+                        <Link to="/founder/blog" className="eng-blog-all">
+                            كلّ المقالات
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+                        </Link>
                     </div>
                 </section>
                 )}

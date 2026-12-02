@@ -618,11 +618,12 @@
 
 /* ===== أحدثُ مقالات المدوّنة (تعيد استعمال هيكل البطاقات أعلاه) ===== */
 .eng-login .eng-blog-head {
-    width: min(1120px, 96vw); display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+    width: min(1120px, 96vw); display: flex; align-items: center; justify-content: center; text-align: center;
     opacity: 0; transform: translateY(24px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(.2,.7,.2,1);
 }
 .eng-login .eng-blog.in .eng-blog-head { opacity: 1; transform: none; }
-.eng-login .eng-blog-head h2 { color: var(--eng-cream); font-size: clamp(1.5rem, 3.2vw, 2.1rem); font-weight: 800; margin: 0; }
+.eng-login .eng-blog-head .eng-demo-kicker { margin: 0; }
+.eng-login .eng-blog-more { display: flex; justify-content: center; margin-top: -6px; }
 .eng-login .eng-blog-all {
     display: inline-flex; align-items: center; gap: 6px; flex: none;
     color: rgba(233, 226, 218, 0.72); font-weight: 700; font-size: 0.92rem; text-decoration: none;
