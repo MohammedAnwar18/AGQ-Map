@@ -712,11 +712,10 @@ const Login = () => {
                     <div className="eng-cards-grid">
                         {(posts || [0, 1, 2]).map((p, i) => (p && p.slug ? (
                             <Link to={`/founder/blog/${encodeURIComponent(p.slug)}`} className="eng-card-item eng-post" key={p.slug} style={{ transitionDelay: `${i * 0.12}s` }}>
-                                <div className="eng-ci-top"><span className="eng-ci-dot" aria-hidden="true" /><span className="eng-ci-kicker">{p.cat || 'مقال'}</span></div>
                                 <div className="eng-ci-media">
                                     {p.img
                                         ? <img src={p.img} alt="" loading="lazy" />
-                                        : <div className="eng-post-ph" aria-hidden="true"><img src="/engine-login-map.jpg" alt="" loading="lazy" /><b>{p.cat || 'PalNovaa'}</b></div>}
+                                        : <div className="eng-post-ph" aria-hidden="true"><img src="/engine-login-map.jpg" alt="" loading="lazy" /></div>}
                                 </div>
                                 <div className="eng-ci-body">
                                     <h3>{p.title}</h3>
@@ -732,7 +731,6 @@ const Login = () => {
                             </Link>
                         ) : (
                             <div className="eng-card-item eng-post-skel" key={i} aria-hidden="true">
-                                <div className="eng-ci-top"><span className="sk sk-k" /></div>
                                 <div className="eng-ci-media sk" />
                                 <div className="eng-ci-body"><span className="sk sk-t" /><span className="sk sk-l" /><span className="sk sk-l short" /></div>
                             </div>
