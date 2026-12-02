@@ -5,8 +5,12 @@
 
 const UA = 'PalNovaaDataEngine/1.0';
 
-/* جلبُ JSON مع مهلةٍ وإعادةِ محاولة — خوادم الجهات الحكوميّة تتقطّع أحياناً */
-async function getJSON(url, { timeoutMs = 90000, retries = 2 } = {}) {
+/* جلبُ JSON مع مهلةٍ وإعادةِ محاولة — خوادم الجهات الحكوميّة تتقطّع أحياناً.
+   خطأٌ يُبلغ عنه ArcGIS نفسُه ({error:…}) يُعلَّم بـe.arcgis=true. ومع
+   failFastOnServerError لا يُعاد طلبُه: هو حتميٌّ غالباً (هندسةٌ معطوبةٌ في
+   المصدر)، وإعادتُه ثلاثاً تُهدر نحو عشر ثوانٍ بلا فائدة. أمّا أعطالُ الشبكة
+   والمهلة فتُعاد كما كانت. */
+async function getJSON(url, { timeoutMs = 90000, retries = 2, failFastOnServerError = false } = {}) {
     let lastErr;
     for (let attempt = 0; attempt <= retries; attempt++) {
         const ac = new AbortController();
@@ -16,11 +20,16 @@ async function getJSON(url, { timeoutMs = 90000, retries = 2 } = {}) {
             clearTimeout(timer);
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const j = await r.json();
-            if (j && j.error) throw new Error(j.error.message || 'خطأ من خادم ArcGIS');
+            if (j && j.error) {
+                const e = new Error(j.error.message || 'خطأ من خادم ArcGIS');
+                e.arcgis = true;
+                throw e;
+            }
             return j;
         } catch (e) {
             clearTimeout(timer);
             lastErr = e;
+            if (e.arcgis && failFastOnServerError) break;
             if (attempt < retries) await new Promise((s) => setTimeout(s, 1500 * (attempt + 1)));
         }
     }
@@ -91,7 +100,7 @@ async function describeLayer(serviceUrl, layerId) {
 
 /* ---- السحب المُرقَّم: يُسلّم دفعاتٍ عبر onBatch بدل تجميع كلّ شيءٍ في الذاكرة ----
    نرقّم بـresultOffset ما أمكن؛ وإن لم يدعمه الخادم نرقّم بمعرّفات الكائنات. */
-async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFeatures = Infinity, outFields = null } = {}) {
+async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFeatures = Infinity, outFields = null, onSkip = null } = {}) {
     const base = clean(layerUrl);
     const w = encodeURIComponent(where || '1=1');
     /* حقولٌ منتقاةٌ تُقلّل حجمَ النقل كثيراً على الطبقات الضخمة. نُبقي معرّف
@@ -99,21 +108,67 @@ async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFea
     const of = Array.isArray(outFields) && outFields.length
         ? encodeURIComponent([...new Set(outFields)].join(','))
         : '*';
-    let offset = 0, yielded = 0, guard = 0;
+    const pageUrl = (offset, count) => `${base}/query?where=${w}&outFields=${of}&outSR=4326&f=geojson`
+        + `&returnGeometry=true&returnZ=false&returnM=false&resultOffset=${offset}&resultRecordCount=${count}`;
 
-    while (guard++ < 5000 && yielded < maxFeatures) {
-        const url = `${base}/query?where=${w}&outFields=${of}&outSR=4326&f=geojson&returnGeometry=true&returnZ=false&returnM=false`
-            + `&resultOffset=${offset}&resultRecordCount=${pageSize}`;
-        const j = await getJSON(url);
+    /* معلمٌ واحدٌ بهندسةٍ معطوبةٍ في المصدر يجعل ArcGIS يرفض الصفحةَ كلَّها
+       بـ«Failed to execute query.» — فيسقط الترحيلُ بأكمله لأجل قطعةٍ واحدة.
+       (قِيس على Parcels_04/البيرة: OBJECTID 258811 عند الإزاحة 1977 يُسقِط أيَّ
+       صفحةٍ تحويه، ومن دون هندسةٍ تمرّ الألفان سليمة.)
+       فعند رفض الخادم نُنصّف المدى ونُعيد كلَّ نصف، نزولاً حتّى معلمٍ مفرد؛
+       فإن رُفض وحدَه تخطّيناه وسجّلنا معرّفَه. الطبقةُ السليمة لا تدفع شيئاً —
+       المسارُ السعيدُ طلبٌ واحدٌ لكلّ صفحةٍ كما كان. وأعطالُ الشبكة لا تُنصَّف:
+       تُعاد ثمّ تُرمى، لأنّ التنصيف لا يُصلحها.
+       يُعيد: feats المجلوبة، وskipped، وconsumed (كم إزاحةً استُهلكت — المتخطّى
+       يشغل إزاحتَه أيضاً)، وend حين بلغنا آخرَ البيانات. */
+    async function getRange(offset, count) {
+        let j;
+        try {
+            j = await getJSON(pageUrl(offset, count), { failFastOnServerError: true });
+        } catch (e) {
+            if (!e.arcgis) throw e;
+            if (count <= 1) {
+                let oid = null;
+                try {
+                    const a = await getJSON(`${base}/query?where=${w}&outFields=*&returnGeometry=false`
+                        + `&resultOffset=${offset}&resultRecordCount=1&f=json`, { retries: 1 });
+                    const attrs = a.features && a.features[0] && a.features[0].attributes;
+                    if (attrs) oid = attrs.OBJECTID ?? attrs.objectid ?? attrs.FID ?? null;
+                } catch { /* المعرّفُ ترفٌ للتقرير */ }
+                const s = { offset, objectId: oid, reason: String(e.message || e) };
+                if (onSkip) { try { onSkip(s); } catch { /* */ } }
+                return { feats: [], skipped: [s], consumed: 1, end: false };
+            }
+            const h = Math.floor(count / 2);
+            const a = await getRange(offset, h);
+            if (a.end) return a;
+            const b = await getRange(offset + a.consumed, count - a.consumed);
+            return {
+                feats: a.feats.concat(b.feats), skipped: a.skipped.concat(b.skipped),
+                consumed: a.consumed + b.consumed, end: b.end,
+            };
+        }
         const feats = Array.isArray(j.features) ? j.features : [];
-        if (!feats.length) return;
-
-        yield feats;
-        yielded += feats.length;
-        offset += feats.length;
-
         const more = j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit);
-        if (!more && feats.length < pageSize) return;
+        if (!feats.length) return { feats, skipped: [], consumed: 0, end: true };
+        if (feats.length < count && more) {
+            // الخادمُ قصّ الصفحةَ عند سقفه: نُكمل ما تبقّى من المدى نفسِه
+            const rest = await getRange(offset + feats.length, count - feats.length);
+            return {
+                feats: feats.concat(rest.feats), skipped: rest.skipped,
+                consumed: feats.length + rest.consumed, end: rest.end,
+            };
+        }
+        return { feats, skipped: [], consumed: feats.length, end: feats.length < count && !more };
+    }
+
+    let offset = 0, yielded = 0, guard = 0;
+    while (guard++ < 5000 && yielded < maxFeatures) {
+        const r = await getRange(offset, pageSize);
+        if (r.feats.length) yield r.feats;
+        yielded += r.feats.length;
+        offset += r.consumed;
+        if (r.end || r.consumed === 0) return;
     }
 }
 

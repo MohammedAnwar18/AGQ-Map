@@ -109,7 +109,14 @@ async function runJob(jobId, { onProgress } = {}) {
         await client.query('DELETE FROM geo_features WHERE layer_id = $1', [layerId]);
 
         let done = 0, batches = 0;
+        /* معالمُ رفض الخادمُ تسليمَها (هندسةٌ معطوبةٌ في المصدر) — تُتخطّى
+           ويُذكر عددُها ومعرّفاتُها في رسالة الختام، فلا يختفي شيءٌ بصمت. */
+        const skipped = [];
         for await (const page of fetchFeatures(desc.url, {
+            onSkip: (s) => {
+                skipped.push(s);
+                console.warn(`⚠️  مهمّة #${jobId}: تُخطّي معلمٌ رفضه المصدر (OBJECTID ${s.objectId ?? '؟'}): ${s.reason}`);
+            },
             where: src.where || '1=1',
             pageSize: Math.min(desc.maxRecordCount || 2000, 2000),
             maxFeatures: src.maxFeatures || Infinity,
@@ -144,7 +151,13 @@ async function runJob(jobId, { onProgress } = {}) {
         await client.query('ANALYZE geo_features');
 
         const fc = (await client.query('SELECT feature_count FROM geo_layers WHERE id = $1', [layerId])).rows[0].feature_count;
-        await mark({ status: 'done', done: fc, finished_at: new Date(), message: `اكتمل: ${Number(fc).toLocaleString('en')} معلم` });
+        let msg = `اكتمل: ${Number(fc).toLocaleString('en')} معلم`;
+        if (skipped.length) {
+            const ids = skipped.map((x) => x.objectId).filter((x) => x != null);
+            msg += ` · تُخطّي ${skipped.length} معلماً هندستُه معطوبةٌ في المصدر`
+                + (ids.length ? ` (OBJECTID: ${ids.slice(0, 12).join(', ')}${ids.length > 12 ? '…' : ''})` : '');
+        }
+        await mark({ status: 'done', done: fc, finished_at: new Date(), message: msg.slice(0, 500) });
         return { ok: true, layerId, count: fc };
     } catch (e) {
         await mark({ status: 'error', finished_at: new Date(), message: String(e.message || e).slice(0, 500) });
