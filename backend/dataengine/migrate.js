@@ -194,7 +194,8 @@ async function runJob(jobId, { onProgress } = {}) {
             msg += ` · تُخطّي ${skipped.length} معلماً هندستُه معطوبةٌ في المصدر`
                 + (ids.length ? ` (OBJECTID: ${ids.slice(0, 12).join(', ')}${ids.length > 12 ? '…' : ''})` : '');
         }
-        await mark({ status: 'done', done: fc, finished_at: new Date(), message: msg.slice(0, 500) });
+        // done = ما أدرجته *هذه* المهمّة؛ في الدمج مجموعُ الطبقة أكبرُ من مجموع المهمّة فيتجاوز الشريطُ 100%
+        await mark({ status: 'done', done: merge ? done : fc, finished_at: new Date(), message: msg.slice(0, 500) });
         return { ok: true, layerId, count: fc };
     } catch (e) {
         /* التراجعُ يُعيد الطبقةَ ومعالمَها وحالتَها كما كانت قبل المهمّة.
