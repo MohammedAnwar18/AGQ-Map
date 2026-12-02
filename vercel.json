@@ -84,6 +84,18 @@
       "destination": "/palnovaa-cadrev.html"
     },
     {
+      "source": "/palnovaa-engine",
+      "destination": "/palnovaa-engine.html"
+    },
+    {
+      "source": "/palnovaa-engine/(.*)",
+      "destination": "/palnovaa-engine.html"
+    },
+    {
+      "source": "/engine",
+      "destination": "/palnovaa-engine.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

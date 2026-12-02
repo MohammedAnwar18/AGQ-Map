@@ -1,8 +1,67 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import fs from 'node:fs'
+import path from 'node:path'
+
+/* صفحةُ المحرّك عند المشاركة.
+   وسومُ المشاركة في index.html ثابتةٌ ومشتركةٌ بين كلّ المسارات (تصف خريطة
+   المحلّات)، وزواحفُ الروابط (واتساب، فيسبوك، X، لينكدإن) لا تُشغّل JS، فلا
+   يستطيع React تغييرها. فبعد البناء ننسخ index.html *المبنيّ* إلى
+   palnovaa-engine.html بوسومٍ خاصّة، ويُوجّه vercel.json المسارَ إليه.
+   - النسخُ من المخرَج لا من المصدر: الحزمُ المُجزَّأةُ تبقى صحيحةً دائماً،
+     ولا نُدخل HTML مصدريّاً ثانياً (يتجنّب سباق html-inline-proxy).
+   - الملفُّ يُكتَب دائماً ولو لم يطابق نمطٌ ما — ملفٌّ مفقودٌ خلف إعادة
+     التوجيه يعني 404 للمحرّك. النمطُ غيرُ المطابق يُنبَّه عنه فقط.
+   النصوصُ في src/pages/engine/shareMeta.json — مصدرٌ واحدٌ تقرؤه الصفحةُ أيضاً. */
+function engineShareHtml() {
+    let outDir = 'dist';
+    const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    return {
+        name: 'engine-share-html',
+        apply: 'build',
+        configResolved(c) { outDir = path.resolve(c.root, c.build.outDir); },
+        closeBundle() {
+            const src = path.join(outDir, 'index.html');
+            if (!fs.existsSync(src)) return;
+            const m = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'src/pages/engine/shareMeta.json'), 'utf8'));
+            let html = fs.readFileSync(src, 'utf8');
+            const misses = [];
+            const sub = (label, re, rep) => {
+                if (re.test(html)) html = html.replace(re, rep); else misses.push(label);
+            };
+            const meta = (attr, key, val) => sub(`${attr}=${key}`,
+                new RegExp('<meta\\s+' + attr + '="' + key.replace(/[.*+?^${}()|[\]\\:]/g, '\\$&') + '"\\s+content="[^"]*"'),
+                `<meta ${attr}="${key}" content="${esc(val)}"`);
+
+            sub('title', /<title>[^<]*<\/title>/, `<title>${esc(m.title)}</title>`);
+            meta('name', 'description', m.description);
+            meta('name', 'keywords', m.keywords);
+            meta('property', 'og:locale', m.locale);
+            meta('property', 'og:title', m.title);
+            meta('property', 'og:description', m.description);
+            meta('property', 'og:image', m.image);
+            meta('name', 'twitter:title', m.title);
+            meta('name', 'twitter:description', m.description);
+            meta('name', 'twitter:image', m.image);
+            sub('og:url', /<meta\s+property="og:url"\s+content="[^"]*"/, `<meta property="og:url" content="${esc(m.url)}"`);
+            sub('canonical', /<link\s+rel="canonical"\s+href="[^"]*"/, `<link rel="canonical" href="${esc(m.url)}"`);
+            // أبعادُ الصورة ونصُّها البديل — تُسرّع العرضَ عند فيسبوك ولينكدإن
+            sub('og:image extras', /(<meta property="og:image" content="[^"]*"\s*\/?>)/,
+                '$1'
+                + `\n  <meta property="og:image:width" content="${m.imageWidth}" />`
+                + `\n  <meta property="og:image:height" content="${m.imageHeight}" />`
+                + `\n  <meta property="og:image:alt" content="${esc(m.imageAlt)}" />`
+                + `\n  <meta name="twitter:image:alt" content="${esc(m.imageAlt)}" />`);
+
+            fs.writeFileSync(path.join(outDir, 'palnovaa-engine.html'), html);
+            if (misses.length) console.warn(`\n⚠️  engine-share-html: لم تُطابَق: ${misses.join(', ')} — بقيت قيمُ index.html لها.`);
+            else console.log('✓ engine-share-html: palnovaa-engine.html');
+        },
+    };
+}
 
 export default defineConfig({
-    plugins: [react()],
+    plugins: [react(), engineShareHtml()],
     // مكتبة fgdb (قراءة File Geodatabase) من حِقبة browserify تفحص
     // process.browser لتختار مسار المتصفّح؛ نُثبّته true عند البناء.
     define: {

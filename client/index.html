@@ -58,10 +58,13 @@
   <script>
     (function () {
       var origin = window.location.origin;
+      // لا نمسّ رابطاً مطلقاً مضبوطاً سلفاً (صفحةُ المحرّك تُبنى بـcanonical خاصّ بها):
+      // فرضُ «/» عليها كان يُخبر جوجل أنّها نسخةٌ من الرئيسيّة فلا يفهرسها.
+      var isAbs = function (v) { return /^https?:\/\//i.test(v || ''); };
       var canonical = document.getElementById('canonical-url');
-      if (canonical) canonical.href = origin + '/';
+      if (canonical && !isAbs(canonical.getAttribute('href'))) canonical.href = origin + '/';
       var ogUrl = document.getElementById('og-url');
-      if (ogUrl) ogUrl.setAttribute('content', origin + '/');
+      if (ogUrl && !isAbs(ogUrl.getAttribute('content'))) ogUrl.setAttribute('content', origin + '/');
 
       var ld = document.createElement('script');
       ld.type = 'application/ld+json';

@@ -8,6 +8,7 @@ import './PalNovaaEngine.css';
 import {
   APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensureGeoraster, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
 } from './engine/kit';
+import SHARE_META from './engine/shareMeta.json';
 
 export default function PalNovaaEnginePage() {
   const navigate = useNavigate();
@@ -243,8 +244,9 @@ export default function PalNovaaEnginePage() {
 
   /* فهرسة محركات البحث: عنوانٌ ووصفٌ وبياناتٌ منظّمة خاصّة بصفحة المحرّك، تُستعاد عند المغادرة */
   useEffect(() => {
-    const TITLE = 'PalNovaa Engine — بناء تطبيقات GIS بالذكاء الاصطناعيّ';
-    const DESC = 'PalNovaa Engine: مولّد تطبيقات خرائط ونظم معلومات جغرافيّة (GIS) بالذكاء الاصطناعيّ. صِف فكرتك بالعربيّة فيبني لك تطبيق ويب تفاعليّاً بخرائط وبيانات حقيقيّة (GeoMOLG، GeoJSON، ArcGIS) بلا كتابة كود.';
+    // المصدرُ الواحد: shareMeta.json — يقرؤه vite.config أيضاً لصفحة المشاركة الثابتة
+    const TITLE = SHARE_META.title;
+    const DESC = SHARE_META.description;
     const prevTitle = document.title;
     document.title = TITLE;
     const restorers = [];
@@ -257,6 +259,15 @@ export default function PalNovaaEnginePage() {
     upsert('name', 'description', DESC);
     upsert('property', 'og:title', TITLE); upsert('property', 'og:description', DESC);
     upsert('name', 'twitter:title', TITLE); upsert('name', 'twitter:description', DESC);
+    upsert('property', 'og:image', SHARE_META.image); upsert('name', 'twitter:image', SHARE_META.image);
+    upsert('property', 'og:url', SHARE_META.url); upsert('property', 'og:locale', SHARE_META.locale);
+    // canonical أيضاً — عند الوصول بتنقّلٍ داخليٍّ يكون الـHTML هو index.html بـcanonical «/»
+    const canon = document.getElementById('canonical-url');
+    if (canon) {
+      const prevHref = canon.getAttribute('href');
+      canon.setAttribute('href', SHARE_META.url);
+      restorers.push(() => { if (prevHref != null) canon.setAttribute('href', prevHref); });
+    }
     const origin = (typeof location !== 'undefined' && location.origin) ? location.origin : '';
     const ld = document.createElement('script'); ld.type = 'application/ld+json'; ld.id = 'pne-ld';
     ld.textContent = JSON.stringify({
