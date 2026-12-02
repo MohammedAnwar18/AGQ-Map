@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { readView, writeView } from './api';
 
 /* أيقوناتُ المجتمع وأنواعُ النشر — لكلّ نوعٍ شارتُه. العلاماتُ التجاريّة
    (GitHub، يوتيوب، LinkedIn) بأشكالها الرسميّة، والباقي خطوطٌ بلون الهويّة. */
@@ -82,3 +83,33 @@ export function fmtSize(b) {
 export const isImage = (f) => /^image\/(png|jpe?g|gif|webp|avif)$/i.test(f?.type || '') || /\.(png|jpe?g|gif|webp|avif)$/i.test(f?.name || '');
 export const isPdf = (f) => /pdf/i.test(f?.type || '') || /\.pdf$/i.test(f?.name || '');
 export const isVideo = (f) => /^video\/(mp4|webm|ogg)$/i.test(f?.type || '');
+
+/* أدواتُ عرض الواجهة: لونُ الخلفيّة وتوسيطُ التصميم. */
+export function usePreviewView() {
+    const [view, setView] = useState(readView);
+    useEffect(() => {
+        const on = (e) => setView(e.detail);
+        window.addEventListener('pnc-view', on);
+        return () => window.removeEventListener('pnc-view', on);
+    }, []);
+    return [view, (patch) => writeView({ ...readView(), ...patch })];
+}
+
+const BG_OPTS = [['light', 'خلفيّة فاتحة'], ['dark', 'خلفيّة داكنة'], ['grid', 'خلفيّة شفّافة (مربّعات)']];
+export function PreviewControls({ view, set }) {
+    return (
+        <div className="pnc-view-ctl">
+            <div className="pnc-view-bg" role="group" aria-label="خلفيّة المعاينة">
+                {BG_OPTS.map(([k, l]) => (
+                    <button key={k} type="button" className={`sw-${k}${view.bg === k ? ' on' : ''}`} onClick={() => set({ bg: k })} title={l} aria-label={l} aria-pressed={view.bg === k} />
+                ))}
+            </div>
+            <button type="button" className={`pnc-view-center${view.center ? ' on' : ''}`} onClick={() => set({ center: !view.center })} aria-pressed={view.center}
+                title={view.center ? 'التصميمُ في المنتصف — اضغط لعرضه كما كُتب' : 'اعرض التصميم في المنتصف'}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="3" /><rect x="8.5" y="8.5" width="7" height="7" rx="1.5" />
+                </svg>
+            </button>
+        </div>
+    );
+}

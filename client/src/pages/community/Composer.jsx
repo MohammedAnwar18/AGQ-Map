@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Icon, KINDS, KIND, fileExt, fmtSize, isImage } from './kinds';
+import { Icon, KINDS, KIND, fileExt, fmtSize, isImage, usePreviewView, PreviewControls } from './kinds';
 import { api, uploadFile, buildDoc, hostOf } from './api';
 
 /* نافذةُ النشر: اختيارُ النوع ثمّ حقولُه. الملفّاتُ تُرفع لحظةَ اختيارها
@@ -15,8 +15,9 @@ const STARTER = {
 
 export function CodeEditor({ code, setCode, height = 280 }) {
     const [lang, setLang] = useState('html');
-    const [doc, setDoc] = useState(() => buildDoc(code));
-    useEffect(() => { const t = setTimeout(() => setDoc(buildDoc(code)), 450); return () => clearTimeout(t); }, [code]);
+    const [view, setView] = usePreviewView();
+    const [doc, setDoc] = useState(() => buildDoc(code, view));
+    useEffect(() => { const t = setTimeout(() => setDoc(buildDoc(code, view)), 450); return () => clearTimeout(t); }, [code, view]);
     const onKey = (e) => {
         if (e.key !== 'Tab') return;
         e.preventDefault();
@@ -36,7 +37,7 @@ export function CodeEditor({ code, setCode, height = 280 }) {
                     onChange={(e) => setCode({ ...code, [lang]: e.target.value })} aria-label={`كود ${lang}`} />
             </div>
             <div className="pnc-ide-prev">
-                <div className="pnc-ide-prev-bar"><Icon.eye size={14} /> معاينةٌ حيّة</div>
+                <div className="pnc-ide-prev-bar"><span><Icon.eye size={14} /> معاينةٌ حيّة</span><PreviewControls view={view} set={setView} /></div>
                 <iframe sandbox="allow-scripts allow-modals" srcDoc={doc} title="معاينة" />
             </div>
         </div>

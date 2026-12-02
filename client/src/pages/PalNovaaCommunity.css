@@ -143,35 +143,9 @@
 
 /* ───────── التخطيط ───────── */
 .pnc .pnc-layout {
-    max-width: 1240px; margin: 0 auto; padding: 24px clamp(12px, 2.5vw, 28px) 80px;
-    display: grid; grid-template-columns: 220px minmax(0, 1fr) 290px; gap: 24px; align-items: start;
-    transition: grid-template-columns 0.4s cubic-bezier(.2,.7,.2,1);
+    max-width: 1120px; margin: 0 auto; padding: 24px clamp(12px, 2.5vw, 28px) 80px;
+    display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start;
 }
-/* طيُّ العمود الأيسر: شريطٌ علويّ فيه زرُّ الطيّ؛ مطويّاً يصير سكّةً رفيعة بأيقونات الأنواع */
-.pnc .pnc-layout.aside-off { grid-template-columns: 220px minmax(0, 1fr) 58px; }
-.pnc .pnc-aside-col { position: sticky; top: 86px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.pnc .pnc-rail {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 7px; padding-inline-start: 16px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line);
-}
-.pnc .pnc-rail-title { font-size: 0.92rem; font-weight: 800; color: var(--muted); white-space: nowrap; overflow: hidden; }
-.pnc .pnc-aside-toggle {
-    flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; cursor: pointer;
-    color: var(--muted); background: var(--panel-2); border: 1px solid var(--line-2);
-    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-.pnc .pnc-aside-toggle:hover { color: var(--accent); border-color: rgba(224, 149, 79, 0.55); }
-.pnc .pnc-aside-toggle svg { transition: transform 0.3s ease; }
-.pnc .aside-off .pnc-rail { flex-direction: column; padding: 7px; gap: 6px; }
-.pnc .aside-off .pnc-rail-title { display: none; }
-.pnc .aside-off .pnc-aside-toggle { color: var(--accent); border-color: rgba(224, 149, 79, 0.45); }
-.pnc .aside-off .pnc-aside-toggle svg { transform: rotate(180deg); }
-.pnc .pnc-rail-kinds { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding-top: 6px; border-top: 1px solid var(--line); animation: pnc-rail-in 0.35s ease both; }
-.pnc .pnc-rail-kinds button { width: 40px; height: 38px; border-radius: 10px; display: grid; place-items: center; border: 0; background: none; cursor: pointer; }
-.pnc .pnc-rail-kinds button:hover { background: var(--panel-2); }
-.pnc .pnc-aside { animation: pnc-aside-in 0.45s cubic-bezier(.2,.7,.2,1) both; }
-@keyframes pnc-aside-in { from { opacity: 0; transform: translateX(-16px); } }
-@keyframes pnc-rail-in { from { opacity: 0; } }
 .pnc .pnc-side { position: sticky; top: 86px; }
 .pnc .pnc-filters { display: flex; flex-direction: column; gap: 2px; }
 .pnc .pnc-filters button {
@@ -192,9 +166,6 @@
     color: var(--faint); text-align: start; cursor: pointer; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pnc .pnc-composer-input:hover { border-color: var(--line-2); color: var(--muted); }
-.pnc .pnc-quick { display: flex; gap: 4px; }
-.pnc .pnc-quick button { width: 40px; height: 40px; border-radius: 11px; border: 0; display: grid; place-items: center; cursor: pointer; background: transparent; }
-.pnc .pnc-quick button:hover { background: var(--panel-2); }
 
 /* درجاتُ الشارات — العلاماتُ بألوانها، والباقي من الهويّة */
 .pnc .t-accent { --tone: var(--accent); }
@@ -205,7 +176,6 @@
 .pnc .t-youtube { --tone: #FF3B3B; }
 .pnc .t-github { --tone: #F0F0F0; }
 .pnc .t-linkedin { --tone: #3B8FE0; }
-.pnc .pnc-quick button { color: var(--tone); }
 .pnc .pnc-badge {
     display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px;
     color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent);
@@ -322,11 +292,23 @@
 
 /* الواجهة الأماميّة */
 .pnc .pnc-fe { border-radius: 12px; overflow: hidden; border: 1px solid var(--line-2); background: var(--ink); }
-.pnc .pnc-fe-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.pnc .pnc-fe-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
 .pnc .pnc-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
 .pnc .pnc-seg button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 7px; border: 0; background: none; color: var(--muted); font-weight: 700; font-size: 0.84rem; cursor: pointer; }
 .pnc .pnc-seg button.on { background: var(--panel-2); color: var(--cream); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset; }
-.pnc .pnc-fe-frame { display: block; width: 100%; height: 380px; border: 0; background: #fff; }
+.pnc .pnc-fe-frame { display: block; width: 100%; height: 380px; border: 0; background: #0f1115; }
+.pnc .pnc-fe-tools { display: flex; align-items: center; gap: 8px; }
+.pnc .pnc-view-ctl { display: flex; align-items: center; gap: 6px; }
+.pnc .pnc-view-bg { display: flex; align-items: center; gap: 3px; padding: 3px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+.pnc .pnc-view-bg button { width: 22px; height: 22px; border-radius: 7px; cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.16); padding: 0; transition: box-shadow 0.15s ease, transform 0.15s ease; }
+.pnc .pnc-view-bg button:hover { transform: scale(1.08); }
+.pnc .pnc-view-bg button.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--accent); }
+.pnc .pnc-view-bg .sw-light { background: #fff; }
+.pnc .pnc-view-bg .sw-dark { background: #0f1115; }
+.pnc .pnc-view-bg .sw-grid { background: conic-gradient(#2a2f37 25%, #16191e 0 50%, #2a2f37 0 75%, #16191e 0) 0 0 / 10px 10px; }
+.pnc .pnc-view-center { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; cursor: pointer; color: var(--faint); background: var(--panel); border: 1px solid var(--line); }
+.pnc .pnc-view-center:hover { color: var(--cream); }
+.pnc .pnc-view-center.on { color: var(--accent); border-color: rgba(224, 149, 79, 0.45); background: rgba(224, 149, 79, 0.1); }
 .pnc .pnc-fe-code pre { margin: 0; max-height: 380px; overflow: auto; padding: 14px 16px; font: 0.84rem/1.6 ui-monospace, 'SF Mono', Consolas, monospace; color: #E6DCCF; text-align: left; }
 .pnc .pnc-fe-langs { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .pnc .pnc-fe-langs button { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: none; color: var(--faint); font: 700 0.78rem ui-monospace, Consolas, monospace; cursor: pointer; }
@@ -341,8 +323,9 @@
     font: 0.84rem/1.65 ui-monospace, 'SF Mono', Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto;
 }
 .pnc .pnc-ide-prev { display: flex; flex-direction: column; min-width: 0; background: #fff; }
-.pnc .pnc-ide-prev-bar { display: flex; align-items: center; gap: 6px; height: 39px; padding: 0 12px; background: var(--panel); color: var(--faint); font-size: 0.8rem; border-bottom: 1px solid var(--line); direction: rtl; }
-.pnc .pnc-ide-prev iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+.pnc .pnc-ide-prev-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 39px; padding: 0 12px; background: var(--panel); color: var(--faint); font-size: 0.8rem; border-bottom: 1px solid var(--line); direction: rtl; }
+.pnc .pnc-ide-prev iframe { flex: 1; width: 100%; border: 0; background: #0f1115; }
+.pnc .pnc-ide-prev-bar > span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* التعليقات */
 .pnc .pnc-comments { padding: 4px 18px 16px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); background: rgba(0, 0, 0, 0.12); padding-top: 14px; }
@@ -388,21 +371,6 @@
 .pnc .pnc-focus { display: flex; flex-direction: column; gap: 8px; }
 .pnc .pnc-focus-head { display: flex; align-items: center; justify-content: space-between; color: var(--accent); font-weight: 800; font-size: 0.9rem; }
 .pnc .pnc-focus-head button { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--muted); cursor: pointer; }
-
-/* العمود الجانبيّ */
-.pnc .pnc-aside { display: flex; flex-direction: column; gap: 14px; }
-.pnc .pnc-panel { padding: 16px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
-.pnc .pnc-panel h4 { margin: 0 0 10px; font-size: 0.98rem; font-weight: 800; }
-.pnc .pnc-kinds-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.pnc .pnc-kinds-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 10px; border: 0; background: none; color: var(--cream); text-align: start; cursor: pointer; }
-.pnc .pnc-kinds-list button:hover { background: var(--panel-2); }
-.pnc .pnc-kinds-list b { display: block; font-size: 0.9rem; line-height: 1.3; }
-.pnc .pnc-kinds-list small { color: var(--faint); font-size: 0.78rem; }
-.pnc .pnc-rules { margin: 0; padding-inline-start: 18px; color: var(--muted); font-size: 0.88rem; display: flex; flex-direction: column; gap: 6px; }
-.pnc .pnc-rules li::marker { color: var(--accent); }
-.pnc .pnc-engine-link { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--radius); text-decoration: none; background: linear-gradient(135deg, rgba(224, 149, 79, 0.14), rgba(174, 78, 20, 0.06)); border: 1px solid rgba(224, 149, 79, 0.3); }
-.pnc .pnc-engine-link b { display: block; }
-.pnc .pnc-engine-link small { color: var(--muted); font-size: 0.82rem; }
 
 /* ───────── النوافذ ───────── */
 .pnc .pnc-modal-wrap {
@@ -515,8 +483,7 @@
 
 /* ───────── الشاشاتُ الأصغر ───────── */
 @media (max-width: 1100px) {
-    .pnc .pnc-layout, .pnc .pnc-layout.aside-off { grid-template-columns: 200px minmax(0, 1fr); }
-    .pnc .pnc-aside-col { display: none; }
+    .pnc .pnc-layout { grid-template-columns: 200px minmax(0, 1fr); }
 }
 @media (max-width: 820px) {
     .pnc .pnc-top { gap: 10px; height: 60px; }
@@ -527,14 +494,13 @@
     .pnc .pnc-hero p { margin-inline: auto; }
     .pnc .pnc-hero .pnc-row { justify-content: center; }
     .pnc .pnc-hero-globe { order: -1; max-width: 220px; margin: 0 auto; }
-    .pnc .pnc-layout, .pnc .pnc-layout.aside-off { grid-template-columns: minmax(0, 1fr); padding-top: 12px; gap: 12px; }
+    .pnc .pnc-layout { grid-template-columns: minmax(0, 1fr); padding-top: 12px; gap: 12px; }
     .pnc .pnc-side { min-width: 0; }
     .pnc .pnc-side { position: sticky; top: 60px; z-index: 10; margin: 0 -12px; padding: 8px 12px; background: rgba(14, 16, 20, 0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
     .pnc .pnc-filters { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 6px; }
     .pnc .pnc-filters::-webkit-scrollbar { display: none; }
     .pnc .pnc-filters button { flex: none; height: 36px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.86rem; }
     .pnc .pnc-filters button.on { box-shadow: none; border-color: rgba(224, 149, 79, 0.5); }
-    .pnc .pnc-quick { display: none; }
     .pnc .pnc-ide { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; height: calc(var(--ide-h, 300px) * 1.6); }
     .pnc .pnc-ide-side { border-right: 0; border-bottom: 1px solid var(--line); }
     .pnc .pnc-adm-stats { grid-template-columns: repeat(3, 1fr); }

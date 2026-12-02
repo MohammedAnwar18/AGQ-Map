@@ -18,7 +18,6 @@ import './PalNovaaCommunity.css';
    زيارة (المحفوظة في المتصفّح)، وتعرضه في الجرس — لا بريدَ ولا دفع.
    ============================================================================ */
 const SEEN_KEY = 'pnc_seen_at';
-const ASIDE_KEY = 'pnc_aside';
 const POLL_MS = 25000;
 const FILTERS = [{ id: '', label: 'الكلّ', icon: Icon.globe }, ...KINDS.filter((k) => k.id !== 'poster').map((k) => (k.id === 'map' ? { id: 'visual', label: 'خرائط وبوسترات', icon: k.icon } : { id: k.id, label: k.label, icon: k.icon }))];
 
@@ -94,8 +93,6 @@ export default function PalNovaaCommunity() {
     const sinceRef = useRef(readSeen() || new Date(Date.now() - 86400_000).toISOString());
     const bellRef = useRef(null);
     // العمودُ الجانبيّ الأيسر يُطوى إلى الحافّة ويُفتح — ويُتذكَّر الاختيار في هذا المتصفّح
-    const [asideOpen, setAsideOpen] = useState(() => { try { return localStorage.getItem(ASIDE_KEY) !== '0'; } catch { return true; } });
-    const toggleAside = () => setAsideOpen((v) => { try { localStorage.setItem(ASIDE_KEY, v ? '0' : '1'); } catch { /* */ } return !v; });
     const rootRef = useRef(null);                         // حاويةُ التمرير (الجسمُ ثابتٌ في هذا الموقع)
     const scrollToFeed = () => { const f = rootRef.current?.querySelector('.pnc-feed'); rootRef.current?.scrollTo({ top: Math.max(0, (f?.offsetTop || 0) - 80), behavior: 'smooth' }); };
     const seenIds = useRef(new Set());
@@ -284,7 +281,7 @@ export default function PalNovaaCommunity() {
                 </div>
             </section>
 
-            <div className={`pnc-layout${asideOpen ? '' : ' aside-off'}`}>
+            <div className="pnc-layout">
                 {/* ─── التصنيفات ─── */}
                 <aside className="pnc-side">
                     <nav className="pnc-filters" aria-label="أنواع المنشورات">
@@ -306,12 +303,6 @@ export default function PalNovaaCommunity() {
                         <button type="button" className="pnc-composer-input" onClick={() => startPost()}>
                             {isAuthenticated ? (me?.ban ? me.ban.message : `ماذا تبني اليوم${myName ? `، ${myName.split(' ')[0]}` : ''}؟`) : 'سجّل الدخول لتنشر في المجتمع'}
                         </button>
-                        <div className="pnc-quick">
-                            {[KIND.github, KIND.frontend, KIND.map, KIND.file].map((k) => {
-                                const I = k.icon;
-                                return <button key={k.id} type="button" className={`t-${k.tone}`} onClick={() => startPost(k.id)} title={k.label}><I size={18} /></button>;
-                            })}
-                        </div>
                     </div>
 
                     {fresh > 0 && (
@@ -347,46 +338,6 @@ export default function PalNovaaCommunity() {
                     )}
                 </main>
 
-                {/* ─── عن المجتمع ─── */}
-                <div className="pnc-aside-col">
-                    <div className="pnc-rail">
-                        <span className="pnc-rail-title">عن المجتمع</span>
-                        <button type="button" className="pnc-aside-toggle" onClick={toggleAside} aria-expanded={asideOpen} aria-controls="pnc-aside" title={asideOpen ? 'طيُّ العمود' : 'إظهار العمود'}>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-                        </button>
-                        {!asideOpen && (
-                            <div className="pnc-rail-kinds">
-                                {KINDS.map((k) => {
-                                    const I = k.icon;
-                                    return <button key={k.id} type="button" onClick={() => startPost(k.id)} title={k.label} aria-label={k.label}><span className={`pnc-badge t-${k.tone} compact`}><I size={14} /></span></button>;
-                                })}
-                            </div>
-                        )}
-                    </div>
-                {asideOpen && <aside className="pnc-aside" id="pnc-aside">
-                    <div className="pnc-panel">
-                        <h4>ماذا تنشر هنا؟</h4>
-                        <ul className="pnc-kinds-list">
-                            {KINDS.map((k) => {
-                                const I = k.icon;
-                                return <li key={k.id}><button type="button" onClick={() => startPost(k.id)}><span className={`pnc-badge t-${k.tone} compact`}><I size={13} /></span><span><b>{k.label}</b><small>{k.hint}</small></span></button></li>;
-                            })}
-                        </ul>
-                    </div>
-                    <div className="pnc-panel">
-                        <h4>روحُ المجتمع</h4>
-                        <ul className="pnc-rules">
-                            <li>شارك ما يفيد: عملاً، أو سؤالاً، أو مصدراً.</li>
-                            <li>النقدُ للعمل لا لصاحبه.</li>
-                            <li>لا محتوى مسيئاً ولا ملفّاتٍ ضارّة — يُحذف ويوقَف صاحبُه.</li>
-                        </ul>
-                    </div>
-                    <Link to="/palnovaa-engine" className="pnc-engine-link">
-                        <img src="/palnovaa-engine-icon.svg" alt="" width="34" height="34" />
-                        <span><b dir="ltr">PalNovaa Engine</b><small>ابنِ تطبيق GIS من وصف — ثمّ شاركه هنا</small></span>
-                    </Link>
-                </aside>}
-                </div>
             </div>
 
             <Composer open={composer.open} initialKind={composer.kind} limits={meta.limits} onClose={() => setComposer({ open: false, kind: null })} onPosted={onPosted} toast={toast} />

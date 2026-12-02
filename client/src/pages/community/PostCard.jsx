@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Icon, KindBadge, fileExt, fmtSize, isImage, isPdf, isVideo } from './kinds';
+import { Icon, KindBadge, fileExt, fmtSize, isImage, isPdf, isVideo, usePreviewView, PreviewControls } from './kinds';
 import { api, ago, hostOf, buildDoc } from './api';
 
 /* نصٌّ بروابطَ قابلةٍ للنقر وأسطرٍ محفوظة — بلا HTML من المستخدم أبداً */
@@ -121,6 +121,7 @@ export function FrontendView({ post, onOpenPlayground }) {
     const code = post.meta?.code || {};
     const langs = [['html', 'HTML'], ['css', 'CSS'], ['js', 'JS']].filter(([k]) => (code[k] || '').trim());
     const [lang, setLang] = useState(langs[0]?.[0] || 'html');
+    const [view, setView] = usePreviewView();
     return (
         <div className="pnc-fe">
             <div className="pnc-fe-bar">
@@ -128,10 +129,13 @@ export function FrontendView({ post, onOpenPlayground }) {
                     <button type="button" className={tab === 'preview' ? 'on' : ''} onClick={() => setTab('preview')}><Icon.eye size={15} /> العرض</button>
                     <button type="button" className={tab === 'code' ? 'on' : ''} onClick={() => setTab('code')}><Icon.code size={15} /> الكود</button>
                 </div>
-                <button type="button" className="pnc-chip-btn" onClick={() => onOpenPlayground(post)}><Icon.edit size={15} /> عدّل وعاين</button>
+                <div className="pnc-fe-tools">
+                    {tab === 'preview' && <PreviewControls view={view} set={setView} />}
+                    <button type="button" className="pnc-chip-btn" onClick={() => onOpenPlayground(post)}><Icon.edit size={15} /> عدّل وعاين</button>
+                </div>
             </div>
             {tab === 'preview'
-                ? <iframe className="pnc-fe-frame" sandbox="allow-scripts" srcDoc={buildDoc(code)} title={post.title || 'معاينة'} loading="lazy" />
+                ? <iframe className="pnc-fe-frame" sandbox="allow-scripts" srcDoc={buildDoc(code, view)} title={post.title || 'معاينة'} loading="lazy" />
                 : (
                     <div className="pnc-fe-code">
                         <div className="pnc-fe-langs" dir="ltr">

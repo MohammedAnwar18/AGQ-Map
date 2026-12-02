@@ -54,7 +54,27 @@ export function ago(iso) {
 export const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 /* صفحةُ الواجهة الأماميّة كاملةً لإطارٍ معزول */
-export function buildDoc(code) {
+/* إعدادُ عرض الواجهات: الخلفيّة (light/dark/grid) والتوسيط — يتذكّره المتصفّح ويتزامن بين البطاقات. */
+const VIEW_KEY = 'pnc_fe_view';
+export const VIEW_DEFAULT = { bg: 'dark', center: true };
+export function readView() {
+    try { return { ...VIEW_DEFAULT, ...JSON.parse(localStorage.getItem(VIEW_KEY) || '{}') }; } catch { return { ...VIEW_DEFAULT }; }
+}
+export function writeView(v) {
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(v)); } catch { /* */ }
+    window.dispatchEvent(new CustomEvent('pnc-view', { detail: v }));
+}
+const BG = {
+    light: 'html{background:#fff;color:#111}',
+    dark: 'html{background:#0f1115;color:#e9e2da}',
+    grid: 'html{background:#16191e;color:#e9e2da;background-image:linear-gradient(45deg,#1d2127 25%,transparent 25%,transparent 75%,#1d2127 75%),linear-gradient(45deg,#1d2127 25%,transparent 25%,transparent 75%,#1d2127 75%);background-size:20px 20px;background-position:0 0,10px 10px}',
+};
+// تُحقن قبل CSS صاحب التصميم، فقواعدُه هو تغلب دائماً.
+const CENTER = 'body{margin:0;min-height:100vh;box-sizing:border-box;padding:24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;align-content:center;gap:16px}';
+
+export function buildDoc(code, view) {
     const c = code || {};
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${c.css || ''}</style></head><body>${c.html || ''}<script>${(c.js || '').replace(/<\/script/gi, '<\\/script')}<\/script></body></html>`;
+    const v = view || VIEW_DEFAULT;
+    const base = `${BG[v.bg] || BG.dark}${v.center ? CENTER : ''}`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${base}</style><style>${c.css || ''}</style></head><body>${c.html || ''}<script>${(c.js || '').replace(/<\/script/gi, '<\/script')}<\/script></body></html>`;
 }
