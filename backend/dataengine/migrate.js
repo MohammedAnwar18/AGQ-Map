@@ -87,6 +87,29 @@ async function runJob(jobId, { onProgress } = {}) {
         if (Number.isFinite(src.maxFeatures) && planned != null) planned = Math.min(planned, src.maxFeatures);
         await mark({ total: planned, message: `السحب من «${desc.name}»…` });
 
+        /* نمطُ الكتابة:
+           • بمرشّح (مجتمعٌ، منطقةٌ…) ⇒ دمجٌ بمعرّف الكائن: تُستبدَل معالمُ هذا
+             المرشّح وحدها وتبقى البقيّة. هكذا تتراكم «رام الله» ثمّ «البيرة» في
+             الطبقة نفسِها، وإعادةُ ترحيل البيرة لا تمسّ رام الله.
+             (كان كلُّ ترحيلٍ يمسح الطبقةَ كلَّها — فترحيلُ البيرة كان سيُزيل
+             رام الله حتّى لو نجح.)
+           • بلا مرشّح ⇒ مزامنةٌ كاملة: استبدالُ المحتوى كلِّه كما كان.
+           ‎src.replace=true‎ يفرض الاستبدالَ ولو وُجد مرشّح. */
+        const merge = hasWhere && !src.replace;
+        const oidKey = String(desc.objectIdField || 'OBJECTID').replace(/[^A-Za-z0-9_]/g, '') || 'OBJECTID';
+
+        /* معاملةٌ واحدةٌ للترحيل كلِّه. من دونها كان الحذفُ يُودَع فوراً، فإن
+           فشل السحبُ بعده بقيت الطبقةُ فارغة: هكذا ضاعت قطعُ رام الله الـ4,070
+           حين فشلت مهمّةُ البيرة عند صفحتها الأولى. الآن الفشلُ أو الإلغاءُ
+           يعيدان الطبقةَ كما كانت تماماً، والقرّاءُ يرون القديمَ طوال الترحيل
+           ثمّ الجديدَ دفعةً واحدةً عند الإيداع — بلا لحظةٍ تكون فيها فارغة. */
+        await client.query('BEGIN');
+
+        const prevSrc = (await client.query('SELECT source FROM geo_layers WHERE slug = $1', [job.layer_slug])).rows[0]?.source || {};
+        const wheres = merge
+            ? [...new Set([...(Array.isArray(prevSrc.wheres) ? prevSrc.wheres : []), src.where.trim()])]
+            : (hasWhere ? [src.where.trim()] : []);
+
         // الطبقة في الكتالوج: تُنشأ أو تُحدَّث
         const lr = await client.query(
             `INSERT INTO geo_layers (slug, name_ar, name_en, category, geometry_type, fields,
@@ -100,13 +123,13 @@ async function runJob(jobId, { onProgress } = {}) {
                minzoom=EXCLUDED.minzoom, status='building', updated_at=now()
              RETURNING id`,
             [job.layer_slug, src.name_ar || desc.name, desc.name, src.category || null,
-             desc.geometryType, JSON.stringify(desc.fields), JSON.stringify({ ...src, resolvedUrl: desc.url }),
+             desc.geometryType, JSON.stringify(desc.fields), JSON.stringify({ ...src, resolvedUrl: desc.url, wheres }),
              src.license || null, !!src.is_boundary, src.name_field || null,
              Number.isFinite(src.minzoom) ? src.minzoom : 10]);
         const layerId = lr.rows[0].id;
 
-        // ترحيلٌ نظيف: نستبدل محتوى الطبقة بالكامل
-        await client.query('DELETE FROM geo_features WHERE layer_id = $1', [layerId]);
+        // استبدالٌ كامل (بلا مرشّح) — داخل المعاملة، فلا يُودَع إلّا بنجاح الترحيل
+        if (!merge) await client.query('DELETE FROM geo_features WHERE layer_id = $1', [layerId]);
 
         let done = 0, batches = 0;
         /* معالمُ رفض الخادمُ تسليمَها (هندسةٌ معطوبةٌ في المصدر) — تُتخطّى
@@ -126,6 +149,17 @@ async function runJob(jobId, { onProgress } = {}) {
                 ? [...new Set([desc.objectIdField, src.name_field, ...src.outFields].filter(Boolean))]
                 : null,
         })) {
+            if (merge) {
+                /* اسمُ الحقل حرفيٌّ لا وسيط: بوسيطٍ (props->>$2) لا يستطيع Postgres
+                   استعمالَ فهرس geo_features_oid_idx. وoidKey مُنقّى أعلاه. */
+                const ids = page.map((f) => f && f.properties && f.properties[oidKey])
+                    .filter((v) => v != null).map(String);
+                if (ids.length) {
+                    await client.query(
+                        `DELETE FROM geo_features WHERE layer_id = $1 AND props->>'${oidKey}' = ANY($2::text[])`,
+                        [layerId, ids]);
+                }
+            }
             done += await insertBatch(client, layerId, src.name_field, page);
             batches++;
             if (batches % 3 === 0 || done === page.length) {
@@ -148,10 +182,13 @@ async function runJob(jobId, { onProgress } = {}) {
                extent = (SELECT ST_AsGeoJSON(ST_Envelope(ST_Extent(geom)))::jsonb FROM geo_features WHERE layer_id = $1),
                status = 'ready', updated_at = now()
              WHERE id = $1`, [layerId]);
-        await client.query('ANALYZE geo_features');
-
         const fc = (await client.query('SELECT feature_count FROM geo_layers WHERE id = $1', [layerId])).rows[0].feature_count;
-        let msg = `اكتمل: ${Number(fc).toLocaleString('en')} معلم`;
+        await client.query('COMMIT');
+        await client.query('ANALYZE geo_features').catch(() => {});
+
+        let msg = merge
+            ? `اكتمل: أُضيف ${done.toLocaleString('en')} · مجموعُ الطبقة ${Number(fc).toLocaleString('en')} معلم`
+            : `اكتمل: ${Number(fc).toLocaleString('en')} معلم`;
         if (skipped.length) {
             const ids = skipped.map((x) => x.objectId).filter((x) => x != null);
             msg += ` · تُخطّي ${skipped.length} معلماً هندستُه معطوبةٌ في المصدر`
@@ -160,9 +197,12 @@ async function runJob(jobId, { onProgress } = {}) {
         await mark({ status: 'done', done: fc, finished_at: new Date(), message: msg.slice(0, 500) });
         return { ok: true, layerId, count: fc };
     } catch (e) {
-        await mark({ status: 'error', finished_at: new Date(), message: String(e.message || e).slice(0, 500) });
-        // أيضاً عبر pool: معاملةُ العميل أُجهضت هنا، فأيُّ client.query عليها يفشل
-        await pool.query(`UPDATE geo_layers SET status='error' WHERE slug=$1`, [job.layer_slug]).catch(() => {});
+        /* التراجعُ يُعيد الطبقةَ ومعالمَها وحالتَها كما كانت قبل المهمّة.
+           لذا لا نَسِم الطبقةَ بـerror بعد الآن — كان ذلك يُخفي بياناتٍ سليمة.
+           المهمّةُ وحدها تُعلَّم بالفشل. (لو فشل شيءٌ قبل BEGIN فالتراجعُ لا يضرّ.) */
+        await client.query('ROLLBACK').catch(() => {});
+        await mark({ status: 'error', finished_at: new Date(),
+            message: (String(e.message || e) + ' — الطبقةُ لم تتغيّر').slice(0, 500) });
         throw e;
     } finally { client.release(); }
 }

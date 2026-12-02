@@ -75,6 +75,10 @@ function ensureSchema() {
             // الفهارس: المكانيّ أوّلاً، ثمّ الطبقة، ثمّ الخصائص، ثمّ الاسم (بحثٌ تقريبيّ)
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_features_geom_gix ON geo_features USING GIST (geom)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_features_layer_idx ON geo_features (layer_id)`);
+            /* للترحيل بالدمج: حذفُ نسخ صفحةٍ قديمةٍ بمعرّف الكائن قبل إدراجها.
+               فهرسُ GIN على props لا يخدم «= ANY(…)»، فبدونه يُمسَح الطبقةُ كلُّها
+               مع كلّ صفحة. المفتاحُ حرفيٌّ في الاستعلام ليُطابِق هذا التعبير. */
+            await pool.query(`CREATE INDEX IF NOT EXISTS geo_features_oid_idx ON geo_features (layer_id, (props->>'OBJECTID'))`);
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_features_props_gin ON geo_features USING GIN (props jsonb_path_ops)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_features_name_trgm ON geo_features USING GIN (name gin_trgm_ops)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_layers_kw_gin ON geo_layers USING GIN (keywords)`);
