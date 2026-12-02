@@ -38,7 +38,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
         ok(L.count === N, `GPKG: ${L.count} عنصر في ${Date.now() - t}ms`);
         ok(L.crs === 'EPSG:2039', `نظامُ الإحداثيّات اكتُشف: ${L.crs}`);
         ok(L.fields.map((x) => x.name).join() === 'id,name,cls,val', `الحقول: ${L.fields.map((x) => x.name)}`);
-        ok(L.extent && L.extent[0] > 100000, `النطاقُ بإحداثيّات المصدر: ${L.extent?.map((n) => Math.round(n))}`);
+        const ext = await eng.extent(id, L.name);
+        ok(ext && ext[0] > 100000, `النطاقُ بإحداثيّات المصدر: ${ext?.map((n) => Math.round(n))}`);
 
         const sid = eng.register(path.join(shpDir, 'roads.shp'));
         const si = await eng.inspect(sid);
@@ -69,8 +70,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
             // ترتيبُ المحاور في الملفّ الناتج: يجب أن يكون الطولُ (35.x) أوّلاً في كلّ صيغة
             let order = '—';
             if (fmt !== 'csv' && fmt !== 'parquet') {
-                const rb = eng.register(out); const ri = await eng.inspect(rb);
-                const e = ri.layers[0].extent || [];
+                const rb = eng.register(out);
+                const e = (await eng.extent(rb)) || [];
                 order = e[0] > 35 && e[0] < 35.4 && e[1] > 31.7 && e[1] < 32.1 ? 'طول/عرض ✓' : `معكوس! ${e.map((n) => n.toFixed(2))}`;
             }
             ok(r.ok && fs.existsSync(out) && r.count === 20000 && !/معكوس/.test(order), `${fmt}: ${r.count} عنصر، ${(r.bytes / 1024).toFixed(0)}KB، ${Date.now() - t}ms · ${order}`);

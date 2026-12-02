@@ -39,6 +39,7 @@ class LocalEngine {
         this.extensionPath = extensionPath;
         this.tempDir = tempDir || path.join(os.tmpdir(), 'palnovaa-engine');
         this.files = new Map();        // id → { path, name, ext, size }
+        this.infos = new Map();        // id → نتيجةُ inspect — تُحسب مرّةً واحدة لكلّ ملفّ
         this.db = null; this.ready = null;
     }
 
@@ -88,6 +89,7 @@ class LocalEngine {
     /* وصفُ الملفّ: الطبقات، عددُ العناصر، الحقول، نوعُ الهندسة، نظامُ الإحداثيّات، والنطاق */
     async inspect(id) {
         const f = this.fileOf(id);
+        if (this.infos.has(id)) return this.infos.get(id);
         const c = await this.conn();
         const t0 = Date.now();
         try {
@@ -114,16 +116,23 @@ class LocalEngine {
                     };
                 });
             }
-            // النطاقُ والهندسةُ لأوّل طبقة (أو لكلٍّ إن كانت قليلة) — بإحداثيّات المصدر
-            for (const L of layers.slice(0, 6)) {
-                try {
-                    const g = L.geomField ? qi(L.geomField) : 'geom';
-                    const r = (await c.runAndReadAll(
-                        `SELECT ST_XMin(e) x0, ST_YMin(e) y0, ST_XMax(e) x1, ST_YMax(e) y1 FROM (SELECT ST_Extent_Agg(${g}) e FROM ${this.source(f, L.geomField ? null : L.name)})`)).getRowObjects()[0];
-                    if (r && r.x0 != null) L.extent = [r.x0, r.y0, r.x1, r.y1].map(Number);
-                } catch { /* بعض الصيغ لا تحمل هندسة */ }
-            }
-            return { id, name: f.name, ext: f.ext, size: f.size, layers, ms: Date.now() - t0 };
+            const info = { id, name: f.name, ext: f.ext, size: f.size, layers, ms: Date.now() - t0 };
+            this.infos.set(id, info);
+            return info;
+        } finally { c.closeSync?.(); }
+    }
+
+    /* نطاقُ طبقةٍ بإحداثيّات المصدر — عند الطلب فقط، لأنّه يقرأ الطبقة كاملة */
+    async extent(id, layerName) {
+        const f = this.fileOf(id);
+        const info = await this.inspect(id);
+        const L = (info.layers || []).find((x) => x.name === layerName) || info.layers[0];
+        const c = await this.conn();
+        try {
+            const g = L.geomField ? qi(L.geomField) : 'geom';
+            const r = (await c.runAndReadAll(
+                `SELECT ST_XMin(e) x0, ST_YMin(e) y0, ST_XMax(e) x1, ST_YMax(e) y1 FROM (SELECT ST_Extent_Agg(${g}) e FROM ${this.source(f, L.geomField ? null : L.name)})`)).getRowObjects()[0];
+            return r && r.x0 != null ? [r.x0, r.y0, r.x1, r.y1].map(Number) : null;
         } finally { c.closeSync?.(); }
     }
 
@@ -182,16 +191,18 @@ class LocalEngine {
         // COPY لا يقبل استعلاماً مُحضَّراً، فتُضمَّن القيمُ حرفيّاتٍ مُقتبَسة (انظر inlineParams)
         const inlined = inlineParams(q.sql, q.params);
         if (fs.existsSync(outPath)) fs.rmSync(outPath, { force: true });
-        if (spec.parquet) await c.run(`COPY (${inlined}) TO ${ql(fwd(outPath))} (FORMAT PARQUET)`);
+        let res;
+        if (spec.parquet) res = await c.run(`COPY (${inlined}) TO ${ql(fwd(outPath))} (FORMAT PARQUET)`);
         else {
             const lco = spec.opts ? `, LAYER_CREATION_OPTIONS (${spec.opts.map(ql).join(', ')})` : '';
             // الهندسةُ عندنا طول/عرض (always_xy). EPSG:4326 «الرسميّ» محورُه عرض/طول، فمشغّلا GeoJSON وKML
             // (اللذان يُلزمان طول/عرض) يقلبانه — فتنعكس الإحداثيّات. OGC:CRS84 هو النظامُ نفسُه بمحور طول/عرض.
             const srs = spec.driver === 'GeoJSON' || spec.driver === 'KML' ? 'OGC:CRS84' : 'EPSG:4326';
-            await c.run(`COPY (${inlined}) TO ${ql(fwd(outPath))} WITH (FORMAT GDAL, DRIVER ${ql(spec.driver)}, SRS ${ql(srs)}${lco})`);
+            res = await c.run(`COPY (${inlined}) TO ${ql(fwd(outPath))} WITH (FORMAT GDAL, DRIVER ${ql(spec.driver)}, SRS ${ql(srs)}${lco})`);
         }
-        const n = Number((await c.runAndReadAll(`SELECT count(*) n FROM (${inlined})`)).getRowObjects()[0].n);
-        return n;
+        const changed = Number(res && res.rowsChanged);
+        if (Number.isFinite(changed) && changed >= 0) return changed;
+        return Number((await c.runAndReadAll(`SELECT count(*) n FROM (${inlined})`)).getRowObjects()[0].n);
     }
 
     /* معالجةٌ ثمّ تصديرٌ إلى مسارٍ اختاره المستخدم بحوار الحفظ */
@@ -234,7 +245,8 @@ class LocalEngine {
             const q = this.buildQuery(f, { ...o, limit: Math.min(n, 200) }, info);
             const r = await c.runAndReadAll(`SELECT * EXCLUDE (geom), ST_GeometryType(geom) AS geometry FROM (${inlineParams(q.sql, q.params)})`);
             const rows = r.getRowObjectsJson();
-            const total = Number((await c.runAndReadAll(`SELECT count(*) n FROM (${inlineParams(this.buildQuery(f, { ...o, limit: 0 }, info).sql, q.params)})`)).getRowObjects()[0].n);
+            const known = !(o.filters || []).length && !o.bbox && q.layer.count != null;
+            const total = known ? q.layer.count : Number((await c.runAndReadAll(`SELECT count(*) n FROM (${inlineParams(this.buildQuery(f, { ...o, limit: 0 }, info).sql, q.params)})`)).getRowObjects()[0].n);
             return { ok: true, rows, total };
         } finally { c.closeSync?.(); }
     }

@@ -298,7 +298,10 @@ app.whenReady().then(() => {
     buildMenu();
     createMain();
     setupUpdates();
+    // تسخينُ DuckDB والامتداد المكانيّ في الخلفيّة — فلا ينتظر المستخدمُ ثانيتين عند أوّل ملفّ
+    setTimeout(() => { engine.init().catch(() => {}); }, 3000);
     setTimeout(() => { try { cache.trim(); } catch { /* */ } }, 30000);
+    // اختباراتُ الدخان لا تُشحن في المثبّت (مستثناةٌ من الحزمة) — تعمل من شجرة المصدر فقط
     if (DEV_TEST && process.env.PNE_UI) require('./smoke').runUi({ app, mainWin, store });
-    else if (process.env.PNE_SMOKE) require('./smoke').run({ app, mainWin, engine, store, cache, openAppWindow, prepareOffline });
+    else if (!app.isPackaged && process.env.PNE_SMOKE) require('./smoke').run({ app, mainWin, engine, store, cache, openAppWindow, prepareOffline });
 });

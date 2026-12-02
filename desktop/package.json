@@ -1,7 +1,7 @@
 {
   "name": "palnovaa-engine-desktop",
   "productName": "PalNovaa Engine",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "PalNovaa Engine — Windows desktop app: the engine plus local processing (DuckDB/GDAL), local projects and offline apps.",
   "author": "PalNovaa",
   "homepage": "https://palnovaa.com/palnovaa-engine",
@@ -33,6 +33,7 @@
     },
     "files": [
       "src/**/*",
+      "!src/smoke.js",
       "package.json"
     ],
     "extraResources": [
