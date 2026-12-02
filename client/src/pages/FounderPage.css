@@ -244,6 +244,13 @@
 .fdr .body p{margin:0 0 20px}
 .fdr .body blockquote{margin:28px 0;padding:6px 22px;border-inline-start:3px solid var(--ink);font:500 21px/1.7 "Readex Pro"}
 .fdr .body ul{padding-inline-start:22px;margin:0 0 20px}
+.fdr .body strong{font-weight:700;color:var(--ink)}
+.fdr .body h2 strong{font-weight:800}
+/* شريطُ تنسيق المحتوى في حوار المقال */
+.fdr .fd-tools{display:flex;gap:6px;margin-bottom:6px}
+.fdr .fd-tools button{min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font:500 13px "IBM Plex Sans Arabic";cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.fdr .fd-tools button:hover{border-color:var(--ink)}
+.fdr .fd-tools button b{font:800 14px/1 Georgia,serif}
 .fdr .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:40px;padding-top:24px;border-top:1px solid var(--line)}
 .fdr .author{display:flex;gap:14px;align-items:center;margin-top:30px;padding:20px;border-radius:18px;background:var(--soft)}
 .fdr .author .photo{width:56px;font-size:16px;background:var(--ink);color:var(--inv);border:0}

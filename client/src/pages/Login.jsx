@@ -5,6 +5,7 @@ import { authService } from '../services/api';
 import useEngineBranding from '../hooks/useEngineBranding';
 import CustomCalendar from '../components/CustomCalendar';
 import { GoogleLogin } from '@react-oauth/google';
+import { STACK_LOGOS } from './engine/stackLogos';
 import './Login.css';
 
 // تاريخُ المقال ومدّةُ قراءته — بأرقامٍ لاتينيّة كصفحة المدوّنة
@@ -57,16 +58,21 @@ const Login = () => {
         const b = mk(cardsRef.current, setCardsIn);
         return () => { a?.disconnect(); b?.disconnect(); };
     }, [fromEngine]);
-    // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك — تُجلب مرّةً حين يُعرض المحرّك؛ إن فشل الجلبُ أو لم توجد مقالاتٌ يختفي القسم
+    // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك. تُجلب عند الفتح، ثمّ تُعاد كلّما عاد الزائر إلى التبويب —
+    // فأيُّ تعديلٍ أو حذفٍ أو إخفاءٍ يجريه الأدمن يظهر دون إعادة تحميل الصفحة. فشلُ إعادة الجلب لا يمسح ما يظهر.
     const [posts, setPosts] = useState(null);   // null = يُحمَّل · [] = لا شيء
     useEffect(() => {
         if (!fromEngine) return undefined;
         let alive = true;
-        fetch('/api/founder/posts')
-            .then((r) => (r.ok ? r.json() : null))
+        const load = (first) => fetch('/api/founder/posts', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
             .then((j) => { if (alive) setPosts(Array.isArray(j?.posts) ? j.posts.slice(0, 3) : []); })
-            .catch(() => { if (alive) setPosts([]); });
-        return () => { alive = false; };
+            .catch(() => { if (alive && first) setPosts([]); });
+        load(true);
+        const onBack = () => { if (document.visibilityState === 'visible') load(false); };
+        document.addEventListener('visibilitychange', onBack);
+        window.addEventListener('focus', onBack);
+        return () => { alive = false; document.removeEventListener('visibilitychange', onBack); window.removeEventListener('focus', onBack); };
     }, [fromEngine]);
 
     // زائر عائد أم أول مرة؟ (لإخفاء "مرحباً بعودتك" عن المستخدم الجديد)
@@ -699,10 +705,23 @@ const Login = () => {
                 {/* أحدثُ مقالات المدوّنة — كلُّ بطاقةٍ رابطٌ إلى المقال */}
                 {(posts === null || posts.length > 0) && (
                 <section className={`eng-cards eng-blog ${cardsIn ? 'in' : ''}`} ref={cardsRef} aria-labelledby="eng-blog-h">
+                    {/* شريطُ التقنيات المتحرّك — نسختان متطابقتان تتتابعان فيبدو الشريطُ بلا نهاية؛ الثانيةُ مخفيّةٌ عن قارئات الشاشة */}
+                    <div className="eng-stack" aria-label="تقنياتٌ نبني بها" role="region">
+                        <div className="eng-stack-track">
+                            {[0, 1].map((copy) => (
+                                <ul className="eng-stack-row" key={copy} aria-hidden={copy === 1 || undefined}>
+                                    {STACK_LOGOS.map((l) => (
+                                        <li key={l.id} className={`eng-stack-logo ${l.kind}`} title={l.name}
+                                            role={copy === 0 ? 'img' : undefined} aria-label={copy === 0 ? l.name : undefined}
+                                            dangerouslySetInnerHTML={{ __html: l.svg }} />
+                                    ))}
+                                </ul>
+                            ))}
+                        </div>
+                    </div>
                     <div className="eng-blog-head">
                         <div>
-                            <span className="eng-blog-kicker">المدوّنة</span>
-                            <h2 id="eng-blog-h">أحدث المقالات</h2>
+                            <h2 id="eng-blog-h" lang="en" dir="ltr">PalNovaa Engine Blog</h2>
                         </div>
                         <Link to="/founder/blog" className="eng-blog-all">
                             كلّ المقالات

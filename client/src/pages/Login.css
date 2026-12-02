@@ -622,7 +622,6 @@
     opacity: 0; transform: translateY(24px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(.2,.7,.2,1);
 }
 .eng-login .eng-blog.in .eng-blog-head { opacity: 1; transform: none; }
-.eng-login .eng-blog-kicker { display: block; color: #E0954F; font-size: 0.9rem; font-weight: 800; letter-spacing: 0.3px; margin-bottom: 6px; }
 .eng-login .eng-blog-head h2 { color: var(--eng-cream); font-size: clamp(1.5rem, 3.2vw, 2.1rem); font-weight: 800; margin: 0; }
 .eng-login .eng-blog-all {
     display: inline-flex; align-items: center; gap: 6px; flex: none;
@@ -664,4 +663,40 @@
 @media (prefers-reduced-motion: reduce) { .eng-login .eng-post-skel .sk { animation: none; } }
 @media (max-width: 900px) {
     .eng-login .eng-blog-head { width: min(460px, 96vw); }
+}
+
+/* ===== شريطُ التقنيات المتحرّك أعلى المدوّنة =====
+   شريطٌ ممتدٌّ بعرض القسم، الشعاراتُ بلون المحرّك المميّز، وتتلاشى عند الحافّتين.
+   الحركةُ: نسختان متطابقتان تُزاحان بمقدار نسخةٍ كاملة (-50%) ثمّ تعودان، فلا يُرى انقطاع. */
+.eng-login .eng-stack {
+    --mq-bg: #0F1217;
+    --mq-cut: var(--mq-bg);
+    align-self: stretch; margin: -84px -24px 0;
+    direction: ltr; overflow: hidden; position: relative;
+    background: var(--mq-bg);
+    border-bottom: 1px solid rgba(233, 226, 218, 0.06);
+    padding: 26px 0;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+}
+.eng-login .eng-stack-track { display: flex; width: max-content; animation: eng-stack-run 46s linear infinite; }
+.eng-login .eng-stack:hover .eng-stack-track { animation-play-state: paused; }
+.eng-login .eng-stack-row { display: flex; align-items: center; gap: 64px; margin: 0; padding: 0 32px; list-style: none; flex: none; }
+.eng-login .eng-stack-logo { display: flex; align-items: center; color: #E0954F; opacity: 0.72; transition: opacity 0.25s ease, color 0.25s ease; flex: none; }
+.eng-login .eng-stack-logo:hover { opacity: 1; color: #F0A868; }
+.eng-login .eng-stack-logo svg { display: block; height: 30px; width: auto; }
+.eng-login .eng-stack-logo.word svg { height: 24px; }
+.eng-login .eng-stack-logo .cf { fill: var(--mq-cut); }
+.eng-login .eng-stack-logo .cs { stroke: var(--mq-cut); }
+@keyframes eng-stack-run { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (max-width: 900px) {
+    .eng-login .eng-stack { margin: -58px -18px 0; padding: 20px 0; }
+    .eng-login .eng-stack-row { gap: 44px; padding: 0 22px; }
+    .eng-login .eng-stack-logo svg { height: 24px; }
+    .eng-login .eng-stack-logo.word svg { height: 19px; }
+    .eng-login .eng-stack-track { animation-duration: 34s; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .eng-login .eng-stack-track { animation: none; }
+    .eng-login .eng-stack { overflow-x: auto; }
 }

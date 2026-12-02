@@ -72,7 +72,12 @@ const Meta = ({ p }) => (
     </>
 );
 
-/* نصٌّ مبسّط: ## عنوان، > اقتباس، - قائمة، وسطرٌ فارغٌ يفصل الفقرات */
+/* تنسيقٌ داخل السطر: **نصّ** ← عريض. يعمل في الفقرات والعناوين والاقتباسات والقوائم.
+   نجمتان بلا إغلاقٍ تبقيان نصّاً كما هما، فلا يختفي شيءٌ ممّا كُتب. */
+const inline = (s) => String(s).split(/(\*\*[^*\n]+?\*\*)/g).map((part, i) =>
+    (/^\*\*[^*\n]+\*\*$/.test(part) ? <strong key={i}>{part.slice(2, -2)}</strong> : part));
+
+/* نصٌّ مبسّط: ## عنوان، > اقتباس، - قائمة، **عريض**، وسطرٌ فارغٌ يفصل الفقرات */
 function RichBody({ text }) {
     const blocks = useMemo(() => {
         const out = []; let para = [], list = [];
@@ -93,10 +98,10 @@ function RichBody({ text }) {
     return (
         <div className="body">
             {blocks.map((b, i) => {
-                if (b.t === 'h2') return <h2 key={i}>{b.v}</h2>;
-                if (b.t === 'q') return <blockquote key={i}>{b.v}</blockquote>;
-                if (b.t === 'ul') return <ul key={i}>{b.v.map((x, j) => <li key={j}>{x}</li>)}</ul>;
-                return <p key={i}>{b.v.map((line, j) => <React.Fragment key={j}>{j > 0 && <br />}{line}</React.Fragment>)}</p>;
+                if (b.t === 'h2') return <h2 key={i}>{inline(b.v)}</h2>;
+                if (b.t === 'q') return <blockquote key={i}>{inline(b.v)}</blockquote>;
+                if (b.t === 'ul') return <ul key={i}>{b.v.map((x, j) => <li key={j}>{inline(x)}</li>)}</ul>;
+                return <p key={i}>{b.v.map((line, j) => <React.Fragment key={j}>{j > 0 && <br />}{inline(line)}</React.Fragment>)}</p>;
             })}
         </div>
     );

@@ -144,13 +144,26 @@ async function uniqueSlug(base, excludeId) {
 
 const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const statusOf = (v) => (v === 'draft' ? 'draft' : 'pub');
-const autoExcerpt = (body) => String(body || '')
-    .replace(/^#{1,3}\s*/gm, '').replace(/^>\s*/gm, '').replace(/^-\s*/gm, '')
-    .replace(/\s+/g, ' ').trim().slice(0, 200);
+// نصُّ المقال بلا علامات التنسيق (## > - **) وبمسافاتٍ موحّدة
+const plainOf = (body) => String(body || '')
+    .replace(/^#{1,3}\s*/gm, '').replace(/^>\s*/gm, '').replace(/^-\s*/gm, '').replace(/\*\*/g, '')
+    .replace(/\s+/g, ' ').trim();
+const autoExcerpt = (body) => plainOf(body).slice(0, 200);
+
+/* هل المقتطفُ مولَّدٌ آليّاً؟ المحرّرُ يملأ حقلَه بالمقتطف الحاليّ، فيُحفظ مع كلّ تعديلٍ كأنّه مكتوبٌ يدويّاً
+   ويتجمّد على نصٍّ قديم. المولَّدُ مقطعٌ حرفيٌّ من المقال نفسِه؛ الملخّصُ المكتوب يدويّاً لا يكون كذلك عادةً.
+   فإن وُجد المقتطفُ حرفيّاً في نصّ المقال (القديم أو الجديد) عددناه آليّاً وأعدنا توليده من النصّ الحاليّ. */
+const isAutoExcerpt = (ex, ...bodies) => {
+    const e = String(ex || '').replace(/\s+/g, ' ').trim();
+    if (!e) return true;
+    if (e.length < 60) return false;
+    return bodies.some((b) => plainOf(b).includes(e.replace(/\*\*/g, '')));
+};
+const liveExcerpt = (ex, body) => (isAutoExcerpt(ex, body) ? autoExcerpt(body) : ex);
 
 const shape = (r) => ({
     id: r.id, slug: r.slug, title: r.title, cat: r.category || '', status: r.status,
-    excerpt: r.excerpt || '', body: r.body, img: r.cover_url || '', seed: r.seed || 1,
+    excerpt: liveExcerpt(r.excerpt, r.body), body: r.body, img: r.cover_url || '', seed: r.seed || 1,
     created: new Date(r.created_at).getTime(), updated: new Date(r.updated_at).getTime(),
 });
 
@@ -264,7 +277,10 @@ router.put('/posts/:id', authenticateToken, isAdmin, async (req, res) => {
              WHERE id=$8 RETURNING *`,
             [slug, title, b.cat !== undefined ? clean(b.cat, 80) : cur.category,
              b.status !== undefined ? statusOf(b.status) : cur.status,
-             b.excerpt !== undefined ? (clean(b.excerpt, 240) || autoExcerpt(body)) : cur.excerpt,
+             (() => {
+                 const sent = b.excerpt !== undefined ? clean(b.excerpt, 240) : cur.excerpt;
+                 return isAutoExcerpt(sent, cur.body, body) ? autoExcerpt(body) : sent;
+             })(),
              body,
              b.img !== undefined ? (clean(b.img, 1000) || null) : cur.cover_url,
              id]);

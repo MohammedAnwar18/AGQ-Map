@@ -78,6 +78,32 @@ export function PostDialog({ open, post, cats, onClose, onSaved, onDeleted }) {
     const [busy, setBusy] = useState(false);
     const [up, setUp] = useState(false);
     const [err, setErr] = useState('');
+    const bodyRef = useRef(null);
+
+    /* تنسيقُ المحتوى من شريط الأدوات: «عريض» يحيط التحديدَ بـ**…** (ويزيله إن كان محاطاً)،
+       و«عنوان» يضيف ## لبداية السطر الحاليّ أو يزيلها. يبقى التحديدُ على النصّ نفسِه بعد التنسيق. */
+    const applyFormat = (kind) => {
+        const ta = bodyRef.current; if (!ta) return;
+        const v = f.body, s = ta.selectionStart, e = ta.selectionEnd;
+        let next, selS, selE;
+        if (kind === 'bold') {
+            const sel = v.slice(s, e);
+            if (v.slice(s - 2, s) === '**' && v.slice(e, e + 2) === '**') {
+                next = v.slice(0, s - 2) + sel + v.slice(e + 2); selS = s - 2; selE = e - 2;
+            } else if (/^\*\*[\s\S]*\*\*$/.test(sel) && sel.length >= 4) {
+                next = v.slice(0, s) + sel.slice(2, -2) + v.slice(e); selS = s; selE = e - 4;
+            } else {
+                const t = sel || 'نصّ عريض';
+                next = v.slice(0, s) + '**' + t + '**' + v.slice(e); selS = s + 2; selE = s + 2 + t.length;
+            }
+        } else {
+            const ls = v.lastIndexOf('\n', s - 1) + 1;
+            if (v.startsWith('## ', ls)) { next = v.slice(0, ls) + v.slice(ls + 3); selS = Math.max(ls, s - 3); selE = Math.max(ls, e - 3); }
+            else { next = v.slice(0, ls) + '## ' + v.slice(ls); selS = s + 3; selE = e + 3; }
+        }
+        setF((x) => ({ ...x, body: next }));
+        requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(selS, selE); });
+    };
 
     useEffect(() => {
         if (!open) return;
@@ -158,8 +184,13 @@ export function PostDialog({ open, post, cats, onClose, onSaved, onDeleted }) {
                     </div>
                     <div className="f">
                         <label htmlFor="fd-b">المحتوى</label>
-                        <textarea id="fd-b" required value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
-                        <small>افصل الفقرات بسطر فارغ · ‎##‎ عنوان فرعي · ‎&gt;‎ اقتباس · ‎-‎ قائمة</small>
+                        <div className="fd-tools" role="toolbar" aria-label="تنسيق المحتوى">
+                            <button type="button" onClick={() => applyFormat('bold')} title="عريض (Ctrl+B)"><b>B</b> عريض</button>
+                            <button type="button" onClick={() => applyFormat('h2')} title="عنوان فرعي">H عنوان</button>
+                        </div>
+                        <textarea id="fd-b" ref={bodyRef} required value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })}
+                                  onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B' || e.key === 'ذ')) { e.preventDefault(); applyFormat('bold'); } }} />
+                        <small>حدّد نصّاً ثمّ «عريض» لتغميقه (أو ‎**نصّ**‎) · ‎##‎ عنوان فرعي · ‎&gt;‎ اقتباس · ‎-‎ قائمة · افصل الفقرات بسطر فارغ</small>
                     </div>
                 </div>
                 <div className="df">
