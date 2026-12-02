@@ -765,12 +765,6 @@ const Login = () => {
                         <div className="eng-com-text">
                             <h2 id="eng-com-t"><span className="eng-com-pre">شارك في</span><span className="eng-com-name" lang="en" dir="ltr">PalNovaa <b>Community</b></span></h2>
                             <p className="eng-com-lead">مساحةٌ مفتوحة لمن يبني بالخرائط والكود: شارك مشروعك ومستودعك وتصميمك، واطّلع على ما يصنعه الآخرون، وناقشه في التعليقات.</p>
-                            <ul className="eng-com-kinds">
-                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg>مستودعات GitHub</li>
-                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" /></svg>واجهاتٌ بكودها ومعاينتها</li>
-                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z" /><path d="M9 4v13.5M15 6.5V20" /></svg>خرائطُ وبوسترات</li>
-                                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5-9 4.5z" /><path d="M3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5" /></svg>مشاريعُ وملفّاتٌ وسِيَرٌ ذاتيّة</li>
-                            </ul>
                             <div className="eng-com-cta">
                                 <Link to="/palnovaa-community" className="eng-com-btn">
                                     ادخل المجتمع

@@ -349,10 +349,21 @@ export default function PalNovaaCommunity() {
 
                 {/* ─── عن المجتمع ─── */}
                 <div className="pnc-aside-col">
-                <button type="button" className="pnc-aside-toggle" onClick={toggleAside} aria-expanded={asideOpen} aria-controls="pnc-aside" title={asideOpen ? 'إخفاء العمود الجانبيّ' : 'إظهار العمود الجانبيّ'}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-                </button>
-                <aside className="pnc-aside" id="pnc-aside" aria-hidden={!asideOpen} inert={asideOpen ? undefined : ''}>
+                    <div className="pnc-rail">
+                        <span className="pnc-rail-title">عن المجتمع</span>
+                        <button type="button" className="pnc-aside-toggle" onClick={toggleAside} aria-expanded={asideOpen} aria-controls="pnc-aside" title={asideOpen ? 'طيُّ العمود' : 'إظهار العمود'}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+                        </button>
+                        {!asideOpen && (
+                            <div className="pnc-rail-kinds">
+                                {KINDS.map((k) => {
+                                    const I = k.icon;
+                                    return <button key={k.id} type="button" onClick={() => startPost(k.id)} title={k.label} aria-label={k.label}><span className={`pnc-badge t-${k.tone} compact`}><I size={14} /></span></button>;
+                                })}
+                            </div>
+                        )}
+                    </div>
+                {asideOpen && <aside className="pnc-aside" id="pnc-aside">
                     <div className="pnc-panel">
                         <h4>ماذا تنشر هنا؟</h4>
                         <ul className="pnc-kinds-list">
@@ -374,7 +385,7 @@ export default function PalNovaaCommunity() {
                         <img src="/palnovaa-engine-icon.svg" alt="" width="34" height="34" />
                         <span><b dir="ltr">PalNovaa Engine</b><small>ابنِ تطبيق GIS من وصف — ثمّ شاركه هنا</small></span>
                     </Link>
-                </aside>
+                </aside>}
                 </div>
             </div>
 

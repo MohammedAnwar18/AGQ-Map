@@ -835,14 +835,7 @@
 }
 .eng-login .eng-com-globe img { width: 100%; max-width: 520px; height: auto; display: block; filter: drop-shadow(0 30px 60px rgba(0, 0, 0, 0.6)); animation: eng-earth 9s ease-in-out infinite; }
 @keyframes eng-earth { 50% { transform: translateY(-14px) rotate(1.5deg); } }
-.eng-login .eng-com-lead { margin: 0 0 26px; color: rgba(233, 226, 218, 0.72); font-size: clamp(1.02rem, 1.6vw, 1.22rem); line-height: 1.9; max-width: 540px; }
-.eng-login .eng-com-kinds { list-style: none; margin: 0 0 34px; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
-.eng-login .eng-com-kinds li {
-    display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 999px;
-    color: var(--eng-cream); font-size: 0.92rem; font-weight: 600;
-    background: rgba(233, 226, 218, 0.05); border: 1px solid rgba(233, 226, 218, 0.12); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-}
-.eng-login .eng-com-kinds svg { color: #E0954F; flex: none; }
+.eng-login .eng-com-lead { margin: 0 0 34px; color: rgba(233, 226, 218, 0.72); font-size: clamp(1.02rem, 1.6vw, 1.22rem); line-height: 1.9; max-width: 540px; }
 .eng-login .eng-com-cta { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .eng-login .eng-com-btn {
     display: inline-flex; align-items: center; gap: 10px; height: 58px; padding: 0 30px; border-radius: 16px; text-decoration: none;
@@ -859,7 +852,7 @@
     .eng-login .eng-com-globe { order: -1; max-width: 300px; margin: 0 auto; }
     .eng-login .eng-com-text h2 { text-align: center; }
     .eng-login .eng-com-lead { margin-inline: auto; }
-    .eng-login .eng-com-kinds, .eng-login .eng-com-cta { justify-content: center; }
+    .eng-login .eng-com-cta { justify-content: center; }
     .eng-login .eng-com::after { background: linear-gradient(0deg, var(--eng-ink) 0%, rgba(11, 13, 16, 0.88) 45%, rgba(11, 13, 16, 0.3) 100%); }
     .eng-login .eng-com-bg i:nth-child(1) { width: 120%; height: 70%; left: -10%; top: -10%; }
     .eng-login .eng-com-bg i:nth-child(2) { width: 100%; height: 60%; left: 0; top: 10%; }

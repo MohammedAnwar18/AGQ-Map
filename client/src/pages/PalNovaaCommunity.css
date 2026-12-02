@@ -147,21 +147,31 @@
     display: grid; grid-template-columns: 220px minmax(0, 1fr) 290px; gap: 24px; align-items: start;
     transition: grid-template-columns 0.4s cubic-bezier(.2,.7,.2,1);
 }
-/* طيُّ العمود الأيسر إلى الحافّة: يتّسع المحتوى، ويبقى لسانٌ صغير لإعادته */
-.pnc .pnc-layout.aside-off { grid-template-columns: 220px minmax(0, 1fr) 0px; }
-.pnc .pnc-aside-col { position: sticky; top: 86px; min-width: 0; }
-.pnc .pnc-aside-col .pnc-aside { position: static; transition: opacity 0.3s ease, transform 0.4s cubic-bezier(.2,.7,.2,1); }
-.pnc .aside-off .pnc-aside { opacity: 0; transform: translateX(-24px); pointer-events: none; visibility: hidden; transition: opacity 0.2s ease, transform 0.4s ease, visibility 0s 0.4s; }
+/* طيُّ العمود الأيسر: شريطٌ علويّ فيه زرُّ الطيّ؛ مطويّاً يصير سكّةً رفيعة بأيقونات الأنواع */
+.pnc .pnc-layout.aside-off { grid-template-columns: 220px minmax(0, 1fr) 58px; }
+.pnc .pnc-aside-col { position: sticky; top: 86px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.pnc .pnc-rail {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px; padding-inline-start: 16px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line);
+}
+.pnc .pnc-rail-title { font-size: 0.92rem; font-weight: 800; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .pnc .pnc-aside-toggle {
-    position: absolute; top: 18px; left: -14px; z-index: 3; width: 28px; height: 56px; border-radius: 10px;
-    display: grid; place-items: center; cursor: pointer; color: var(--muted);
-    background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-    transition: color 0.15s ease, border-color 0.15s ease, left 0.4s cubic-bezier(.2,.7,.2,1);
+    flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; cursor: pointer;
+    color: var(--muted); background: var(--panel-2); border: 1px solid var(--line-2);
+    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 .pnc .pnc-aside-toggle:hover { color: var(--accent); border-color: rgba(224, 149, 79, 0.55); }
 .pnc .pnc-aside-toggle svg { transition: transform 0.3s ease; }
-.pnc .aside-off .pnc-aside-toggle { left: -30px; color: var(--accent); border-color: rgba(224, 149, 79, 0.45); }
+.pnc .aside-off .pnc-rail { flex-direction: column; padding: 7px; gap: 6px; }
+.pnc .aside-off .pnc-rail-title { display: none; }
+.pnc .aside-off .pnc-aside-toggle { color: var(--accent); border-color: rgba(224, 149, 79, 0.45); }
 .pnc .aside-off .pnc-aside-toggle svg { transform: rotate(180deg); }
+.pnc .pnc-rail-kinds { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding-top: 6px; border-top: 1px solid var(--line); animation: pnc-rail-in 0.35s ease both; }
+.pnc .pnc-rail-kinds button { width: 40px; height: 38px; border-radius: 10px; display: grid; place-items: center; border: 0; background: none; cursor: pointer; }
+.pnc .pnc-rail-kinds button:hover { background: var(--panel-2); }
+.pnc .pnc-aside { animation: pnc-aside-in 0.45s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes pnc-aside-in { from { opacity: 0; transform: translateX(-16px); } }
+@keyframes pnc-rail-in { from { opacity: 0; } }
 .pnc .pnc-side { position: sticky; top: 86px; }
 .pnc .pnc-filters { display: flex; flex-direction: column; gap: 2px; }
 .pnc .pnc-filters button {
