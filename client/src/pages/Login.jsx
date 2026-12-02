@@ -61,6 +61,12 @@ const Login = () => {
     // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك. تُجلب عند الفتح، ثمّ تُعاد كلّما عاد الزائر إلى التبويب —
     // فأيُّ تعديلٍ أو حذفٍ أو إخفاءٍ يجريه الأدمن يظهر دون إعادة تحميل الصفحة. فشلُ إعادة الجلب لا يمسح ما يظهر.
     const [posts, setPosts] = useState(null);   // null = يُحمَّل · [] = لا شيء
+    // آخرُ إصدارٍ من تطبيق سطح المكتب (النسخة والحجم) — إن تعذّر الجلبُ يبقى الزرُّ يعمل بلا التفاصيل
+    const [desktopRel, setDesktopRel] = useState(null);
+    useEffect(() => {
+        if (!fromEngine) return;
+        fetch('/api/engine/desktop/latest').then((r) => r.json()).then((d) => { if (d?.ok) setDesktopRel(d); }).catch(() => {});
+    }, [fromEngine]);
     useEffect(() => {
         if (!fromEngine) return undefined;
         let alive = true;
@@ -699,6 +705,28 @@ const Login = () => {
                             allowFullScreen
                         />
                         <div className="eng-demo-glow" aria-hidden="true" />
+                    </div>
+
+                    {/* حزمةُ سطح المكتب — مثبّتُ ويندوز. النسخةُ والحجم من آخر إصدارٍ فعليّ، والرابطُ ثابتٌ يحوّل إليه */}
+                    <div className="eng-desk" aria-labelledby="eng-desk-t">
+                        <span className="eng-desk-label">حزمة Desktop</span>
+                        <div className="eng-desk-card">
+                            <img className="eng-desk-logo" src="/palnovaa-engine-icon.svg" alt="" width="64" height="64" />
+                            <div className="eng-desk-id">
+                                <div className="eng-desk-name"><b id="eng-desk-t" dir="ltr">PalNovaa Engine</b><span className="eng-desk-exe" dir="ltr">.exe</span></div>
+                                <small>لويندوز 10 و11 (64-bit){desktopRel ? <> · الإصدار <span dir="ltr">{desktopRel.version}</span> · <span dir="ltr">{Math.round(desktopRel.size / 1048576)} MB</span></> : null}</small>
+                            </div>
+                            <ul className="eng-desk-feats">
+                                <li>ملفّاتٌ ضخمة تُعالَج على جهازك</li>
+                                <li>مشاريعُك محفوظةٌ على حاسوبك</li>
+                                <li>تطبيقاتُك تعمل دون إنترنت</li>
+                            </ul>
+                            <a className="eng-desk-btn" href="/api/engine/desktop/download" rel="noopener">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                                تنزيل لويندوز
+                            </a>
+                        </div>
+                        <p className="eng-desk-note">إن ظهر تنبيهُ ويندوز عند التثبيت: اختر «مزيد من المعلومات» ثمّ «تشغيل على أيّ حال».</p>
                     </div>
                 </section>
 

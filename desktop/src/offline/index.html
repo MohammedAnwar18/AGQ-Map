@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:;">
+<title>PalNovaa Engine</title>
+<style>
+  :root { --bg:#0B0C0E; --panel:#121418; --line:#22262D; --line2:#2C313A; --text:#E7E9EC; --text2:#B9BEC6; --muted:#858C96; --faint:#5A616B; --accent:#E07B39; --accent2:#F0954F; --soft:rgba(224,123,57,.1); }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.6 "Segoe UI", Tahoma, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 22px; border-bottom:1px solid var(--line); }
+  .mark { width:28px; height:28px; border-radius:7px; background:var(--accent); display:grid; place-items:center; }
+  header b { font-size:15px; }
+  .pill { margin-inline-start:auto; display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--accent2); border:1px solid rgba(224,123,57,.35); background:var(--soft); padding:4px 12px; border-radius:999px; }
+  .pill i { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  main { flex:1; overflow:auto; padding:40px 22px 60px; }
+  .wrap { max-width:880px; margin:0 auto; }
+  h1 { font-size:26px; font-weight:600; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 26px; }
+  .row { display:flex; gap:10px; margin-bottom:26px; flex-wrap:wrap; }
+  button { font:inherit; cursor:pointer; border-radius:8px; border:1px solid var(--line2); background:var(--panel); color:var(--text); height:36px; padding:0 14px; }
+  button:hover { border-color:#3a414b; }
+  button.accent { background:var(--accent); border-color:var(--accent); color:#170C04; font-weight:600; }
+  button.accent:hover { background:var(--accent2); }
+  button:disabled { opacity:.45; cursor:default; }
+  .list { display:grid; gap:10px; }
+  .card { display:grid; grid-template-columns:1fr auto; gap:6px 14px; align-items:center; padding:14px 16px; border:1px solid var(--line2); border-radius:12px; background:var(--panel); }
+  .card b { font-size:15px; font-weight:600; }
+  .meta { color:var(--faint); font-size:12px; }
+  .ok { color:#3DB37E; } .warn { color:#E0B04F; }
+  .acts { display:flex; gap:8px; grid-row:span 2; }
+  .empty { padding:40px 20px; text-align:center; color:var(--muted); border:1px dashed var(--line2); border-radius:12px; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A0D04" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></div>
+    <b>PalNovaa Engine</b>
+    <span class="pill"><i></i>دون اتّصال</span>
+  </header>
+  <main>
+    <div class="wrap">
+      <h1>أنت تعمل دون اتّصال</h1>
+      <p class="sub">بناءُ تطبيقاتٍ جديدة يحتاج الإنترنت. أمّا التطبيقاتُ المحفوظة على جهازك فتعمل الآن — والمجهَّزةُ منها تعمل بخرائطها وبياناتها كاملة.</p>
+      <div class="row">
+        <button class="accent" id="retry">إعادة المحاولة</button>
+        <button id="folder">فتح مجلّد المشاريع</button>
+      </div>
+      <div class="list" id="list"></div>
+    </div>
+  </main>
+  <script src="offline.js"></script>
+</body>
+</html>

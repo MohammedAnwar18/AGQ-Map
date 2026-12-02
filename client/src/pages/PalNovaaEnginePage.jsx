@@ -9,6 +9,7 @@ import {
   APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensureGeoraster, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
 } from './engine/kit';
 import SHARE_META from './engine/shareMeta.json';
+import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 
 export default function PalNovaaEnginePage() {
   const navigate = useNavigate();
@@ -52,6 +53,7 @@ export default function PalNovaaEnginePage() {
   const [tab, setTab] = useState('app');
 
   const [projects, setProjects] = useState([]);
+  const [desk, setDesk] = useState(null);          // لوحةُ سطح المكتب: null | 'local' | 'projects' (داخل تطبيق ويندوز فقط)
   const [versions, setVersions] = useState([]);
   const [balance, setBalance] = useState(null);
   const [iframeErr, setIframeErr] = useState('');
@@ -1494,6 +1496,11 @@ export default function PalNovaaEnginePage() {
             </div>
             <span className={`status-pill ${allChips.length ? 'on' : ''}`}><i /><span>{allChips.length ? `${allChips.length} مرفق` : 'لا مصدر بيانات'}</span></span>
             <div className="top-actions">
+              {DESKTOP && (
+                <button className="icon-btn" title="سطح المكتب — حفظ على الجهاز ومعالجة محلّيّة" onClick={() => setDesk('projects')}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
+                </button>
+              )}
               <button className="icon-btn" title="النُّسَخ والتراجع" data-menu-anchor onClick={(e) => openMenu('versions', e)} disabled={!slug}>{Ico.history}</button>
               <button className="icon-btn" title="نسخ المشروع (fork)" onClick={forkProject} disabled={!slug}>{Ico.fork}</button>
               <button className="btn" onClick={onShare} disabled={!html}>{Ico.share}<span>حفظ</span></button>
@@ -2103,6 +2110,7 @@ export default function PalNovaaEnginePage() {
         <div className={`menu ${LIGHT_VIEWS.has(view) ? 'lite' : ''}`} style={{ top: menu.top, bottom: menu.bottom, left: menu.left, maxHeight: menu.maxH }}>
           {menu.name === 'attach' && (<>
             <h6>رفع بياناتك</h6>
+            {DESKTOP && <button className="menu-item" onClick={() => { setMenu(null); setDesk('local'); }}><span className="mi-ic">PC</span><span><b>معالجةُ ملفٍّ من الجهاز</b><small>ملفّاتٌ ضخمة تُعالَج على جهازك — بلا حدّ حجم</small></span></button>}
             <button className="menu-item" onClick={() => { setMenu(null); fileRef.current?.click(); }}><span className="mi-ic">UP</span><span><b>رفع ملفّ بيانات</b><small>GeoJSON·CSV·Shapefile·GeoPackage·GeoTIFF·AutoCAD DXF</small></span></button>
             <button className="menu-item" onClick={openArcgis}><span className="mi-ic">GIS</span><span><b>خادم ArcGIS REST</b><small>طبقات حيّة من GeoMOLG وغيره</small></span></button>
             <button className="menu-item" onClick={openHdx}><span className="mi-ic">HDX</span><span><b>بيانات HDX الإنسانيّة</b><small>256 مجموعة فلسطينيّة — بحث وتنزيل وإضافة</small></span></button>
@@ -2163,6 +2171,16 @@ export default function PalNovaaEnginePage() {
       )}
 
       {/* نافذةُ الإعدادات حُذفت — صارت صفحةً كاملةً (view === 'settings'). */}
+
+      {/* ============ سطح المكتب (تطبيق ويندوز فقط) ============ */}
+      {DESKTOP && (
+        <DesktopPanel
+          open={!!desk} initialTab={desk || 'local'} onClose={() => setDesk(null)}
+          project={{ slug, title, html }}
+          toast={showToast}
+          onAddLayer={async (name, content) => addDatasetResult(await uploadText(name, 'geojson', content))}
+        />
+      )}
 
       {/* ============ MODAL: POSTGIS ============ */}
       {modal === 'postgis' && (

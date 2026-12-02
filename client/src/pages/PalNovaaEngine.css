@@ -1588,3 +1588,62 @@
 }
 .pne-root .pay-stats{grid-template-columns:repeat(4,1fr)}
 @media (max-width:860px){.pne-root .pay-stats{grid-template-columns:1fr 1fr}}
+
+/* ===== لوحةُ سطح المكتب (تظهر داخل تطبيق ويندوز فقط) ===== */
+.pne-root .modal.dk{width:min(880px,calc(100vw - 32px));max-height:calc(100dvh - 32px);display:flex;flex-direction:column}
+.pne-root .dk-ic{color:var(--accent);background:var(--accent-soft)!important;border-color:var(--accent-line)!important}
+.pne-root .dk-tabs{display:flex;gap:4px;padding:0 20px;border-bottom:1px solid var(--line)}
+.pne-root .dk-tabs button{height:40px;padding:0 14px;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.pne-root .dk-tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
+.pne-root .dk-body{overflow-y:auto;min-height:0;gap:14px}
+.pne-root .dk-empty{border:1px dashed var(--line-2);border-radius:12px;padding:30px 20px;text-align:center;display:grid;gap:14px;justify-items:center}
+.pne-root .dk-empty p{margin:0;color:var(--text-2);font-size:14px;line-height:1.8;max-width:520px}
+.pne-root .dk-empty small{color:var(--faint);font-size:12px;line-height:1.8}
+.pne-root .dk-empty.sm{padding:18px}
+.pne-root .dk-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.pne-root .dk-file{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel)}
+.pne-root .dk-file b{display:block;font-size:14px;font-weight:600;word-break:break-all}
+.pne-root .dk-file small{color:var(--muted);font-size:12px}
+.pne-root .dk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.pne-root .dk-f{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+.pne-root .dk-f em{font-style:normal;color:#E0B04F;margin-inline-start:6px}
+.pne-root .dk-f select,.pne-root .dk-f input,.pne-root .dk-filter select,.pne-root .dk-filter input,.pne-root .dk-split select{height:36px;background:var(--panel);border:1px solid var(--line-2);border-radius:8px;padding:0 10px;color:var(--text);font-size:13px;outline:0;min-width:0}
+.pne-root .dk-f select:focus,.pne-root .dk-f input:focus,.pne-root .dk-filter input:focus{border-color:var(--accent-line)}
+.pne-root .dk-v{height:36px;display:flex;align-items:center;color:var(--text);font-weight:500;font-size:13.5px}
+.pne-root .dk-hint{color:var(--faint);font-size:12px;line-height:1.7}
+.pne-root .dk-sec{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.pne-root .dk-sec-h{display:flex;align-items:center;gap:10px;font-size:13px}
+.pne-root .dk-sec-h b{font-weight:600}
+.pne-root .dk-muted{color:var(--muted);font-size:12px}
+.pne-root .dk-link{margin-inline-start:auto;color:var(--accent-2);font-size:12.5px;background:none;border:0;cursor:pointer;padding:2px 0}
+.pne-root .dk-link:disabled{opacity:.4;cursor:default}
+.pne-root .dk-filter{display:grid;grid-template-columns:1.2fr 1fr 1.4fr 34px;gap:8px;align-items:center}
+.pne-root .dk-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:4px 2px}
+.pne-root .dk-fields label{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2);min-width:0}
+.pne-root .dk-fields label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pne-root .dk-fields small{color:var(--faint);font-size:10.5px;margin-inline-start:auto}
+.pne-root .dk-sample{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.pne-root .dk-table-wrap{border:1px solid var(--line-2);border-radius:8px;overflow:auto;max-height:240px}
+.pne-root .dk-table{border-collapse:collapse;font-size:12px;width:100%}
+.pne-root .dk-table th{position:sticky;top:0;background:var(--surface-2);color:var(--muted);font-weight:600;text-align:start;padding:7px 10px;white-space:nowrap;border-bottom:1px solid var(--line)}
+.pne-root .dk-table td{padding:6px 10px;border-bottom:1px solid var(--line);color:var(--text-2);white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.pne-root .dk-err{font-size:12.5px;line-height:1.7;color:#F08A7A;background:rgba(224,90,70,.08);border:1px solid rgba(224,90,70,.28);border-radius:8px;padding:9px 12px}
+.pne-root .dk-ok{display:flex;align-items:center;gap:12px;font-size:12.5px;line-height:1.7;color:#7FD3AA;background:rgba(61,179,126,.08);border:1px solid rgba(61,179,126,.28);border-radius:8px;padding:9px 12px}
+.pne-root .dk-actions{position:sticky;bottom:-18px;margin:4px -20px -18px;padding:12px 20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);background:var(--surface)}
+.pne-root .dk-busy{margin-inline-end:auto;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--accent-2)}
+.pne-root .dk-busy i{width:12px;height:12px;border-radius:50%;border:2px solid var(--accent-line);border-top-color:var(--accent);animation:dk-spin .8s linear infinite}
+@keyframes dk-spin{to{transform:rotate(360deg)}}
+.pne-root .dk-split{display:inline-flex;gap:4px}
+.pne-root .dk-projects{display:grid;gap:8px}
+.pne-root .dk-proj{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel)}
+.pne-root .dk-proj-main{min-width:0;display:grid;gap:3px}
+.pne-root .dk-proj-main b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pne-root .dk-proj-main small{color:var(--faint);font-size:12px}
+.pne-root .dk-good{color:#3DB37E}.pne-root .dk-warn{color:#E0B04F}
+.pne-root .dk-proj-act{display:flex;gap:6px;align-items:center}
+.pne-root .dk-prog{display:grid;gap:4px;margin-top:6px}
+.pne-root .dk-bar{height:5px;border-radius:99px;background:var(--surface-3);overflow:hidden}
+.pne-root .dk-bar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s ease}
+.pne-root .dk-foot{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:12px;border-top:1px solid var(--line);padding-top:12px}
+@media (max-width:640px){.pne-root .dk-filter{grid-template-columns:1fr 1fr}.pne-root .dk-proj{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.pne-root .dk-busy i{animation:none}}

@@ -1,0 +1,88 @@
+{
+  "name": "palnovaa-engine-desktop",
+  "productName": "PalNovaa Engine",
+  "version": "1.0.0",
+  "description": "PalNovaa Engine — Windows desktop app: the engine plus local processing (DuckDB/GDAL), local projects and offline apps.",
+  "author": "PalNovaa",
+  "homepage": "https://palnovaa.com/palnovaa-engine",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "fetch-ext": "node scripts/fetch-spatial.js",
+    "test:local": "node scripts/test-local.js",
+    "dist": "node scripts/fetch-spatial.js && electron-builder --win nsis --x64",
+    "release": "node scripts/fetch-spatial.js && electron-builder --win nsis --x64 --publish always"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "1.5.6-r.2",
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.palnovaa.engine",
+    "productName": "PalNovaa Engine",
+    "copyright": "© PalNovaa",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor",
+        "to": "vendor",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/@duckdb/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "PalNovaa-Engine-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PalNovaa Engine",
+      "uninstallDisplayName": "PalNovaa Engine",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "language": "1025",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "MohammedAnwar18",
+        "repo": "AGQ-Map",
+        "releaseType": "release"
+      }
+    ],
+    "electronLanguages": [
+      "ar",
+      "en-US"
+    ]
+  }
+}

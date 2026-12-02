@@ -2250,6 +2250,38 @@ router.get('/admin/payments', authenticateToken, isAdmin, async (req, res) => {
     }
 });
 
+/* ============================ تطبيقُ سطح المكتب (Windows) ============================
+   المثبّتُ يُنشر في GitHub Releases (المستودع عامّ) — ومن هناك يأخذ التطبيقُ تحديثاتِه أيضاً.
+   هنا نقرأ آخرَ إصدارٍ مرّةً كلّ عشر دقائق (حدُّ GitHub لغير الموثَّقين 60 طلباً/ساعة)،
+   فتعرض صفحةُ الدخول النسخةَ والحجم الحقيقيّين، ويبقى رابطُ التنزيل ثابتاً مهما تغيّرت النسخة. */
+const DESKTOP_REPO = process.env.PALNOVAA_DESKTOP_REPO || 'MohammedAnwar18/AGQ-Map';
+let desktopCache = { at: 0, data: null };
+async function latestDesktop() {
+    if (desktopCache.data && Date.now() - desktopCache.at < 10 * 60 * 1000) return desktopCache.data;
+    const r = await fetch(`https://api.github.com/repos/${DESKTOP_REPO}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'PalNovaa-Engine' }, signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    const j = await r.json();
+    const exe = (j.assets || []).find((a) => /^PalNovaa-Engine-Setup-[\d.]+\.exe$/i.test(a.name));
+    if (!exe) throw new Error('no installer asset');
+    desktopCache = { at: Date.now(), data: {
+        version: String(j.tag_name || '').replace(/^v/, ''), url: exe.browser_download_url, size: exe.size,
+        publishedAt: j.published_at, name: exe.name,
+    } };
+    return desktopCache.data;
+}
+// GET /api/engine/desktop/latest — بياناتُ آخر إصدار (لصفحة الدخول)
+router.get('/desktop/latest', async (req, res) => {
+    try { res.set('Cache-Control', 'public, max-age=300'); return res.json({ ok: true, ...(await latestDesktop()) }); }
+    catch (err) { return res.json({ ok: false, reason: String(err.message || 'error') }); }
+});
+// GET /api/engine/desktop/download — رابطٌ ثابتٌ يحوّل إلى مثبّت آخر إصدار
+router.get('/desktop/download', async (req, res) => {
+    try { const d = await latestDesktop(); return res.redirect(302, d.url); }
+    catch { return res.redirect(302, `https://github.com/${DESKTOP_REPO}/releases/latest`); }
+});
+
 /* ============================ الدفع المحلّيّ (Reflect / iBuraq) ============================
    المشترك يحوّل 15₪ إلى رقم PalNovaa عبر Reflect أو iBuraq، ثمّ يرسل طلباً فيه بريدُ حسابه والرقمُ
    الذي حوّل منه. الأدمن يطابق التحويلَ الواصل مع الطلب من «إدارة الدفع» ويوافق ← تُفعَّل Pro فوراً.
