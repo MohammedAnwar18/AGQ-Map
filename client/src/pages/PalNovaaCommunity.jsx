@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import useEngineBranding from '../hooks/useEngineBranding';
-import CommunityGlobe from '../components/CommunityGlobe';
 import PostCard, { Avatar } from './community/PostCard';
 import Composer, { CodeEditor } from './community/Composer';
 import AdminPanel from './community/AdminPanel';
@@ -19,6 +18,7 @@ import './PalNovaaCommunity.css';
    زيارة (المحفوظة في المتصفّح)، وتعرضه في الجرس — لا بريدَ ولا دفع.
    ============================================================================ */
 const SEEN_KEY = 'pnc_seen_at';
+const ASIDE_KEY = 'pnc_aside';
 const POLL_MS = 25000;
 const FILTERS = [{ id: '', label: 'الكلّ', icon: Icon.globe }, ...KINDS.filter((k) => k.id !== 'poster').map((k) => (k.id === 'map' ? { id: 'visual', label: 'خرائط وبوسترات', icon: k.icon } : { id: k.id, label: k.label, icon: k.icon }))];
 
@@ -93,6 +93,9 @@ export default function PalNovaaCommunity() {
     const [fresh, setFresh] = useState(0);                // منشوراتٌ جديدة لم تظهر في الخلاصة
     const sinceRef = useRef(readSeen() || new Date(Date.now() - 86400_000).toISOString());
     const bellRef = useRef(null);
+    // العمودُ الجانبيّ الأيسر يُطوى إلى الحافّة ويُفتح — ويُتذكَّر الاختيار في هذا المتصفّح
+    const [asideOpen, setAsideOpen] = useState(() => { try { return localStorage.getItem(ASIDE_KEY) !== '0'; } catch { return true; } });
+    const toggleAside = () => setAsideOpen((v) => { try { localStorage.setItem(ASIDE_KEY, v ? '0' : '1'); } catch { /* */ } return !v; });
     const rootRef = useRef(null);                         // حاويةُ التمرير (الجسمُ ثابتٌ في هذا الموقع)
     const scrollToFeed = () => { const f = rootRef.current?.querySelector('.pnc-feed'); rootRef.current?.scrollTo({ top: Math.max(0, (f?.offsetTop || 0) - 80), behavior: 'smooth' }); };
     const seenIds = useRef(new Set());
@@ -277,11 +280,11 @@ export default function PalNovaaCommunity() {
                             {!isAuthenticated && <span className="pnc-hero-note">التصفّحُ بلا حساب · النشرُ والتعليقُ بحساب PalNovaa</span>}
                         </div>
                     </div>
-                    <div className="pnc-hero-globe"><CommunityGlobe size={340} /></div>
+                    <div className="pnc-hero-globe"><img src="/community-earth.webp" alt="" width="900" height="900" decoding="async" /></div>
                 </div>
             </section>
 
-            <div className="pnc-layout">
+            <div className={`pnc-layout${asideOpen ? '' : ' aside-off'}`}>
                 {/* ─── التصنيفات ─── */}
                 <aside className="pnc-side">
                     <nav className="pnc-filters" aria-label="أنواع المنشورات">
@@ -345,7 +348,11 @@ export default function PalNovaaCommunity() {
                 </main>
 
                 {/* ─── عن المجتمع ─── */}
-                <aside className="pnc-aside">
+                <div className="pnc-aside-col">
+                <button type="button" className="pnc-aside-toggle" onClick={toggleAside} aria-expanded={asideOpen} aria-controls="pnc-aside" title={asideOpen ? 'إخفاء العمود الجانبيّ' : 'إظهار العمود الجانبيّ'}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+                </button>
+                <aside className="pnc-aside" id="pnc-aside" aria-hidden={!asideOpen} inert={asideOpen ? undefined : ''}>
                     <div className="pnc-panel">
                         <h4>ماذا تنشر هنا؟</h4>
                         <ul className="pnc-kinds-list">
@@ -368,6 +375,7 @@ export default function PalNovaaCommunity() {
                         <span><b dir="ltr">PalNovaa Engine</b><small>ابنِ تطبيق GIS من وصف — ثمّ شاركه هنا</small></span>
                     </Link>
                 </aside>
+                </div>
             </div>
 
             <Composer open={composer.open} initialKind={composer.kind} limits={meta.limits} onClose={() => setComposer({ open: false, kind: null })} onPosted={onPosted} toast={toast} />

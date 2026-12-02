@@ -136,14 +136,33 @@
 .pnc .pnc-hero h1 span { color: var(--muted); font-weight: 700; }
 .pnc .pnc-hero p { margin: 0 0 22px; color: var(--muted); max-width: 560px; font-size: 1.04rem; }
 .pnc .pnc-hero-note { color: var(--faint); font-size: 0.88rem; }
-.pnc .pnc-hero-globe { display: flex; justify-content: center; }
+.pnc .pnc-hero-globe { display: flex; justify-content: center; position: relative; }
+.pnc .pnc-hero-globe::before { content: ''; position: absolute; inset: 18%; border-radius: 50%; background: radial-gradient(closest-side, rgba(224, 149, 79, 0.4), transparent); filter: blur(26px); }
+.pnc .pnc-hero-globe img { position: relative; width: 100%; max-width: 360px; height: auto; filter: drop-shadow(0 24px 50px rgba(0, 0, 0, 0.6)); animation: pnc-earth 9s ease-in-out infinite; }
+@keyframes pnc-earth { 50% { transform: translateY(-10px) rotate(1.5deg); } }
 
 /* ───────── التخطيط ───────── */
 .pnc .pnc-layout {
     max-width: 1240px; margin: 0 auto; padding: 24px clamp(12px, 2.5vw, 28px) 80px;
     display: grid; grid-template-columns: 220px minmax(0, 1fr) 290px; gap: 24px; align-items: start;
+    transition: grid-template-columns 0.4s cubic-bezier(.2,.7,.2,1);
 }
-.pnc .pnc-side, .pnc .pnc-aside { position: sticky; top: 86px; }
+/* طيُّ العمود الأيسر إلى الحافّة: يتّسع المحتوى، ويبقى لسانٌ صغير لإعادته */
+.pnc .pnc-layout.aside-off { grid-template-columns: 220px minmax(0, 1fr) 0px; }
+.pnc .pnc-aside-col { position: sticky; top: 86px; min-width: 0; }
+.pnc .pnc-aside-col .pnc-aside { position: static; transition: opacity 0.3s ease, transform 0.4s cubic-bezier(.2,.7,.2,1); }
+.pnc .aside-off .pnc-aside { opacity: 0; transform: translateX(-24px); pointer-events: none; visibility: hidden; transition: opacity 0.2s ease, transform 0.4s ease, visibility 0s 0.4s; }
+.pnc .pnc-aside-toggle {
+    position: absolute; top: 18px; left: -14px; z-index: 3; width: 28px; height: 56px; border-radius: 10px;
+    display: grid; place-items: center; cursor: pointer; color: var(--muted);
+    background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    transition: color 0.15s ease, border-color 0.15s ease, left 0.4s cubic-bezier(.2,.7,.2,1);
+}
+.pnc .pnc-aside-toggle:hover { color: var(--accent); border-color: rgba(224, 149, 79, 0.55); }
+.pnc .pnc-aside-toggle svg { transition: transform 0.3s ease; }
+.pnc .aside-off .pnc-aside-toggle { left: -30px; color: var(--accent); border-color: rgba(224, 149, 79, 0.45); }
+.pnc .aside-off .pnc-aside-toggle svg { transform: rotate(180deg); }
+.pnc .pnc-side { position: sticky; top: 86px; }
 .pnc .pnc-filters { display: flex; flex-direction: column; gap: 2px; }
 .pnc .pnc-filters button {
     display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px; border-radius: 12px;
@@ -486,8 +505,8 @@
 
 /* ───────── الشاشاتُ الأصغر ───────── */
 @media (max-width: 1100px) {
-    .pnc .pnc-layout { grid-template-columns: 200px minmax(0, 1fr); }
-    .pnc .pnc-aside { display: none; }
+    .pnc .pnc-layout, .pnc .pnc-layout.aside-off { grid-template-columns: 200px minmax(0, 1fr); }
+    .pnc .pnc-aside-col { display: none; }
 }
 @media (max-width: 820px) {
     .pnc .pnc-top { gap: 10px; height: 60px; }
@@ -498,7 +517,7 @@
     .pnc .pnc-hero p { margin-inline: auto; }
     .pnc .pnc-hero .pnc-row { justify-content: center; }
     .pnc .pnc-hero-globe { order: -1; max-width: 220px; margin: 0 auto; }
-    .pnc .pnc-layout { grid-template-columns: minmax(0, 1fr); padding-top: 12px; gap: 12px; }
+    .pnc .pnc-layout, .pnc .pnc-layout.aside-off { grid-template-columns: minmax(0, 1fr); padding-top: 12px; gap: 12px; }
     .pnc .pnc-side { min-width: 0; }
     .pnc .pnc-side { position: sticky; top: 60px; z-index: 10; margin: 0 -12px; padding: 8px 12px; background: rgba(14, 16, 20, 0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
     .pnc .pnc-filters { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 6px; }
