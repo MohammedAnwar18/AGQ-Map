@@ -264,7 +264,7 @@
     font-size: 1rem;
     outline: none;
     width: 220px;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 .guest-session-input:focus {
@@ -280,7 +280,7 @@
     font-weight: bold;
     cursor: pointer;
     font-family: inherit;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 .guest-session-save-btn:hover {
@@ -313,7 +313,7 @@
     box-shadow: 0 10px 25px rgba(0,0,0,0.4);
     border-radius: 4px;
     transform: rotate(calc(var(--rotation, 0deg)));
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     cursor: pointer;
     border: 1px solid rgba(0,0,0,0.05);
 }
@@ -398,7 +398,7 @@
     align-items: center;
     gap: 12px;
     font-family: inherit;
-    transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    transition: all 0.18s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
 .camera-action-btn:hover {

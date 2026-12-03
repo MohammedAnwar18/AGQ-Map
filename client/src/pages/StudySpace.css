@@ -93,7 +93,7 @@
     width: 42px; height: 42px; border-radius: 50%;
     font-size: 1.2rem; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    transition: all 0.25s;
+    transition: all 0.18s;
 }
 .ss-admin-gear:hover { background: var(--ss-gold-glow); transform: rotate(25deg) scale(1.08); }
 

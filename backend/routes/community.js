@@ -270,6 +270,48 @@ router.get('/meta', optionalAuth, async (req, res) => {
 });
 
 // GET /api/pnc/feed?kind=&q=&before=&limit=
+/* ───── ترتيبُ «لك» ─────
+   الدرجة = حداثةٌ متضائلة + تفاعل (التعليقات) + دفعةٌ للجديد جدّاً + لمسةُ تنوّعٍ للأنواع الغنيّة
+   + عشوائيّةٌ ثابتةٌ لكلّ (seed، منشور) — فيختلف الترتيبُ بين الزوّار والزيارات ويثبت أثناء التمرير.
+   ثمّ تمريرةُ تنويع: لا يتجاور منشوران لنفس الكاتب أو من نفس النوع ما أمكن. */
+const RANK_POOL = 400;
+const RICH = new Set(['frontend', 'github', 'project', 'map', 'poster', 'youtube']);
+function seededRand(seed, id) {
+    let h = 2166136261 >>> 0;
+    const str = `${seed}:${id}`;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    h ^= h >>> 15; h = Math.imul(h, 2246822507) >>> 0; h ^= h >>> 13;
+    return (h >>> 0) / 4294967296;
+}
+function rankFeed(rows, seed, me) {
+    const now = Date.now();
+    const scored = rows.map((r) => {
+        const ageH = Math.max(0, (now - new Date(r.created_at).getTime()) / 3600000);
+        const fresh = 1 / Math.pow(1 + ageH / 20, 1.25);
+        const engage = Math.log1p(Number(r.comments) || 0) * 0.32;
+        const newBoost = ageH < 3 ? 0.6 * (1 - ageH / 3) : 0;
+        const rich = RICH.has(r.kind) ? 0.06 : 0;
+        const mineNow = me && r.user_id === me && ageH < 0.5 ? 5 : 0;  // منشوري الذي نشرتُه للتوّ يبقى أعلى
+        const jitter = seededRand(seed || String(now), r.id) * 0.55;
+        return { r, score: fresh + engage + newBoost + rich + mineNow + jitter };
+    }).sort((a, b) => b.score - a.score);
+    const out = [];
+    const rest = scored.map((x) => x.r);
+    while (rest.length) {
+        const prev = out[out.length - 1];
+        let pick = 0;
+        if (prev) {
+            const ok = (x) => x.user_id !== prev.user_id && x.kind !== prev.kind;
+            const ok2 = (x) => x.user_id !== prev.user_id;
+            let i = rest.slice(0, 4).findIndex(ok);
+            if (i < 0) i = rest.slice(0, 4).findIndex(ok2);
+            if (i > 0) pick = i;
+        }
+        out.push(rest.splice(pick, 1)[0]);
+    }
+    return out;
+}
+
 router.get('/feed', optionalAuth, async (req, res) => {
     try {
         await ensure();
@@ -287,6 +329,16 @@ router.get('/feed', optionalAuth, async (req, res) => {
             where.push(`(p.title ILIKE $${i} OR p.body ILIKE $${i} OR p.url ILIKE $${i} OR u.full_name ILIKE $${i} OR u.username ILIKE $${i})`);
         }
         const limit = Math.min(30, Math.max(1, parseInt(req.query.limit, 10) || 15));
+        // «لك»: ترتيبٌ مخلوطٌ على نمط الشبكات — لكلّ زائرٍ ولكلّ زيارةٍ ترتيبُه (seed)، والترقيمُ بالإزاحة.
+        if (req.query.sort === 'foryou' && !q && !(before > 0)) {
+            const r = await pool.query(
+                `SELECT p.*, ${AUTHOR} FROM pnc_posts p LEFT JOIN users u ON u.id = p.user_id
+                 WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ${RANK_POOL}`, args);
+            const ranked = rankFeed(r.rows, String(req.query.seed || '').slice(0, 40), uid(req));
+            const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+            const page = ranked.slice(offset, offset + limit);
+            return res.json({ ok: true, posts: page.map((x) => shapePost(x, req)), more: offset + limit < ranked.length, offset: offset + page.length });
+        }
         args.push(limit + 1);
         const r = await pool.query(
             `SELECT p.*, ${AUTHOR} FROM pnc_posts p LEFT JOIN users u ON u.id = p.user_id

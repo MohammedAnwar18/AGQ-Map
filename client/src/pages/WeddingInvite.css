@@ -393,7 +393,7 @@
     justify-content: center;
     align-items: center;
     cursor: pointer;
-    transition: all 0.25s ease;
+    transition: all 0.18s ease;
     box-shadow: 0 4px 12px rgba(0,0,0,0.06);
     position: relative;
     overflow: hidden;
@@ -470,7 +470,7 @@
     border: 1px solid #f0ebe0;
     border-radius: 4px;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     display: flex;
     flex-direction: column;
 }

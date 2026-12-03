@@ -425,3 +425,6 @@ body {
     height: 2.5rem;
   }
 }
+/* استجابةُ اللمس والنقر: ضغطٌ فوريّ بلا تأخير الـ 300ms على الهاتف، وإحساسٌ بالضغط لحظةَ النقر */
+button, a, [role="button"], label, summary, select { touch-action: manipulation; }
+button:not(:disabled):active, [role="button"]:active { transition-duration: 0.05s; }

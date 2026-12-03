@@ -22,6 +22,15 @@ const PalNovaaEnginePricing = React.lazy(() => import('./pages/PalNovaaEnginePri
 const PalNovaaEngineView = React.lazy(() => import('./pages/PalNovaaEngineView'));
 const PalNovaaPayments = React.lazy(() => import('./pages/PalNovaaPayments'));
 const PalNovaaCommunity = React.lazy(() => import('./pages/PalNovaaCommunity'));
+
+// تحميلٌ مسبقٌ هادئ للصفحات الأكثر زيارةً بعد اكتمال الصفحة — فيصير الانتقالُ إليها فوريّاً بلا انتظار تنزيل.
+if (typeof window !== 'undefined' && !navigator.connection?.saveData) {
+    const prefetch = () => {
+        const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1800));
+        idle(() => { import('./pages/Login'); import('./pages/PalNovaaEnginePage'); import('./pages/PalNovaaCommunity'); }, { timeout: 5000 });
+    };
+    if (document.readyState === 'complete') prefetch(); else window.addEventListener('load', prefetch, { once: true });
+}
 import WeddingInvite from './pages/WeddingInvite';
 
 import OfflinePage from './components/OfflinePage';

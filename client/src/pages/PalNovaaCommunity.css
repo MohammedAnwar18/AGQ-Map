@@ -143,9 +143,12 @@
 
 /* ───────── التخطيط ───────── */
 .pnc .pnc-layout {
-    max-width: 1120px; margin: 0 auto; padding: 24px clamp(12px, 2.5vw, 28px) 80px;
-    display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start;
+    /* العمودُ عند حافّة الموقع (بمحاذاة الشريط العلويّ)، والخلاصةُ في منتصف الشاشة تماماً */
+    margin: 0; padding: 24px clamp(14px, 3vw, 32px) 80px;
+    display: grid; grid-template-columns: 240px minmax(0, 860px) 240px; justify-content: space-between; gap: 28px; align-items: start;
 }
+.pnc .pnc-sortbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px 2px -6px; }
+.pnc .pnc-sortbar small { color: var(--faint); font-size: 0.8rem; }
 .pnc .pnc-side { position: sticky; top: 86px; }
 .pnc .pnc-filters { display: flex; flex-direction: column; gap: 2px; }
 .pnc .pnc-filters button {
@@ -482,8 +485,12 @@
 .pnc .pnc-toast.note svg { color: var(--accent); }
 
 /* ───────── الشاشاتُ الأصغر ───────── */
+@media (max-width: 1420px) {
+    .pnc .pnc-layout { grid-template-columns: 230px minmax(0, 1fr); }
+    .pnc .pnc-feed { width: 100%; max-width: 880px; justify-self: center; }
+}
 @media (max-width: 1100px) {
-    .pnc .pnc-layout { grid-template-columns: 200px minmax(0, 1fr); }
+    .pnc .pnc-layout { grid-template-columns: 200px minmax(0, 1fr); gap: 22px; }
 }
 @media (max-width: 820px) {
     .pnc .pnc-top { gap: 10px; height: 60px; }

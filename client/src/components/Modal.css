@@ -980,7 +980,7 @@
     backdrop-filter: blur(20px);
     width: auto;
     max-width: calc(100% - 40px);
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 /* Region Buttons Container */
@@ -1002,7 +1002,7 @@
     font-weight: 800;
     font-size: 0.8rem;
     cursor: pointer;
-    transition: all 0.25s ease;
+    transition: all 0.18s ease;
     white-space: nowrap;
 }
 

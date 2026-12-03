@@ -69,7 +69,7 @@
 .muni-profile-info {
     position: absolute; bottom: 20px; width: 100%; padding: 0 24px;
     display: flex; align-items: flex-end; gap: 15px; z-index: 10;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 .muni-logo-wrapper {
     width: 90px; height: 90px; border-radius: 20px;
@@ -185,7 +185,7 @@
     padding: 24px 20px; 
     text-align: center; 
     cursor: pointer; 
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     box-shadow: 0 4px 12px rgba(0,0,0,0.15);
     position: relative;
     overflow: hidden;

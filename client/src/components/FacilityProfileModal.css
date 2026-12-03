@@ -84,7 +84,7 @@
     font-weight: 600;
     cursor: pointer;
     position: relative;
-    transition: all 0.3s;
+    transition: all 0.18s;
 }
 
 .fac-tab.active {

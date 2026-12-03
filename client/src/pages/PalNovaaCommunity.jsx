@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import useEngineBranding from '../hooks/useEngineBranding';
@@ -79,6 +79,7 @@ export default function PalNovaaCommunity() {
     const [more, setMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [filter, setFilter] = useState('');
+    const [sort, setSort] = useState('foryou');        // foryou | latest
     const [q, setQ] = useState('');
     const [qLive, setQLive] = useState('');
     const [composer, setComposer] = useState({ open: false, kind: null });
@@ -92,7 +93,6 @@ export default function PalNovaaCommunity() {
     const [fresh, setFresh] = useState(0);                // منشوراتٌ جديدة لم تظهر في الخلاصة
     const sinceRef = useRef(readSeen() || new Date(Date.now() - 86400_000).toISOString());
     const bellRef = useRef(null);
-    // العمودُ الجانبيّ الأيسر يُطوى إلى الحافّة ويُفتح — ويُتذكَّر الاختيار في هذا المتصفّح
     const rootRef = useRef(null);                         // حاويةُ التمرير (الجسمُ ثابتٌ في هذا الموقع)
     const scrollToFeed = () => { const f = rootRef.current?.querySelector('.pnc-feed'); rootRef.current?.scrollTo({ top: Math.max(0, (f?.offsetTop || 0) - 80), behavior: 'smooth' }); };
     const seenIds = useRef(new Set());
@@ -110,20 +110,46 @@ export default function PalNovaaCommunity() {
     // حالةُ الزائر والحدود
     useEffect(() => { api('/meta').then(setMeta).catch(() => {}); }, [isAuthenticated]);
 
-    // الخلاصة
+    // الخلاصة — «لك» (ترتيبٌ مخلوطٌ لكلّ زيارة) أو «الأحدث». كلُّ تبويبٍ يُحفظ مؤقّتاً فيعود فوراً،
+    // والردودُ المتأخّرة لطلبٍ قديم تُهمَل (requestId) فلا تقفز الخلاصة عند التبديل السريع.
+    const seedRef = useRef(Math.random().toString(36).slice(2, 10));
+    const cacheRef = useRef(new Map());
+    const reqRef = useRef(0);
+    const offRef = useRef(0);
+    const feedKey = `${sort}|${filter}|${qLive}`;
     const loadFeed = useCallback(async (reset = true) => {
         const params = new URLSearchParams();
+        const ranked = sort === 'foryou' && !qLive;
         if (filter) params.set('kind', filter);
         if (qLive) params.set('q', qLive);
-        if (!reset && posts?.length) params.set('before', posts[posts.length - 1].id);
+        if (ranked) { params.set('sort', 'foryou'); params.set('seed', seedRef.current); if (!reset) params.set('offset', offRef.current); }
+        else if (!reset && posts?.length) params.set('before', posts[posts.length - 1].id);
+        const my = ++reqRef.current;
         try {
             const d = await api(`/feed?${params}`);
-            setPosts((cur) => (reset ? d.posts : [...(cur || []), ...d.posts]));
+            if (my !== reqRef.current) return;
+            offRef.current = ranked ? (d.offset ?? 0) : 0;
+            setPosts((cur) => {
+                if (reset) return d.posts;
+                const have = new Set((cur || []).map((x) => x.id));
+                return [...(cur || []), ...d.posts.filter((x) => !have.has(x.id))];
+            });
             setMore(d.more);
             if (reset) setFresh(0);
-        } catch (e) { if (reset) setPosts([]); toast(e.message, 'err'); }
-    }, [filter, qLive, posts, toast]);
-    useEffect(() => { setPosts(null); loadFeed(true); }, [filter, qLive, isAuthenticated]);  // eslint-disable-line react-hooks/exhaustive-deps
+        } catch (e) { if (my !== reqRef.current) return; if (reset) setPosts([]); toast(e.message, 'err'); }
+    }, [sort, filter, qLive, posts, toast]);
+    // حفظُ التبويب الحاليّ كلّما تغيّر محتواه
+    useEffect(() => { if (posts) cacheRef.current.set(feedKey, { posts, more, off: offRef.current, at: Date.now() }); }, [posts, more]);  // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        const c = cacheRef.current.get(feedKey);
+        if (c && Date.now() - c.at < 120000) { reqRef.current++; offRef.current = c.off; setPosts(c.posts); setMore(c.more); return; }
+        setPosts(null); loadFeed(true);
+    }, [sort, filter, qLive]);  // eslint-disable-line react-hooks/exhaustive-deps
+    const authBooted = useRef(false);
+    useEffect(() => {
+        if (!authBooted.current) { authBooted.current = true; return; }
+        cacheRef.current.clear(); setPosts(null); loadFeed(true);
+    }, [isAuthenticated]);  // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { const t = setTimeout(() => setQLive(q.trim()), 400); return () => clearTimeout(t); }, [q]);
 
     // رابطُ منشورٍ بعينه
@@ -194,6 +220,7 @@ export default function PalNovaaCommunity() {
     };
     const onPosted = (p) => {
         setComposer({ open: false, kind: null });
+        cacheRef.current.clear();
         setPosts((cur) => [p, ...(cur || [])]);
         toast('نُشر — شكراً لمشاركتك');
         scrollToFeed();
@@ -202,12 +229,14 @@ export default function PalNovaaCommunity() {
         if (!window.confirm(p.mine ? 'حذفُ منشورك؟ لا تراجع.' : `حذفُ منشور ${p.author.name}؟`)) return;
         try {
             await api(`/posts/${p.id}`, { method: 'DELETE' });
+            cacheRef.current.clear();
             setPosts((cur) => cur.filter((x) => x.id !== p.id));
             if (focusPost?.id === p.id) setFocusPost(null);
             toast('حُذف المنشور');
         } catch (e) { toast(e.message, 'err'); }
     };
     const onUpdate = (p) => {
+        cacheRef.current.clear();
         setPosts((cur) => cur.map((x) => (x.id === p.id ? p : x)));
         if (focusPost?.id === p.id) setFocusPost(p);
     };
@@ -217,7 +246,17 @@ export default function PalNovaaCommunity() {
         rootRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const cardProps = { me, isAdmin, onDelete, onUpdate, onNeedLogin: needLogin, onOpenPlayground: setPlay, onAdminUser: (u) => setAdmin({ open: true, user: u }), toast };
+    // دوالُّ ثابتةُ الهويّة للبطاقات (تقرأ أحدثَ نسخةٍ عبر ref) — فلا تُعاد رسمُ كلِّ البطاقات مع كلّ حرفٍ في البحث أو إشعار.
+    const handlers = useRef({});
+    handlers.current = { onDelete, onUpdate, needLogin };
+    const stable = useMemo(() => ({
+        onDelete: (p) => handlers.current.onDelete(p),
+        onUpdate: (p) => handlers.current.onUpdate(p),
+        onNeedLogin: () => handlers.current.needLogin(),
+        onOpenPlayground: setPlay,
+        onAdminUser: (u) => setAdmin({ open: true, user: u }),
+    }), []);
+    const cardProps = useMemo(() => ({ me, isAdmin, toast, ...stable }), [me, isAdmin, toast, stable]);
     const myName = user?.full_name || user?.username || '';
 
     return (
@@ -304,6 +343,16 @@ export default function PalNovaaCommunity() {
                             {isAuthenticated ? (me?.ban ? me.ban.message : `ماذا تبني اليوم${myName ? `، ${myName.split(' ')[0]}` : ''}؟`) : 'سجّل الدخول لتنشر في المجتمع'}
                         </button>
                     </div>
+
+                    {!qLive && (
+                        <div className="pnc-sortbar">
+                            <div className="pnc-seg" role="tablist" aria-label="ترتيب الخلاصة">
+                                <button type="button" role="tab" aria-selected={sort === 'foryou'} className={sort === 'foryou' ? 'on' : ''} onClick={() => setSort('foryou')}><Icon.globe size={14} /> لك</button>
+                                <button type="button" role="tab" aria-selected={sort === 'latest'} className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>الأحدث</button>
+                            </div>
+                            <small>{sort === 'foryou' ? 'ترتيبٌ متجدّد في كلّ زيارة' : 'الأحدثُ أوّلاً'}</small>
+                        </div>
+                    )}
 
                     {fresh > 0 && (
                         <button type="button" className="pnc-fresh" onClick={() => { loadFeed(true); scrollToFeed(); }}>

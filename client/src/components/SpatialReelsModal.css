@@ -130,7 +130,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     z-index: 5100; /* Higher than everything else */
 }
 
@@ -156,7 +156,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     z-index: 5100;
     box-shadow: 0 4px 14px rgba(251, 171, 21, 0.4);
 }
@@ -186,7 +186,7 @@
     border: none;
     padding: 0;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 .srm-dot.active {
@@ -244,7 +244,7 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .srm-player-wrapper.is-full .srm-yt-target iframe {
@@ -270,7 +270,7 @@
     justify-content: center;
     cursor: pointer;
     z-index: 10;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     padding: 0;
 }
 
@@ -410,7 +410,7 @@
     justify-content: center;
     cursor: pointer;
     z-index: 10;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     padding: 0;
 }
 
@@ -525,7 +525,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    transition: all 0.18s cubic-bezier(0.175, 0.885, 0.32, 1.275);
     color: white;
 }
 

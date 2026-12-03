@@ -51,7 +51,7 @@
     cursor: pointer;
     backdrop-filter: blur(25px);
     -webkit-backdrop-filter: blur(25px);
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     pointer-events: auto;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
 }
@@ -91,7 +91,7 @@
     display: flex;
     height: 100%;
     width: 100%;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .post-modal-main-container {
@@ -229,7 +229,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .post-modal-delete-pill:hover {
@@ -282,7 +282,7 @@
     box-shadow: 0 15px 45px rgba(0, 0, 0, 0.5);
     pointer-events: auto;
     animation: pillFadeIn 0.5s ease-out;
-    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
     min-width: 320px;
 }
 
@@ -314,7 +314,7 @@
     justify-content: center;
     padding: 10px;
     border-radius: 50%;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     opacity: 0.85;
 }
 
@@ -372,7 +372,7 @@
     fill: none;
     stroke: #fff;
     stroke-width: 2;
-    transition: all 0.3s;
+    transition: all 0.18s;
 }
 
 .pill-btn.like-btn.liked svg {
@@ -391,7 +391,7 @@
     align-items: center;
     gap: 12px;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     box-shadow: 0 0 20px rgba(251, 171, 21, 0.15);
 }
 

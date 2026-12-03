@@ -746,14 +746,22 @@
     backdrop-filter: blur(6px);
 }
 .eng-login .eng-dl-os {
-    display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 18px; border-radius: 12px;
-    background: rgba(224, 149, 79, 0.08); border: 1px solid rgba(224, 149, 79, 0.32); color: var(--eng-cream);
-    font-weight: 700; font-size: 1.05rem;
+    /* أيقونةٌ · العنوان · الامتداد — الامتدادُ مثبَّتٌ في آخر الشريط بالشبكة */
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px;
+    padding: 12px 14px 12px 12px; border-radius: 16px; color: var(--eng-cream);
+    background: linear-gradient(100deg, rgba(224, 149, 79, 0.12), rgba(224, 149, 79, 0.02) 70%);
+    box-shadow: inset 0 0 0 1px rgba(233, 226, 218, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-.eng-login .eng-dl-os svg { color: #E0954F; flex: none; }
+.eng-login .eng-dl-os-ico {
+    width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; color: #1a1108;
+    background: linear-gradient(145deg, #F0AE6B, #D9772F); box-shadow: 0 10px 24px -10px rgba(224, 119, 47, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.eng-login .eng-dl-os-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.eng-login .eng-dl-os-txt b { font-size: 1.08rem; font-weight: 800; line-height: 1.2; }
+.eng-login .eng-dl-os-txt small { color: rgba(233, 226, 218, 0.55); font-size: 0.8rem; text-align: right; }
 .eng-login .eng-dl-exe {
-    margin-inline-start: auto; font: 700 0.8rem/1 ui-monospace, 'Cascadia Code', Consolas, monospace; color: #E0954F;
-    padding: 5px 9px; border-radius: 7px; border: 1px solid rgba(224, 149, 79, 0.42); background: rgba(224, 149, 79, 0.1);
+    justify-self: end; font: 700 0.8rem/1 ui-monospace, 'Cascadia Code', Consolas, monospace; color: #E0954F;
+    padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(224, 149, 79, 0.42); background: rgba(224, 149, 79, 0.1);
 }
 .eng-login .eng-dl-rule { height: 1px; background: rgba(233, 226, 218, 0.08); margin: 22px 0 6px; }
 .eng-login .eng-dl-meta { margin: 0 0 22px; display: grid; }

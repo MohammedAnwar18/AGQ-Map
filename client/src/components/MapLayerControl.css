@@ -461,7 +461,7 @@
   background: rgba(255,255,255,0.1);
   border: 1px solid rgba(255,255,255,0.12);
   cursor: pointer;
-  transition: all 0.25s ease;
+  transition: all 0.18s ease;
 }
 
 .mlc-toggle-slider::before {
@@ -473,7 +473,7 @@
   top: 2px;
   border-radius: 50%;
   background: #64748b;
-  transition: all 0.25s ease;
+  transition: all 0.18s ease;
 }
 
 .mlc-toggle input:checked + .mlc-toggle-slider {

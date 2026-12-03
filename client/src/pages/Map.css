@@ -18,7 +18,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
@@ -180,7 +180,7 @@
     /* كبرنا الشعار بشكل ملحوظ */
     width: auto;
     filter: drop-shadow(0 0 15px rgba(251, 171, 21, 0.2));
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     cursor: pointer;
 }
 
@@ -210,7 +210,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     border-radius: 12px;
 }
 
@@ -280,7 +280,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
@@ -424,7 +424,7 @@
     padding: 1.5px;
     background: linear-gradient(135deg, #fbab15 0%, #f59e0b 100%);
     box-shadow: 0 2px 8px rgba(251, 171, 21, 0.3);
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 .profile-nav-item.active .nav-profile-frame {
@@ -677,7 +677,7 @@
     justify-content: space-between;
     font-size: 1.15rem;
     font-weight: 700;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     text-align: right;
     width: 100%;
 }
@@ -707,7 +707,7 @@
     width: 100%;
     height: 100%;
     color: rgba(255, 255, 255, 0.7);
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 .more-menu-dropdown button:hover .menu-icon-svg {
@@ -727,7 +727,7 @@
     -webkit-mask-repeat: no-repeat;
     mask-position: center;
     -webkit-mask-position: center;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 .more-menu-dropdown button:hover .menu-icon-reels {
@@ -741,7 +741,7 @@
 
 .more-menu-dropdown button > svg:last-child {
     opacity: 0.3;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
     flex-shrink: 0;
 }
 
@@ -840,7 +840,7 @@
   -webkit-mask-repeat: no-repeat;
   mask-position: center;
   -webkit-mask-position: center;
-  transition: all 0.3s ease;
+  transition: all 0.18s ease;
 }
 
 .top-nav-icon:hover .georeels-icon-custom,
@@ -874,7 +874,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
 }
 
@@ -987,7 +987,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
     gap: 12px;
-    transition: all 0.3s ease;
+    transition: all 0.18s ease;
 }
 
 .offline-hud-card {
@@ -1298,7 +1298,7 @@
 
 /* Emergency Menu Button */
 .more-menu-dropdown button.emergency-menu-item {
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .more-menu-dropdown button.emergency-menu-item:hover {
@@ -1419,7 +1419,7 @@
     text-decoration: none;
     color: white;
     font-weight: bold;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     box-shadow: 0 4px 15px rgba(0,0,0,0.3);
 }
 
@@ -1614,7 +1614,7 @@
     color: #ef4444;
     box-shadow: 0 0 15px rgba(239, 68, 68, 0.5), inset 0 0 8px rgba(239, 68, 68, 0.4);
     backdrop-filter: blur(4px);
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .camera-map-marker:hover {

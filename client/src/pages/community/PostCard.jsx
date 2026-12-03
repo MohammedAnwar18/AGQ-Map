@@ -250,7 +250,7 @@ function Comments({ post, me, onNeedLogin, onCount, isAdmin, toast }) {
 }
 
 /* ───── البطاقة ───── */
-export default function PostCard({ post, me, isAdmin, onDelete, onUpdate, onNeedLogin, onOpenPlayground, onAdminUser, toast, highlight, defaultOpen }) {
+function PostCard({ post, me, isAdmin, onDelete, onUpdate, onNeedLogin, onOpenPlayground, onAdminUser, toast, highlight, defaultOpen }) {
     const [open, setOpen] = useState(!!defaultOpen);
     const [count, setCount] = useState(post.comments || 0);
     const [editing, setEditing] = useState(false);
@@ -312,3 +312,5 @@ export default function PostCard({ post, me, isAdmin, onDelete, onUpdate, onNeed
         </article>
     );
 }
+
+export default React.memo(PostCard);

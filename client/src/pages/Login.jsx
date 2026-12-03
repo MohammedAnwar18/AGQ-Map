@@ -736,8 +736,11 @@ const Login = () => {
 
                         <div className="eng-dl-card">
                             <div className="eng-dl-os">
-                                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z" /></svg>
-                                <span dir="ltr">Windows · Desktop</span>
+                                <span className="eng-dl-os-ico"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z" /></svg></span>
+                                <span className="eng-dl-os-txt">
+                                    <b>نسخة <span lang="en" dir="ltr">Desktop</span></b>
+                                    <small dir="ltr">Windows 10 / 11 · 64-bit</small>
+                                </span>
                                 <span className="eng-dl-exe" dir="ltr">.exe</span>
                             </div>
                             <div className="eng-dl-rule" />
