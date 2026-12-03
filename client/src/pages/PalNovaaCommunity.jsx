@@ -312,7 +312,7 @@ export default function PalNovaaCommunity() {
                         <h1>شارك ما تبنيه.<br /><span>وتعلّم ممّا يبنيه غيرك.</span></h1>
                         <p>مشاريع، ومستودعات GitHub، وواجهاتٌ بكودها، وخرائطُ وبوسترات، وملفّاتٌ وسِيَرٌ ذاتيّة — في مكانٍ واحدٍ مفتوحٍ للجميع.</p>
                         <div className="pnc-row">
-                            <button type="button" className="pnc-btn lg" onClick={() => startPost()}><Icon.plus size={18} /> انشر شيئاً</button>
+                            <button type="button" className="pnc-btn lg" onClick={() => startPost()}>انشر شيئاً <Icon.plus size={18} /></button>
                             {!isAuthenticated && <span className="pnc-hero-note">التصفّحُ بلا حساب · النشرُ والتعليقُ بحساب PalNovaa</span>}
                         </div>
                     </div>
