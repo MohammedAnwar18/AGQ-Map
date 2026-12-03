@@ -466,6 +466,7 @@ const SYSTEM_INSTRUCTION = [
     '',
     '— معمارية ومنطق البناء (إلزاميّة — لا تبدأ من الصفر عشوائيّاً، اتبع هذا المعيار دائماً) —',
     '• ابنِ بمعماريّةٍ واضحةٍ قابلةٍ للصيانة والتوسّع: كائن CONFIG واحد أعلى الكود (المركز، الزوم، الألوان كـtokens، روابط البيانات، الإعدادات)، وكائن state للحالة المتغيّرة (العنصر المحدَّد، الفلاتر، الطبقات المرئيّة)، ودوالّ render*() نقيّة تُعيد الرسم من الحالة. غلّف كلّ الكود في IIFE أو نمط module — لا متغيّرات عامّة متسرّبة.',
+    '• الحدود ومستطيل الإحاطة (إلزاميّ): bbox وgetBounds() للتكبير والتوسيط فقط (fitBounds/setMaxBounds) — لا تُرسم أبداً على الخريطة كمستطيل (لا L.rectangle ولا إطارٌ حول المنطقة). حدودُ أيّ منطقة تُرسم كمضلّعها الحقيقيّ من البيانات حرفيّاً، ولإبرازها استعمل خطّاً أعرض وتعبئةً شفّافة أو تعتيمَ ما خارجها — لا صندوقاً.',
     '• ترتيب الإقلاع الثابت: DOMContentLoaded → تهيئة الواجهة/الخريطة → تحميل البيانات (async) → رسم الطبقات/المكوّنات → ربط عناصر التحكّم والأحداث → ضبط العرض (fitBounds). افصِل طبقة البيانات (دوالّ load/save) عن طبقة العرض فصلاً تامّاً.',
     '• المتانة قبل الزخرفة: كلّ عمليّة async داخل try/catch؛ أظهِر دائماً حالات التحميل والفراغ والخطأ (مع زرّ إعادة). لا تترك الواجهة فارغةً أو معلّقة. اجعل دوالّ العرض idempotent (آمنة لإعادة الاستدعاء). لا أخطاء في الـConsole.',
     '• قابلية التعديل اللاحق: أسماء واضحة، ثوابت لا أرقام سحريّة، فصل الاهتمامات (بيانات/عرض/تفاعل)، وتعليقٌ على المنطق غير البديهيّ فقط — فالكود يُعدَّل لاحقاً بتعديلاتٍ موضعيّة صغيرة.',
@@ -553,6 +554,28 @@ const SYSTEM_INSTRUCTION = [
 ].join('\n');
 
 /* ---- استخلاص HTML + العنوان + الموجز ---- */
+
+/* ---- لمسةٌ نهائيّة حتميّة على كلّ مستندٍ مولَّد ----
+   إطارُ «التركيز» في المتصفّح: عناصر SVG التفاعليّة في Leaflet (حدود، مضلّعات، خطوط) تأخذ
+   التركيز عند النقر فيرسم Chrome حولها إطاراً أسود بحجم مستطيلها المحيط — يبدو كمربّعٍ فوق
+   الحدود. نُزيله بقاعدة CSS واحدة (لا يمسّ شيئاً آخر)، فقط في التطبيقات التي تستعمل خرائط. */
+const MAP_FOCUS_FIX = '<style data-pn="map-focus">.leaflet-interactive:focus,.leaflet-container path:focus,.leaflet-container svg:focus,.leaflet-marker-icon:focus,.maplibregl-canvas:focus,.mapboxgl-canvas:focus{outline:none!important}</style>';
+function polishHtml(html) {
+    if (typeof html !== 'string' || !html) return html;
+    if (html.includes('data-pn="map-focus"') || !/leaflet|maplibre|mapbox/i.test(html)) return html;
+    if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, MAP_FOCUS_FIX + '</head>');
+    if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, (m) => m + MAP_FOCUS_FIX);
+    return MAP_FOCUS_FIX + html;
+}
+function polishOut(out) {
+    if (!out) return out;
+    out.html = polishHtml(out.html);
+    if (out.files && typeof out.files === 'object') {
+        for (const k of Object.keys(out.files)) if (/\.html?$/i.test(k)) out.files[k] = polishHtml(out.files[k]);
+    }
+    return out;
+}
+
 function parseGenerated(text, fallbackPrompt) {
     let html = (text || '').trim();
     html = html.replace(/```html/gi, '').replace(/```/g, '').replace(/\s*تمّ?\.?\s*$/i, '').trim();
@@ -1463,6 +1486,7 @@ async function runBuildPipeline(b, ctx, send) {
             send({ type: 'error', reason: 'no_html' }); return;
         }
         // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
+        polishOut(out);
         const issues = auditHtml(out.html);
         send({ type: 'audit', issues });
         send({ type: 'stage', id: 'preview' });
@@ -1702,6 +1726,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
                 ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
                 : (curHtml ? applyEdits(text, curHtml, prompt) : parseGenerated(text, prompt));
             if (!out.html || out.html.length < 60) { lastErr = 'no_html'; continue; }
+            polishOut(out);
             let balance = null;
             if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; balance = balanceOf(acct); }
             await recordUsage(ident, usage);
