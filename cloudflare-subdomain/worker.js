@@ -66,6 +66,11 @@ export default {
       return json({ ok: true, user: { id: who.sub, name: who.name, username: who.username || null, picture: who.picture || null }, expires: who.exp * 1000 }, 200, true);
     }
 
+    // ===== دوالّ الخادم (PalNovaa Functions) — تُنفَّذ معزولةً على خادم الدوالّ =====
+    if (url.pathname.startsWith(API_PREFIX + 'fn/')) return proxyFn(request, env, slug, url);
+    // كودُ الخادم (server/*.js) لا يُخدَم أبداً كملفٍّ ثابت — يبقى سرّاً على الخادم
+    if (url.pathname === '/server' || url.pathname.startsWith('/server/')) return notFound('غير موجود.');
+
     // ===== استضافة الملفّات الثابتة (GET/HEAD فقط) =====
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method Not Allowed', { status: 405 });
@@ -73,6 +78,35 @@ export default {
     return serveStatic(request, env, slug, url);
   },
 };
+
+/* ------------------------- تمرير دوالّ الخادم ------------------------- */
+// /__pn/fn/<name>[/<sub>]  →  https://data.palnovaa.com/fn/<slug>/<name>[/<sub>]
+// نمرّر الطريقة والجسم وترويسة الدخول (يتحقّق منها خادم الدوالّ بنفسه) وعنوان الزائر لحدّ المعدّل.
+async function proxyFn(request, env, slug, url) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  const rest = url.pathname.slice((API_PREFIX + 'fn/').length);
+  if (!/^[A-Za-z0-9][\w-]{0,39}(\/[\w\-./]*)?$/.test(rest)) return json({ ok: false, reason: 'bad_function' }, 400, true);
+  const target = `${env.FN_ORIGIN || 'https://data.palnovaa.com'}/fn/${slug}/${rest}${url.search}`;
+  const h = new Headers();
+  for (const k of ['authorization', 'content-type', 'accept', 'accept-language']) { const v = request.headers.get(k); if (v) h.set(k, v); }
+  h.set('x-pn-client-ip', request.headers.get('cf-connecting-ip') || '');
+  let r;
+  try {
+    let body;
+    if (!['GET', 'HEAD'].includes(request.method)) {
+      body = await request.arrayBuffer();
+      if (body.byteLength > 1_000_000) return json({ ok: false, reason: 'too_large' }, 413, true);
+    }
+    r = await fetch(target, { method: request.method, headers: h, body, redirect: 'manual' });
+  } catch (e) {
+    return json({ ok: false, reason: 'fn_unavailable', hint: 'خادم الدوالّ غير متاح الآن' }, 502, true);
+  }
+  const out = new Headers();
+  for (const k of ['content-type', 'cache-control', 'x-pn-fn-ms']) { const v = r.headers.get(k); if (v) out.set(k, v); }
+  r.headers.forEach((v, k) => { if (/^x-(?!pn-fn-logs)[a-z0-9-]+$/.test(k)) out.set(k, v); });
+  for (const [k, v] of Object.entries(CORS)) out.set(k, v);
+  return new Response(r.body, { status: r.status, headers: out });
+}
 
 /* ------------------------- استضافة الملفّات ------------------------- */
 async function serveStatic(request, env, slug, url) {

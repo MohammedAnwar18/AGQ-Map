@@ -9,6 +9,7 @@
  *  const posts = PN.data.shared('posts');     // مشتركة؛ ما يُنشئه المسجَّل لا يعدّله غيرُه
  *  await notes.add({...}); await notes.list(); await notes.update(id,{...}); await notes.remove(id)
  *
+ *  const r = await PN.fn('orders', {...})      // دالّة خادم server/orders.js تُنفَّذ معزولةً
  *  داخل معاينة المحرّك (بيئةٌ معزولة بلا نطاق) يعمل «وضع المعاينة»: مستخدمٌ تجريبيّ
  *  وتخزينٌ مؤقّت في الذاكرة، فيعمل التطبيق كاملاً قبل النشر.
  */
@@ -146,6 +147,38 @@
     shared: function (n) { return coll(n, 'data'); },    // مشتركة بين الجميع (المملوك محميّ)
   };
 
+  /* ---------- دوالّ الخادم (PalNovaa Functions) ----------
+   *  const r = await PN.fn('orders', { item: 'x' });          // POST /__pn/fn/orders
+   *  const s = await PN.fn('stats', undefined, { method: 'GET', query: { year: 2026 } });
+   *  تُنفَّذ معزولةً على خادم PalNovaa (server/<name>.js في مشروعك) باسم المستخدم الحاليّ.
+   *  في معاينة المحرّك يُشغَّل كودُ المسوّدة مباشرةً على خادم المعاينة (بياناتٌ مؤقّتة). */
+  var FN_PREVIEW = 'https://data.palnovaa.com/fn-preview';
+  var pvSession = 'pv-' + rand();
+  function fn(name, body, opts) {
+    opts = opts || {};
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(String(name))) return Promise.reject(new Error('اسم دالّةٍ غير صالح: ' + name));
+    var method = (opts.method || (body === undefined ? 'GET' : 'POST')).toUpperCase();
+    var qs = opts.query ? ('?' + new URLSearchParams(opts.query).toString()) : '';
+    var sub = opts.path ? ('/' + String(opts.path).replace(/^\/+/, '')) : '';
+    var parse = function (r) {
+      return r.text().then(function (t) {
+        var d; try { d = t ? JSON.parse(t) : null; } catch (e) { d = t; }
+        try { var lg = r.headers.get('x-pn-fn-logs'); if (lg) JSON.parse(decodeURIComponent(lg)).forEach(function (l) { (console[l.level] || console.log)('[server/' + name + ']', l.msg); }); } catch (e) { /* */ }
+        if (!r.ok) { var e2 = new Error((d && d.error) || ('HTTP ' + r.status)); e2.status = r.status; e2.data = d; throw e2; }
+        return d;
+      });
+    };
+    if (PREVIEW) {
+      var src = w.__pnServerFns && w.__pnServerFns[name];
+      if (!src) return Promise.reject(new Error('الدالّة server/' + name + '.js غير موجودة في المشروع'));
+      return fetch(FN_PREVIEW, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source: src, session: pvSession, user: auth.user ? {} : null, req: { method: method, path: sub, query: opts.query || {}, body: body === undefined ? null : body } }) }).then(parse);
+    }
+    var hd = { 'content-type': 'application/json' };
+    var t = auth.token(); if (t) hd.authorization = 'Bearer ' + t;
+    return fetch('/__pn/fn/' + name + sub + qs, { method: method, headers: hd, body: (method === 'GET' || method === 'HEAD' || body === undefined) ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }).then(parse);
+  }
+
   /* ---------- زرّ دخولٍ جاهز بهويّة PalNovaa ---------- */
   var ui = {
     loginButton: function (el, opts) {
@@ -162,5 +195,5 @@
     },
   };
 
-  w.PN = Object.assign(w.PN || {}, { __v: 1, auth: auth, data: data, ui: ui });
+  w.PN = Object.assign(w.PN || {}, { __v: 1, auth: auth, data: data, ui: ui, fn: fn });
 })(window);

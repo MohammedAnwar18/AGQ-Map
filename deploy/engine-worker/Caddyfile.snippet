@@ -1,0 +1,8 @@
+# أضِف هذين السطرين داخل كتلة data.palnovaa.com في /etc/caddy/Caddyfile
+# (قبل أيّ reverse_proxy عامّ) ثمّ:  caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+	handle /fn/* {
+		reverse_proxy 127.0.0.1:8091
+	}
+	handle /fn-preview {
+		reverse_proxy 127.0.0.1:8091
+	}

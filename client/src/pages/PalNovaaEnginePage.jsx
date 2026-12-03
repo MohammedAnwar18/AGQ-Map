@@ -1290,7 +1290,14 @@ export default function PalNovaaEnginePage() {
   }, [explorerOpen, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const urlText = slug ? (APPS_BASE ? `${slug}.${APPS_BASE}` : `${window.location.host}/pe/${slug}`) : (html ? 'معاينة محليّة — انشر للحصول على رابط' : 'بانتظار التوليد…');
-  const previewDoc = html ? injectCatcher(html) : '';
+  // دوالّ الخادم (server/*.js) تُمرَّر للمعاينة كي يشغّلها PN.fn على خادم المعاينة قبل النشر
+  const serverFnsTag = (() => {
+    if (!files) return '';
+    const fns = {};
+    for (const [p, src] of Object.entries(files)) { const m = /^server\/([A-Za-z0-9][\w-]{0,39})\.js$/.exec(p); if (m) fns[m[1]] = String(src); }
+    return Object.keys(fns).length ? `<script>window.__pnServerFns=${JSON.stringify(fns).replace(/</g, '\\u003c')};</script>` : '';
+  })();
+  const previewDoc = html ? injectCatcher(serverFnsTag ? (/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + serverFnsTag) : serverFnsTag + html) : html) : '';
 
   // المفاتيح صارت على الخادم حصراً — نمسح أيّ مفتاحٍ قديمٍ بقي على الجهاز
   useEffect(() => {

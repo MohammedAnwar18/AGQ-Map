@@ -1,0 +1,33 @@
+# PalNovaa Functions — خادمُ دوالّ التطبيقات المعزولة (data.palnovaa.com)
+# /etc/systemd/system/palnovaa-fn-runtime.service
+[Unit]
+Description=PalNovaa Functions runtime (isolated app server code)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=palnovaa
+Group=palnovaa
+WorkingDirectory=/opt/palnovaa
+EnvironmentFile=/etc/palnovaa/engine-worker.env
+Environment=FN_PORT=8091
+Environment=FN_HOST=127.0.0.1
+ExecStart=/usr/bin/env node backend/fnruntime/server.js
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=25
+MemoryMax=700M
+CPUQuota=100%
+Nice=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=palnovaa-fn-runtime
+
+[Install]
+WantedBy=multi-user.target

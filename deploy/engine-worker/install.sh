@@ -5,6 +5,7 @@ set -euo pipefail
 APP=/opt/palnovaa
 ENVF=/etc/palnovaa/engine-worker.env
 UNIT=/etc/systemd/system/palnovaa-engine-worker.service
+FNUNIT=/etc/systemd/system/palnovaa-fn-runtime.service
 SRC="$APP/deploy/engine-worker"
 
 [ "$(id -u)" = 0 ] || { echo "شغّله كـ root (sudo)."; exit 1; }
@@ -35,15 +36,28 @@ require('dotenv').config({ path: '$ENVF' });
 const p=require('./config/database');
 p.query('SELECT 1').then(()=>{console.log('   ✓ قاعدة المحرّك متّصلة');process.exit(0)}).catch(e=>{console.error('   ✗',e.message);process.exit(1)});\""
 
-echo "⑤ خدمة systemd…"
+echo "⑤ خدمتا systemd: عامل البناء + خادم الدوالّ…"
 install -m 644 "$SRC/palnovaa-engine-worker.service" "$UNIT"
+install -m 644 "$SRC/palnovaa-fn-runtime.service" "$FNUNIT"
 systemctl daemon-reload
-systemctl enable palnovaa-engine-worker >/dev/null
-systemctl restart palnovaa-engine-worker
+systemctl enable palnovaa-engine-worker palnovaa-fn-runtime >/dev/null
+systemctl restart palnovaa-engine-worker palnovaa-fn-runtime
 sleep 4
-systemctl --no-pager --lines=0 status palnovaa-engine-worker | head -5
+systemctl --no-pager --lines=0 status palnovaa-engine-worker | head -4
+systemctl --no-pager --lines=0 status palnovaa-fn-runtime | head -4
 echo
-journalctl -u palnovaa-engine-worker -n 8 --no-pager
+if curl -fsS http://127.0.0.1:8091/fn/health >/dev/null; then echo "   ✓ خادم الدوالّ يعمل محلّيّاً (127.0.0.1:8091)"; else echo "   ✗ خادم الدوالّ لا يستجيب — journalctl -u palnovaa-fn-runtime -n 30"; fi
+
+echo "⑥ Caddy (توجيه /fn/* إلى خادم الدوالّ)…"
+if grep -q "127.0.0.1:8091" /etc/caddy/Caddyfile 2>/dev/null; then
+  if curl -fsS https://data.palnovaa.com/fn/health >/dev/null; then echo "   ✓ https://data.palnovaa.com/fn/health يعمل"; else echo "   ✗ التوجيه موجود لكنّ الرابط العامّ لا يستجيب — systemctl reload caddy"; fi
+else
+  echo "   ⚠  أضِف التوجيه إلى /etc/caddy/Caddyfile داخل كتلة data.palnovaa.com:"
+  sed 's/^/      /' "$SRC/Caddyfile.snippet"
+  echo "      ثمّ: caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy"
+fi
+
 echo
-echo "✓ تمّ. تحقّق من الموقع: البناءات الجديدة تمرّ عبر العامل (يظهر في السجلّ: claim/done)."
-echo "  متابعة حيّة:  journalctl -u palnovaa-engine-worker -f"
+journalctl -u palnovaa-engine-worker -u palnovaa-fn-runtime -n 10 --no-pager
+echo
+echo "✓ تمّ.  متابعة حيّة:  journalctl -u palnovaa-engine-worker -u palnovaa-fn-runtime -f"

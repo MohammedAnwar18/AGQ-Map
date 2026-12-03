@@ -126,3 +126,8 @@ Workers & Pages → الـWorker → Settings → Bindings → **D1 database** �
 (أو `npx wrangler login` ثمّ `npx wrangler deploy` بعد وضع اسم حاوية R2 ومعرّف D1 الحقيقيّين في `wrangler.toml`.)
 
 تحقّق بعد النشر: `https://<slug>.palnovaa.com/__pn/auth/me` يجب أن يعيد `{"ok":false,"reason":"unauthenticated"}` (لا صفحة HTML).
+
+## PalNovaa Functions — دوالّ الخادم (2026-12)
+- `/__pn/fn/<name>[/<sub>]` تُمرَّر إلى `https://data.palnovaa.com/fn/<slug>/<name>` (أو `FN_ORIGIN` إن ضُبط) مع ترويسة الدخول وعنوان الزائر.
+- `/server/*` لا يُخدَم أبداً كملفٍّ ثابت (كودُ الخادم يبقى على الخادم).
+بعد أيّ تحديثٍ لهذا الملفّ: Dashboard → `palnovaa-apps` → Edit code → الصق `worker.js` → Deploy.

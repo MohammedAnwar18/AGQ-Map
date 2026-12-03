@@ -49,3 +49,24 @@ sudo bash /opt/palnovaa/deploy/engine-worker/install.sh
 
 ## الإيقاف المؤقّت
 `systemctl stop palnovaa-engine-worker` — خلال 30 ثانية يعود المحرّك تلقائيّاً للبناء المباشر على Vercel.
+
+---
+
+# PalNovaa Functions — كودُ خادمٍ معزولٌ لكلّ تطبيق
+
+خدمةٌ ثانية على الخادم نفسه (`palnovaa-fn-runtime`، المنفذ 127.0.0.1:8091). كلُّ تطبيقٍ يبنيه المحرّك
+يمكن أن يحوي ملفّات `server/<name>.js`؛ يستدعيها التطبيق بـ `PN.fn("<name>", body)` على
+`https://<slug>.palnovaa.com/__pn/fn/<name>` ← الـWorker ← `https://data.palnovaa.com/fn/<slug>/<name>`.
+
+**العزل:** كلُّ استدعاءٍ يعمل في محرّك JavaScript منفصل (QuickJS مُجمَّعاً إلى WebAssembly — بلا تجميعٍ أصليّ، يعمل على ARM64):
+لا Node ولا require ولا ملفّات ولا شبكة إلا `pn.fetch` المحميّ من SSRF؛ ذاكرة 32MB، معالجة 1.5ث، مهلة 15ث؛
+سياقٌ جديد لكلّ طلب. البيانات عبر `pn.data` تمرّ **باسم المستخدم نفسه** — لا رفعَ صلاحيّات.
+
+**التفعيل:** يثبّته `install.sh` مع العامل تلقائيّاً. يبقى سطرا Caddy (يطبعهما السكربت إن لم يجدهما):
+```
+handle /fn/* { reverse_proxy 127.0.0.1:8091 }
+handle /fn-preview { reverse_proxy 127.0.0.1:8091 }
+```
+ثمّ أعِد نشر `cloudflare-subdomain/worker.js` (فيه تمريرُ `/__pn/fn/*` وحجبُ `/server/*`).
+
+تحقّق: `curl https://data.palnovaa.com/fn/health` ← `{"ok":true,...}`

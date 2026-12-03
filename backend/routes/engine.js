@@ -379,7 +379,8 @@ async function removeFromR2(slug) {
 // نشر مشروعٍ موسّع: يكتب كلّ ملفٍّ إلى apps/<slug>/<path> (الـWorker يخدمها)
 async function publishFilesToR2(slug, files) {
     if (!R2_ON || !files || typeof files !== 'object') return null;
-    const entries = Object.entries(files).filter(([p]) => p && !cleanRel(p).includes('..'));
+    // كودُ الخادم (server/*) لا يُرفع إلى R2 أبداً — يبقى في القاعدة وحدها ويقرؤه خادم الدوالّ (لا يُكشف عبر رابط R2 العامّ)
+    const entries = Object.entries(files).filter(([p]) => p && !cleanRel(p).includes('..') && !/^server\//i.test(cleanRel(p)));
     if (!entries.length) return null;
     try {
         for (const [path, content] of entries) {
@@ -576,6 +577,7 @@ const MULTIFILE_HINT = '\n\n[وضع المشروع الموسّع — إلزام
   + '- اربط الملفّات داخل index.html بوسومٍ عاديّة بمساراتٍ نسبيّة: <link rel="stylesheet" href="css/style.css"> و<script src="js/app.js"></script>.\n'
   + '- استعمل سكربتات عاديّة (classic) بترتيب تحميلٍ صحيح؛ لا تستورد وحداتِ ESM محلّيّةً بعضها من بعض (استعمل نطاقاً عامّاً أو نمطَ وحدةٍ بسيطاً) حتى تعمل المعاينة والنشر سواءً. مكتبات CDN الخارجيّة تبقى كما هي مع crossorigin="anonymous".\n'
   + '- صفحاتٌ فرعيّة: ملفّاتٌ منفصلة داخل pages/ مع روابطٍ بينها بمساراتٍ نسبيّة.\n'
+  + '- منطقُ الخادم (عند الحاجة فقط): ملفّاتٌ داخل server/<name>.js تُنفَّذ معزولةً على خادم PalNovaa وتُستدعى من الواجهة بـ PN.fn("<name>", body) — لا تربطها بوسم <script> ولا تستوردها في الواجهة.\n'
   + '- لا تكتب أيّ شرحٍ خارج الملفّات. ابدأ مباشرةً بالسطر: ===FILE: index.html===';
 
 const MULTIFILE_EDIT_HINT = '\n\n[وضع المشروع الموسّع — تعديلٌ تفاضليّ دقيق، إلزاميّ]\n'

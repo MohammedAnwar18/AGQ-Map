@@ -359,6 +359,34 @@ const SKILLS = {
     ].join('\n'),
   },
 
+  // PalNovaa Functions — كودُ خادمٍ معزولٌ لكلّ تطبيق
+  serverFunctions: {
+    name: 'دوالّ الخادم (PalNovaa Functions)',
+    keywords: ['خادم','سيرفر','server','backend','باك اند','باكند','api','واجهة برمجية','endpoint','webhook','منطق الخادم','حساب على الخادم','تحقق من','validation','التحقق','خوارزمية','معالجة على الخادم','تجميع','إحصائيات المستخدمين','لوحة الإدارة','admin','حجز','حجوزات','طلبات','orders','booking','دفع وهمي','كوبون','نقاط','leaderboard','ترتيب المتصدرين','تقييم','reviews','proxy','وسيط'],
+    instructions: [
+      '— مهارة: دوالّ الخادم (PalNovaa Functions) —',
+      'حين يحتاج التطبيق منطقاً لا يصحّ تركه في المتصفّح (تحقّقٌ من المدخلات قبل الحفظ، حساباتٌ وتجميعات، قواعد عمل، دمجُ بياناتٍ من مصادر خارجيّة، وسيطٌ لخدمةٍ ترفض CORS) اكتب «دالّة خادم».',
+      'الملفّ: server/<name>.js (name بحروفٍ لاتينيّة وأرقام و-_). يُنفَّذ معزولاً على خادم PalNovaa (محرّك JS منفصل: لا Node ولا require ولا ملفّات، 32MB، 1.5ث معالجة، 15ث مهلة).',
+      'الصيغة الإلزاميّة:',
+      '  export default async function (req, pn) {',
+      '    // req: { method, path, query, headers, body, user /* {id,name,picture} أو null */, app }',
+      '    if (!req.user) return pn.error("سجّل الدخول أولاً", 401);',
+      '    const orders = pn.data.private("orders");          // بيانات المستخدم وحده (كما في PN.data)',
+      '    const all = pn.data.shared("posts");               // المشتركة (الملكيّة محميّة)',
+      '    const r = await pn.fetch("https://api.example.com/x", { method: "GET" });  // r = {status, ok, json|text}',
+      '    console.log("…");                                  // يظهر في سجلّ المتصفّح أثناء المعاينة',
+      '    return pn.json({ ok: true, total }, 200);          // أو أعِد كائناً عاديّاً ⇒ JSON 200',
+      '  }',
+      'الاستدعاء من الواجهة (pn-auth.js محمَّل):  const res = await PN.fn("orders", { item, qty });  ·  GET: PN.fn("stats", undefined, { method: "GET", query: { y: 2026 } })',
+      'قواعد:',
+      '  • الدالّة تعمل «باسم المستخدم» — صلاحيّاتها صلاحيّاته؛ pn.data.private تتطلّب دخوله. لا أسرار ولا مفاتيح API داخل الكود (يُرى الكودُ للمالك).',
+      '  • حدود الاستدعاء الواحد: 50 عمليّة بيانات و10 طلبات pn.fetch (لا عناوين داخليّة). أعِد ردوداً صغيرة (<1MB).',
+      '  • تحقّق دائماً من req.body (النوع، الطول، القيم المسموحة) وأعِد pn.error برسالةٍ عربيّةٍ واضحة.',
+      '  • في الواجهة: عالج الخطأ (e.message) بلطف وأظهر حالة التحميل أثناء الاستدعاء.',
+      '  • المعاينة تشغّل الدالّة فعلاً (بياناتٌ مؤقّتة)؛ وبعد النشر تعمل على /__pn/fn/<name> ببياناتٍ دائمة.',
+    ].join('\n'),
+  },
+
   // مهارة خدمات الخرائط المفتوحة OGC
   ogc: {
     name: 'خدمات الخرائط المفتوحة (WMS/WMTS/WFS)',
