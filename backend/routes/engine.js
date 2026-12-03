@@ -82,9 +82,37 @@ const CODE_KEY = (() => {
    الحُكمُ ينتقل من Claude إلى Gemini عبر موجز التصميم والمخطّط، فتُجمَع
    جودةُ الأوّل وسرعةُ الثاني. وكلٌّ يتدرّج للآخر إن غاب مفتاحُه. */
 const CLAUDE_TASKS = new Set(['plan', 'design', 'think']);
-const keyForTask = (task) => (CLAUDE_TASKS.has(task)
+/* ---- مجموعةُ المفاتيح مع التبديل التلقائيّ ----
+   مفاتيحُ إضافيّة (اختياريّة) مفصولةٌ بفواصل: PALNOVAA_GEMINI_KEYS / PALNOVAA_EXTRA_KEYS (غير Claude)
+   وPALNOVAA_CLAUDE_KEYS. نوزّع الحمل بالتناوب، والمفتاحُ الذي يردّ «ازدحام/تجاوز حصّة» يُركَن
+   دقيقةً ويُكمَل بالتالي — بلا أن يشعر المستخدم. بمفتاحٍ واحد يبقى السلوكُ كما كان تماماً. */
+const envList = (n) => (process.env[n] || '').split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+const uniq = (a) => [...new Set(a.filter(Boolean))];
+const CODE_POOL = uniq([CODE_KEY, ...envList('PALNOVAA_GEMINI_KEYS'), ...envList('PALNOVAA_EXTRA_KEYS')]).filter((k) => !isClaudeKey(k));
+const CLAUDE_POOL = uniq([CLAUDE_KEY, ...envList('PALNOVAA_CLAUDE_KEYS')]).filter(isClaudeKey);
+const keyCooldown = new Map();         // مفتاح ← وقتُ انتهاء الركن
+let rr = 0;
+const keyReady = (k) => (keyCooldown.get(k) || 0) < Date.now();
+function poolFor(task) {
+    const a = CLAUDE_TASKS.has(task) ? [...CLAUDE_POOL, ...CODE_POOL] : [...CODE_POOL, ...CLAUDE_POOL];
+    return a.length ? a : (SERVER_KEY ? [SERVER_KEY] : []);
+}
+// أوّلُ مفتاحٍ جاهز (بالتناوب داخل المجموعة المفضّلة)، مع استبعاد ما جُرّب في هذا الطلب
+function nextKey(task, tried = []) {
+    const pref = CLAUDE_TASKS.has(task) ? CLAUDE_POOL : CODE_POOL;
+    const all = poolFor(task).filter((k) => !tried.includes(k));
+    if (!all.length) return '';
+    const head = all.filter((k) => pref.includes(k) && keyReady(k));
+    if (head.length) return head[(rr++) % head.length];
+    return all.find(keyReady) || all[0];
+}
+const markKeyBusy = (k, ms = 60000) => { if (k) keyCooldown.set(k, Date.now() + ms); };
+const keyForTask = (task) => nextKey(task) || (CLAUDE_TASKS.has(task)
     ? (CLAUDE_KEY || CODE_KEY || SERVER_KEY)
     : (CODE_KEY || CLAUDE_KEY || SERVER_KEY));
+const isTransientErr = (m) => /high demand|overload|unavailable|try again|temporar|503|502|429|rate limit|quota|exhausted|resource_exhausted/i.test(String(m || ''));
+const buildQueue = require('../services/buildQueue');
+const KEY_POOL_INTERNAL = { nextKey, markKeyBusy, keyReady, get code() { return CODE_POOL; }, get claude() { return CLAUDE_POOL; } };
 /* سقف الإخراج لكلّ جولة. هذا أهمّ موفّرٍ للتوكِنز: السقف المنخفض (8192) كان يقطع
    الكود فتبدأ دوراتُ إكمالٍ متتالية، وكلّ دورةٍ تُعيد إرسال المحادثة كاملةً —
    تعليمات النظام وحدها ~15 ألف حرف. سقفٌ عالٍ ⇒ جولةٌ واحدة ⇒ ثلثُ الزمن والكلفة. */
@@ -1240,6 +1268,16 @@ router.post('/enhance', optionalAuth, async (req, res) => {
     }
 });
 
+// GET /api/engine/queue — حالة طابور البناء ومجموعة المفاتيح (للأدمن؛ لا تُكشف المفاتيح)
+router.get('/queue', optionalAuth, async (req, res) => {
+    if (!req.user || req.user.role !== 'admin') return res.status(403).json({ ok: false });
+    try {
+        const q = await buildQueue.status();
+        const keys = (pool_) => pool_.map((k, i) => ({ id: '#' + (i + 1), ready: keyReady(k), cooldownS: Math.max(0, Math.round(((keyCooldown.get(k) || 0) - Date.now()) / 1000)) }));
+        return res.json({ ok: true, queue: q, perUser: buildQueue.PER_USER, keys: { code: keys(CODE_POOL), claude: keys(CLAUDE_POOL) } });
+    } catch (e) { return res.json({ ok: false, reason: String(e.message) }); }
+});
+
 /* ============================ الخرائط الثابتة (للطباعة) ============================ */
 // الذكاءُ يخطّط فقط (JSON)، والرسمُ الدقيق يتمّ في المتصفّح بمحرّكٍ كارتوغرافيّ حتميّ.
 const STATIC_PRESET_IDS = ['places', 'schools', 'universities', 'hospitals', 'clinics', 'pharmacies', 'mosques', 'churches', 'government', 'police', 'fuel', 'hotels', 'heritage', 'tourism', 'shops', 'restaurants', 'bus', 'roads_major', 'roads', 'rivers', 'water', 'parks', 'forest', 'orchards', 'farmland', 'residential', 'industrial', 'buildings', 'cemeteries'];
@@ -1310,7 +1348,7 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     // المفاتيح من الخادم حصراً — لا يُقبل أيّ مفتاحٍ من المتصفّح.
-    const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');        // التصميم وكتابة الكود
+    let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');          // التصميم وكتابة الكود (قد يتبدّل عند الازدحام)
     const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');   // المخطّط
 
     res.writeHead(200, {
@@ -1324,6 +1362,9 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
 
     if (!prompt) { send({ type: 'error', reason: 'empty prompt' }); return res.end(); }
     if (!KEY) { send({ type: 'error', reason: 'missing_key' }); return res.end(); }
+    let slot = null;
+    const abortCtl = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) abortCtl.abort(); });
 
     try {
         await ensureTable().catch(() => {});
@@ -1335,6 +1376,14 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
             send({ type: 'error', reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct) });
             return res.end();
         }
+        // مقعدٌ في طابور البناء العادل (ينتظر دوره إن ازدحم، ويرى ترتيبه)
+        slot = await buildQueue.acquire({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, signal: abortCtl.signal,
+            onWait: (w) => send({ type: 'queue', position: w.position, reason: w.reason }) });
+        if (!slot.ok) {
+            if (slot.reason !== 'aborted') send({ type: 'error', reason: 'queue_busy', message: `المحرّك مزدحمٌ الآن (ترتيبك ${slot.position || '—'} في الطابور). أعد المحاولة بعد دقيقة — مشروعك لم يتأثّر.` });
+            return res.end();
+        }
+        if (slot.waitedMs > 1500) send({ type: 'queue', position: 0 });
 
         const dsSlugs = Array.isArray(b.datasets) ? b.datasets.slice(0, 8).filter((s) => typeof s === 'string') : [];
         if (dsSlugs.length) {
@@ -1395,7 +1444,22 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
         if (expanded) { prompt += injectCurrentFiles(b.files) + (editingExpanded ? MULTIFILE_EDIT_HINT : MULTIFILE_HINT); }
         const t0 = Date.now();
         send({ type: 'stage', id: 'code' });
-        const { text, usage } = await streamModel(KEY, prompt, curHtml, (t) => send({ type: 'delta', text: t }), skillsCtx, design, (t) => send({ type: 'think', text: t }));
+        // تبديلٌ تلقائيّ للمفتاح عند الازدحام — فقط قبل أن يبدأ البثّ (لا نكرّر نصّاً وصل المستخدم)
+        let text, usage;
+        const tried = [];
+        for (;;) {
+            let streamed = false;
+            try {
+                ({ text, usage } = await streamModel(KEY, prompt, curHtml, (t) => { streamed = true; send({ type: 'delta', text: t }); }, skillsCtx, design, (t) => send({ type: 'think', text: t })));
+                break;
+            } catch (e) {
+                tried.push(KEY);
+                const nk = !USE_OAI && !streamed && isTransientErr(e.message) ? nextKey('code', tried) : '';
+                if (!nk) throw e;
+                markKeyBusy(KEY);
+                KEY = nk;
+            }
+        }
         send({ type: 'stage', id: 'test' });
         const elapsed = Date.now() - t0;
         if (looksLooped(text)) {
@@ -1437,6 +1501,8 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
             slug: (req.body || {}).slug, streamed: true, message: m });
         send({ type: 'error', reason: transient ? 'المزوّد رفض الطلب (ازدحامٌ أو تجاوزُ حصّة). التفصيل: ' + m : m });
         return res.end();
+    } finally {
+        if (slot?.release) slot.release();
     }
 });
 
@@ -1449,7 +1515,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
     if (!prompt) return res.status(400).json({ ok: false, reason: 'empty prompt' });
 
     // المفاتيح من الخادم حصراً — لا يُقبل أيّ مفتاحٍ من المتصفّح.
-    const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');        // التصميم وكتابة الكود
+    let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');          // التصميم وكتابة الكود (قد يتبدّل عند الازدحام)
     const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');   // المخطّط
     if (!KEY) return res.json({ ok: false, reason: 'missing_key', model: MODEL_NAME });
 
@@ -1462,6 +1528,9 @@ router.post('/generate', optionalAuth, async (req, res) => {
     if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
         return res.json({ ok: false, reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct), model: MODEL_NAME });
     }
+    const slot = await buildQueue.acquire({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered });
+    if (!slot.ok) return res.json({ ok: false, reason: 'queue_busy', message: `المحرّك مزدحمٌ الآن (ترتيبك ${slot.position || '—'} في الطابور). أعد المحاولة بعد دقيقة.`, model: MODEL_NAME });
+    res.on('close', () => slot.release());
 
     // حقن البيانات الحقيقيّة المرفقة
     const dsSlugs = Array.isArray(b.datasets) ? b.datasets.slice(0, 8).filter((s) => typeof s === 'string') : [];
@@ -1517,6 +1586,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
         } catch (err) {
             lastErr = String(err.message || 'unavailable');
             if (!isTransient(lastErr)) break;
+            if (!USE_OAI) { const nk = nextKey('code', [KEY]); if (nk && nk !== KEY) { markKeyBusy(KEY); KEY = nk; } }   // التالي من المجموعة
         }
     }
     let reason = isTransient(lastErr) ? 'المزوّد رفض الطلب (ازدحامٌ أو تجاوزُ حصّة). التفصيل: ' + lastErr : lastErr;
@@ -2700,4 +2770,5 @@ router.get('/insights', authenticateToken, isAdmin, async (req, res) => {
 
 // أدواتُ الجلب الآمنة (حماية SSRF) لمساراتٍ أخرى — المجتمعُ يعاين بها الروابط
 router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
+router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
 module.exports = router;

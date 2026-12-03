@@ -636,8 +636,13 @@ export default function PalNovaaEnginePage() {
               if (x.id !== `b${bId}`) return x;
               const i = STAGES.findIndex((g) => g.id === ev.id);
               const done = i > 0 ? STAGES.slice(0, i).map((g) => g.id) : [];
-              return { ...x, stage: ev.id, done };
+              return { ...x, stage: ev.id, done, queue: 0 };
             }));
+          }
+          else if (ev.type === 'queue') {
+            // طابورُ البناء: ترتيبٌ حقيقيّ من الخادم (0 = جاء دورك)
+            if (ev.position > 0) clearTimeout(timerRef.current);
+            setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, queue: ev.position > 0 ? ev.position : 0, queueWhy: ev.reason || '' } : x)));
           }
           else if (ev.type === 'think') { /* إشارةُ تفكيرٍ فقط — لا يُعرَض نصّه */ }
           else if (ev.type === 'plan') {
@@ -1854,12 +1859,18 @@ export default function PalNovaaEnginePage() {
                         <div className={`pn-build ${errored ? 'err' : finished ? 'done' : 'run'}`}>
                           <div className="pn-build-row">
                             <span className="pn-build-mark">{errored ? <span className="pn-build-x">!</span> : finished ? Ico.check : mark}</span>
-                            <span className="pn-build-title">{errored ? 'توقّف البناء' : finished ? 'تمّ البناء بنجاح' : (curStage?.t || 'أُحلّل وأبني')}</span>
+                            <span className="pn-build-title">{errored ? 'توقّف البناء' : finished ? 'تمّ البناء بنجاح' : (running && m.queue > 0 ? `في الطابور — ترتيبك ${m.queue}` : (curStage?.t || 'أُحلّل وأبني'))}</span>
                             <span className="pn-build-seg" aria-hidden="true">
                               {STAGES.map((g, i) => <i key={g.id} className={doneSet.includes(g.id) ? 'on' : (running && i === curIdx ? 'cur' : '')} />)}
                             </span>
                           </div>
                           {!finished && !errored && <div className="pn-build-bar"><span style={{ width: `${Math.max(6, pct)}%` }} /></div>}
+                          {running && m.queue > 0 && (
+                            <div className="pn-queue" role="status">
+                              <span className="pn-queue-dots"><i /><i /><i /></span>
+                              {m.queueWhy === 'user_cap' ? 'لديك بناءٌ آخر قيد التنفيذ — يبدأ هذا فور انتهائه.' : 'المحرّك يخدم مستخدمين آخرين الآن — سيبدأ بناؤك تلقائيّاً حين يأتي دورك.'}
+                            </div>
+                          )}
 
                           {/* المراحل الحقيقيّة — أيقونةٌ واسمٌ لكلّ مرحلة (مدفوعةٌ بأحداث الخادم) */}
                           {!errored && (
