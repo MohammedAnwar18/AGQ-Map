@@ -608,15 +608,44 @@ export default function PalNovaaEnginePage() {
     requestAnimationFrame(() => { flushSched.current = false; setStreamCode(streamBufRef.current); });
   };
 
-  // البثّ الحيّ: يعيد true إن أنهى (نجاح/خطأ مُعالَج)، و false ليُستكمَل بالنداء العاديّ
-  const tryStream = async (body, bId, isEdit) => {
-    let resp;
-    try { resp = await fetch(`${API}/engine/generate-stream`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) }); }
-    catch { return false; }
-    if (!resp.ok || !resp.body) return false;
-    setTab('code'); setStreamCode('');
+  // معالجُ أحداث البناء — مشتركٌ بين البثّ المباشر ومهامّ الخلفيّة (نفس الصيغة)
+  const makeEvHandler = (bId, isEdit) => {
+    let acc = '';
+    return (ev) => {
+      if (ev.type === 'delta') { acc += ev.text || ''; scheduleStreamFlush(acc); }
+      else if (ev.type === 'stage') {
+        // مرحلةٌ حقيقيّة من الخادم: تُعلَّم السابقةُ منتهيةً وتُفتَح الحاليّة
+        setMessages((m) => m.map((x) => {
+          if (x.id !== `b${bId}`) return x;
+          const i = STAGES.findIndex((g) => g.id === ev.id);
+          const done = i > 0 ? STAGES.slice(0, i).map((g) => g.id) : [];
+          return { ...x, stage: ev.id, done, queue: 0 };
+        }));
+      }
+      else if (ev.type === 'queue') {
+        // طابورُ البناء: ترتيبٌ حقيقيّ من الخادم (0 = جاء دورك)
+        if (ev.position > 0) clearTimeout(timerRef.current);
+        setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, queue: ev.position > 0 ? ev.position : 0, queueWhy: ev.reason || '' } : x)));
+      }
+      else if (ev.type === 'think') { /* إشارةُ تفكيرٍ فقط — لا يُعرَض نصّه */ }
+      else if (ev.type === 'plan') {
+        setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, plan: ev.text || '' } : x)));
+      }
+      else if (ev.type === 'done') { clearTimeout(timerRef.current); setStreamCode(acc); finishSuccess(ev, isEdit, bId); return true; }
+      else if (ev.type === 'error') {
+        clearTimeout(timerRef.current);
+        if (ev.reason === 'limit_reached') finishLimit(bId, ev.balance, ev.plan);
+        else if (ev.reason === 'cancelled') finishError('أُلغي البناء.', isEdit, bId);
+        else finishError(ev.reason === 'missing_key' ? '__missing' : (ev.message || ev.reason || 'تعذّر التوليد.'), isEdit, bId);
+        return true;
+      }
+      return false;
+    };
+  };
+  // قارئ SSE: يعيد { finished } أو { reconnect, after } أو { finished:false, after }
+  const readSSE = async (resp, onEv) => {
     const reader = resp.body.getReader(); const dec = new TextDecoder();
-    let buf = '', acc = '';
+    let buf = '', after = 0;
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -629,36 +658,50 @@ export default function PalNovaaEnginePage() {
           if (!dl) continue;
           const pl = dl.slice(5).trim(); if (!pl) continue;
           let ev; try { ev = JSON.parse(pl); } catch { continue; }
-          if (ev.type === 'delta') { acc += ev.text || ''; scheduleStreamFlush(acc); }
-          else if (ev.type === 'stage') {
-            // مرحلةٌ حقيقيّة من الخادم: تُعلَّم السابقةُ منتهيةً وتُفتَح الحاليّة
-            setMessages((m) => m.map((x) => {
-              if (x.id !== `b${bId}`) return x;
-              const i = STAGES.findIndex((g) => g.id === ev.id);
-              const done = i > 0 ? STAGES.slice(0, i).map((g) => g.id) : [];
-              return { ...x, stage: ev.id, done, queue: 0 };
-            }));
-          }
-          else if (ev.type === 'queue') {
-            // طابورُ البناء: ترتيبٌ حقيقيّ من الخادم (0 = جاء دورك)
-            if (ev.position > 0) clearTimeout(timerRef.current);
-            setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, queue: ev.position > 0 ? ev.position : 0, queueWhy: ev.reason || '' } : x)));
-          }
-          else if (ev.type === 'think') { /* إشارةُ تفكيرٍ فقط — لا يُعرَض نصّه */ }
-          else if (ev.type === 'plan') {
-            setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, plan: ev.text || '' } : x)));
-          }
-          else if (ev.type === 'done') { clearTimeout(timerRef.current); setStreamCode(acc); finishSuccess(ev, isEdit, bId); return true; }
-          else if (ev.type === 'error') {
-            clearTimeout(timerRef.current);
-            if (ev.reason === 'limit_reached') finishLimit(bId, ev.balance, ev.plan);
-            else finishError(ev.reason === 'missing_key' ? '__missing' : (ev.message || ev.reason || 'تعذّر التوليد.'), isEdit, bId);
-            return true;
-          }
+          if (typeof ev._seq === 'number') after = Math.max(after, ev._seq);
+          if (ev.type === '_reconnect') return { reconnect: true, after: ev.after ?? after };
+          if (onEv(ev)) return { finished: true, after };
         }
       }
     } catch { /* انقطع البثّ */ }
-    return false; // لم يصل done → fallback
+    return { finished: false, after };
+  };
+
+  // البثّ الحيّ: يعيد true إن أنهى (نجاح/خطأ مُعالَج)، و false ليُستكمَل بالنداء العاديّ
+  const tryStream = async (body, bId, isEdit) => {
+    let resp;
+    try { resp = await fetch(`${API}/engine/generate-stream`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) }); }
+    catch { return false; }
+    if (!resp.ok || !resp.body) return false;
+    setTab('code'); setStreamCode('');
+    const r = await readSSE(resp, makeEvHandler(bId, isEdit));
+    return r.finished; // لم يصل done → fallback
+  };
+
+  // مهمّةُ خلفيّة: متابعةٌ حيّة قابلةٌ للاستئناف — البناء يكمل على الخادم حتى لو انقطعت الصفحة
+  const JOB_LS = 'pne_active_job';
+  const jobStream = async (id, bId, isEdit) => {
+    setTab('code'); setStreamCode('');
+    const onEv = makeEvHandler(bId, isEdit);
+    let after = 0, fails = 0;
+    for (let k = 0; k < 400; k++) {                 // حتى ~ساعة من إعادة الاتّصال
+      let resp = null;
+      try { resp = await fetch(`${API}/engine/jobs/${id}/stream?after=${after}`, { headers: authHeaders() }); } catch { /* شبكة */ }
+      if (resp && resp.status === 404) { finishError('لم يُعثر على مهمّة البناء.', isEdit, bId); return true; }
+      if (resp && resp.ok && resp.body) {
+        const r = await readSSE(resp, onEv);
+        after = Math.max(after, r.after || 0);
+        if (r.finished) {
+          jpost(`/engine/jobs/${id}/seen`, {}).catch(() => {});
+          try { localStorage.removeItem(JOB_LS); } catch { /* */ }
+          return true;
+        }
+        fails = r.reconnect ? 0 : fails + 1;
+      } else fails++;
+      await new Promise((ok) => setTimeout(ok, Math.min(8000, 600 * (fails + 1))));
+    }
+    finishError('انقطع الاتّصال بالبناء — ستجد النتيجة هنا عند عودتك (البناء يكمل على الخادم).', isEdit, bId);
+    return true;
   };
 
   const nonStream = async (body, bId, isEdit) => {
@@ -695,14 +738,58 @@ export default function PalNovaaEnginePage() {
     const useExpanded = expanded || (isEdit && !!files);
     const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined };
     try {
-      const handled = await tryStream(body, bId, isEdit);
-      if (!handled) await nonStream(body, bId, isEdit);
+      // الأفضل: مهمّةٌ في الخلفيّة (تكمل لو أُغلقت الصفحة، بلا حدّ 300ث). إن لم يكن عاملٌ حيّ ⇒ البناء المباشر كما كان
+      const j = await jpost('/engine/jobs', body).catch(() => null);
+      if (j?.ok && j.mode === 'job' && j.id) {
+        try { localStorage.setItem(JOB_LS, JSON.stringify({ id: j.id, title: rawText.trim().slice(0, 80), at: Date.now() })); } catch { /* */ }
+        await jobStream(j.id, bId, isEdit);
+      } else if (j && j.ok === false && j.reason === 'limit_reached') {
+        finishLimit(bId, j.balance, j.plan);
+      } else {
+        const handled = await tryStream(body, bId, isEdit);
+        if (!handled) await nonStream(body, bId, isEdit);
+      }
     } finally {
       clearTimeout(timerRef.current);
       setBusy(false); setStreamCode(''); streamBufRef.current = ''; setLiveDoc(''); liveAt.current = 0;
     }
   };
 
+  // ـــ «اكتمل بناؤك أثناء غيابك» ـــ مهامّ الخلفيّة التي لم تُفتح بعد (أو ما زالت تعمل)
+  const [pendingJobs, setPendingJobs] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const t = setTimeout(() => {
+      jget('/engine/jobs').then((d) => { if (alive && d?.ok) setPendingJobs(d.jobs || []); }).catch(() => {});
+    }, 900);
+    return () => { alive = false; clearTimeout(t); };
+  }, []);
+  const dismissJob = (j) => {
+    setPendingJobs((a) => a.filter((x) => x.id !== j.id));
+    if (j.status === 'done') jpost(`/engine/jobs/${j.id}/seen`, {}).catch(() => {});
+  };
+  const openJob = async (j) => {
+    if (busy) { showToast('انتظر انتهاء البناء الحاليّ'); return; }
+    setPendingJobs((a) => a.filter((x) => x.id !== j.id));
+    newProject();
+    setView('workspace'); setTitle((j.title || 'مشروعٌ جديد').slice(0, 48));
+    const bId = ++buildIdRef.current;
+    setMessages([
+      { id: `u${bId}`, role: 'user', text: j.title || '', chips: [], ds: [] },
+      { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'code', done: ['plan', 'skills', 'design'], think: '' },
+    ]);
+    if (j.status === 'done') {
+      try {
+        const d = await jget(`/engine/jobs/${j.id}/result`);
+        if (d?.ok && d.result?.html) { finishSuccess(d.result, false, bId); jpost(`/engine/jobs/${j.id}/seen`, {}).catch(() => {}); }
+        else finishError('تعذّر جلب نتيجة البناء.', false, bId);
+      } catch { finishError('تعذّر جلب نتيجة البناء.', false, bId); }
+      return;
+    }
+    setBusy(true);
+    try { await jobStream(j.id, bId, false); }
+    finally { setBusy(false); setStreamCode(''); streamBufRef.current = ''; setLiveDoc(''); liveAt.current = 0; }
+  };
   const resetHeal = () => { autoHealRef.current = { tries: 0, lastErr: '' }; };
   const enhancePrompt = async () => {
     const base = prompt.trim();
@@ -2489,6 +2576,21 @@ export default function PalNovaaEnginePage() {
         </div>
       )}
 
+      {pendingJobs.length > 0 && !busy && (
+        <div className="pn-jobs" role="status">
+          {pendingJobs.slice(0, 2).map((j) => (
+            <div className={`pn-job ${j.status}`} key={j.id}>
+              <span className="pn-job-ic">{j.status === 'done' ? Ico.check : <span className="pn-stage-spin" />}</span>
+              <span className="pn-job-txt">
+                <b>{j.status === 'done' ? 'اكتمل بناؤك أثناء غيابك' : 'بناءٌ ما زال يعمل على الخادم'}</b>
+                <small>«{(j.title || '').slice(0, 60)}»</small>
+              </span>
+              <button className="pn-job-go" onClick={() => openJob(j)}>{j.status === 'done' ? 'افتحه' : 'تابِع'}</button>
+              <button className="pn-job-x" title="تجاهل" onClick={() => dismissJob(j)}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className={`toast ${toast ? 'show' : ''}`}><i /><span>{toast}</span></div>
 
       {/* ترحيبٌ لأوّل دخول (مرّةً واحدة) */}

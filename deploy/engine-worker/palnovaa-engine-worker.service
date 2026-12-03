@@ -1,0 +1,34 @@
+# PalNovaa Engine — عاملُ البناء في الخلفيّة (data.palnovaa.com)
+# /etc/systemd/system/palnovaa-engine-worker.service
+[Unit]
+Description=PalNovaa Engine build worker (background jobs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=palnovaa
+Group=palnovaa
+WorkingDirectory=/opt/palnovaa
+EnvironmentFile=/etc/palnovaa/engine-worker.env
+ExecStart=/usr/bin/env node backend/workers/engineWorker.js
+Restart=always
+RestartSec=5
+# إيقافٌ نظيف: يكمل البناءات الجارية حتى 4 دقائق قبل الخروج
+KillSignal=SIGTERM
+TimeoutStopSec=250
+# حمايةُ بقيّة الخادم (Postgres وValhalla): سقفٌ للذاكرة والمعالج
+MemoryMax=900M
+CPUQuota=120%
+Nice=5
+# تقسية
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=palnovaa-engine-worker
+
+[Install]
+WantedBy=multi-user.target

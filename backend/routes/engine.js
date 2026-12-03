@@ -1343,48 +1343,19 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
 
 /* ============================ التوليد (بثّ حيّ) ============================ */
 // POST /api/engine/generate-stream  (SSE) — نفس مدخلات /generate
-router.post('/generate-stream', optionalAuth, async (req, res) => {
-    const b = req.body || {};
+/* ============================ قلبُ البناء (مشترك) ============================
+   خطُّ الإنتاج كاملاً — يُستدعى من البثّ المباشر (Vercel) ومن عامل الخلفيّة (data.palnovaa.com)
+   بنفس المنطق والجودة. يرسل الأحداث عبر send() فقط، ولا يعرف كيف تُوصَل للمستخدم.
+   ctx: { ident, metered, acct, reqIdent? } */
+async function runBuildPipeline(b, ctx, send) {
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
-    // المفاتيح من الخادم حصراً — لا يُقبل أيّ مفتاحٍ من المتصفّح.
-    let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');          // التصميم وكتابة الكود (قد يتبدّل عند الازدحام)
-    const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');   // المخطّط
-
-    res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no'
-    });
-    const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch { /* */ } };
-    send({ type: 'start' });
-
-    if (!prompt) { send({ type: 'error', reason: 'empty prompt' }); return res.end(); }
-    if (!KEY) { send({ type: 'error', reason: 'missing_key' }); return res.end(); }
-    let slot = null;
-    const abortCtl = new AbortController();
-    res.on('close', () => { if (!res.writableEnded) abortCtl.abort(); });
-
+    let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');
+    const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');
+    if (!prompt) { send({ type: 'error', reason: 'empty prompt' }); return; }
+    if (!KEY) { send({ type: 'error', reason: 'missing_key' }); return; }
+    const { ident, metered, acct } = ctx;
     try {
-        await ensureTable().catch(() => {});
-        const ident = identOf(req);
-        // الأدمن بلا حدود — التقنين للمستخدمين العاديّين على المفتاح المشترك
-        const metered = !(req.user && req.user.role === 'admin');
-        const acct = metered ? await getAccount(ident).catch(() => null) : null;
-        if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
-            send({ type: 'error', reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct) });
-            return res.end();
-        }
-        // مقعدٌ في طابور البناء العادل (ينتظر دوره إن ازدحم، ويرى ترتيبه)
-        slot = await buildQueue.acquire({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, signal: abortCtl.signal,
-            onWait: (w) => send({ type: 'queue', position: w.position, reason: w.reason }) });
-        if (!slot.ok) {
-            if (slot.reason !== 'aborted') send({ type: 'error', reason: 'queue_busy', message: `المحرّك مزدحمٌ الآن (ترتيبك ${slot.position || '—'} في الطابور). أعد المحاولة بعد دقيقة — مشروعك لم يتأثّر.` });
-            return res.end();
-        }
-        if (slot.waitedMs > 1500) send({ type: 'queue', position: 0 });
-
         const dsSlugs = Array.isArray(b.datasets) ? b.datasets.slice(0, 8).filter((s) => typeof s === 'string') : [];
         if (dsSlugs.length) {
             try {
@@ -1467,7 +1438,7 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
                 expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal, streamed: true,
                 elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
                 message: 'حلقةُ تكرارٍ في مخرَج الموديل (looped output)' });
-            send({ type: 'error', reason: 'دخل الموديل في حلقة تكرار (شائع في الموديلات المجّانيّة). أعِد المحاولة، أو استخدم موديلاً أقوى مثل Claude.' }); return res.end();
+            send({ type: 'error', reason: 'دخل الموديل في حلقة تكرار (شائع في الموديلات المجّانيّة). أعِد المحاولة، أو استخدم موديلاً أقوى مثل Claude.' }); return;
         }
         const out = expanded
           ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
@@ -1477,7 +1448,7 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
                 mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
                 streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
                 message: 'الموديلُ لم يُخرِج مستنداً صالحاً (no_html)' });
-            send({ type: 'error', reason: 'no_html' }); return res.end();
+            send({ type: 'error', reason: 'no_html' }); return;
         }
         // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
         const issues = auditHtml(out.html);
@@ -1491,19 +1462,153 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0 });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, files: out.files || null });
-        return res.end();
+        return;
     } catch (err) {
         let m = String(err.message || 'error');
         const transient = /high demand|overload|unavailable|try again|temporar|503|502|429|rate limit|quota|exhausted/i.test(m);
         if (/ETIMEDOUT|timeout|socket hang|ECONNRESET|ENETUNREACH/i.test(m)) m = 'المزوّد لم يستجب في الوقت المحدّد (بطء/ازدحام في المزوّد المجّاني). جرّب مزوّداً أسرع مثل Groq (gsk_) أو Gemini، أو أعِد المحاولة.';
         else if (/404|not found|does not exist|is not found/i.test(m)) m = `الموديل «${pickProvider(KEY).model}» غير متاح لهذا المفتاح/المزوّد (404). جرّب مفتاحاً آخر أو أخبِرني بالمزوّد. التفصيل: ${m}`;
-        await insight.record({ kind: 'build', ok: false, ident: identOf(req), model: MODEL_NAME,
-            slug: (req.body || {}).slug, streamed: true, message: m });
+        await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug, streamed: true, message: m });
         send({ type: 'error', reason: transient ? 'المزوّد رفض الطلب (ازدحامٌ أو تجاوزُ حصّة). التفصيل: ' + m : m });
+    }
+}
+
+router.post('/generate-stream', optionalAuth, async (req, res) => {
+    const b = req.body || {};
+    const prompt = (b.prompt || '').toString().trim();
+    const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');
+
+    res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no'
+    });
+    const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch { /* */ } };
+    send({ type: 'start' });
+
+    if (!prompt) { send({ type: 'error', reason: 'empty prompt' }); return res.end(); }
+    if (!KEY) { send({ type: 'error', reason: 'missing_key' }); return res.end(); }
+    let slot = null;
+    const abortCtl = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) abortCtl.abort(); });
+
+    try {
+        await ensureTable().catch(() => {});
+        const ident = identOf(req);
+        // الأدمن بلا حدود — التقنين للمستخدمين العاديّين على المفتاح المشترك
+        const metered = !(req.user && req.user.role === 'admin');
+        const acct = metered ? await getAccount(ident).catch(() => null) : null;
+        if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
+            send({ type: 'error', reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct) });
+            return res.end();
+        }
+        // مقعدٌ في طابور البناء العادل (ينتظر دوره إن ازدحم، ويرى ترتيبه)
+        slot = await buildQueue.acquire({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, signal: abortCtl.signal,
+            onWait: (w) => send({ type: 'queue', position: w.position, reason: w.reason }) });
+        if (!slot.ok) {
+            if (slot.reason !== 'aborted') send({ type: 'error', reason: 'queue_busy', message: `المحرّك مزدحمٌ الآن (ترتيبك ${slot.position || '—'} في الطابور). أعد المحاولة بعد دقيقة — مشروعك لم يتأثّر.` });
+            return res.end();
+        }
+        if (slot.waitedMs > 1500) send({ type: 'queue', position: 0 });
+        await runBuildPipeline(b, { ident, metered, acct }, send);
+        return res.end();
+    } catch (err) {
+        send({ type: 'error', reason: String(err.message || 'error') });
         return res.end();
     } finally {
         if (slot?.release) slot.release();
     }
+});
+
+/* ============================ مهامّ البناء في الخلفيّة ============================
+   POST /jobs يسجّل المهمّة (أو يقول «direct» إن لم يكن عاملٌ حيّ ⇒ الواجهة تبني مباشرةً كما كان).
+   GET  /jobs/:id/stream?after=N  بثٌّ حيّ لأحداث المهمّة من قاعدة البيانات، قابلٌ للاستئناف.
+   الأحداثُ بنفس صيغة البثّ المباشر، فالواجهة تعالجهما بنفس الكود. */
+const jobs = require('../services/engineJobs');
+
+router.post('/jobs', optionalAuth, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const prompt = (b.prompt || '').toString().trim();
+        if (!prompt) return res.json({ ok: false, reason: 'empty prompt' });
+        if (!(USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code'))) return res.json({ ok: false, reason: 'missing_key' });
+        const live = await jobs.workerAlive().catch(() => ({ alive: false }));
+        if (!live.alive) return res.json({ ok: true, mode: 'direct' });          // لا عامل ⇒ البناء المباشر (لا توقّف أبداً)
+        await ensureTable().catch(() => {});
+        const ident = identOf(req);
+        const metered = !(req.user && req.user.role === 'admin');
+        const acct = metered ? await getAccount(ident).catch(() => null) : null;
+        if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
+            return res.json({ ok: false, reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct) });
+        }
+        // الحمولة نفسها التي يأخذها البثّ المباشر — بحدودها
+        const payload = {
+            prompt: prompt.slice(0, 4000),
+            currentHtml: typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '',
+            datasets: Array.isArray(b.datasets) ? b.datasets.slice(0, 8).filter((x) => typeof x === 'string') : [],
+            origin: typeof b.origin === 'string' ? b.origin.slice(0, 200) : '',
+            expanded: b.expanded === true,
+            files: b.files && typeof b.files === 'object' && !Array.isArray(b.files) ? b.files : undefined,
+            design: b.design || undefined, slug: typeof b.slug === 'string' ? b.slug.slice(0, 40) : undefined,
+        };
+        if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
+        const id = await jobs.create({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, payload });
+        return res.json({ ok: true, mode: 'job', id });
+    } catch (e) {
+        return res.json({ ok: true, mode: 'direct', note: 'jobs_unavailable' });   // أيّ عطلٍ ⇒ مباشر
+    }
+});
+
+router.get('/jobs/:id/stream', optionalAuth, async (req, res) => {
+    const id = String(req.params.id || '');
+    let after = Math.max(0, parseInt(req.query.after, 10) || 0);
+    const job = /^j_[a-f0-9]{24}$/.test(id) ? await jobs.get(id, identOf(req)).catch(() => null) : null;
+    if (!job) return res.status(404).json({ ok: false, reason: 'not_found' });
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    let open = true;
+    res.on('close', () => { open = false; });
+    const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch { /* */ } };
+    const t0 = Date.now();
+    let lastPos = -1, lastPing = Date.now();
+    try {
+        while (open) {
+            const evs = await jobs.events(id, after);
+            for (const r of evs) { send({ ...r.ev, _seq: r.seq }); after = r.seq; }
+            const st = await jobs.statusOf(id);
+            if (st === 'queued') {
+                const pos = await jobs.position(id);
+                if (pos !== lastPos) { lastPos = pos; send({ type: 'queue', position: pos, _seq: after }); }
+            } else if (lastPos > 0) { lastPos = 0; send({ type: 'queue', position: 0, _seq: after }); }
+            if ((st === 'done' || st === 'error' || st === 'cancelled') && !evs.length) {
+                const more = await jobs.events(id, after);                       // آخرُ ما كُتب قبل الإغلاق
+                for (const r of more) { send({ ...r.ev, _seq: r.seq }); after = r.seq; }
+                break;
+            }
+            if (Date.now() - t0 > 240000) { send({ type: '_reconnect', after }); break; }   // تحت حدّ Vercel ⇒ الواجهة تعيد الاتّصال من هنا
+            if (Date.now() - lastPing > 15000) { res.write(': ping\n\n'); lastPing = Date.now(); }
+            await new Promise((r) => setTimeout(r, evs.length ? 150 : 450));
+        }
+    } catch { send({ type: '_reconnect', after }); }
+    res.end();
+});
+
+router.get('/jobs', optionalAuth, async (req, res) => {
+    try { return res.json({ ok: true, jobs: await jobs.pending(identOf(req)) }); } catch { return res.json({ ok: true, jobs: [] }); }
+});
+router.get('/jobs/:id/result', optionalAuth, async (req, res) => {
+    try {
+        const r = await jobs.result(String(req.params.id || ''), identOf(req));
+        if (!r) return res.status(404).json({ ok: false, reason: 'not_found' });
+        return res.json({ ok: true, result: r });
+    } catch { return res.status(500).json({ ok: false }); }
+});
+router.post('/jobs/:id/seen', optionalAuth, async (req, res) => {
+    try { await jobs.markSeen(String(req.params.id || ''), identOf(req)); } catch { /* */ }
+    return res.json({ ok: true });
+});
+router.post('/jobs/:id/cancel', optionalAuth, async (req, res) => {
+    try { return res.json({ ok: await jobs.cancel(String(req.params.id || ''), identOf(req)) }); } catch { return res.json({ ok: false }); }
 });
 
 /* ============================ التوليد ============================ */
@@ -2771,4 +2876,6 @@ router.get('/insights', authenticateToken, isAdmin, async (req, res) => {
 // أدواتُ الجلب الآمنة (حماية SSRF) لمساراتٍ أخرى — المجتمعُ يعاين بها الروابط
 router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
+// لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
+router._build = { runBuildPipeline, getAccount, ensureTable };
 module.exports = router;
