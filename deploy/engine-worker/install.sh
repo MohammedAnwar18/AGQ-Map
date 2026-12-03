@@ -40,10 +40,20 @@ echo "⑤ خدمتا systemd: عامل البناء + خادم الدوالّ…
 install -m 644 "$SRC/palnovaa-engine-worker.service" "$UNIT"
 install -m 644 "$SRC/palnovaa-fn-runtime.service" "$FNUNIT"
 systemctl daemon-reload
-systemctl enable palnovaa-engine-worker palnovaa-fn-runtime >/dev/null
-systemctl restart palnovaa-engine-worker palnovaa-fn-runtime
+systemctl enable palnovaa-fn-runtime >/dev/null
+systemctl restart palnovaa-fn-runtime
+# عاملُ البناء لا يعمل بلا مفتاح موديل — وإلّا سحب بناءات المستخدمين وأفشلها
+if grep -qE '^(PALNOVAA_MODEL_KEY|PALNOVAA_GEMINI_KEY|PALNOVAA_CLAUDE_KEY|GEMINI_API_KEY|PALNOVAA_API_KEY|PALNOVAA_GEMINI_KEYS)=.{20,}' "$ENVF"; then
+  systemctl enable palnovaa-engine-worker >/dev/null
+  systemctl restart palnovaa-engine-worker
+  WORKER_ON=1
+else
+  systemctl disable --now palnovaa-engine-worker >/dev/null 2>&1 || true
+  echo "   ⚠  لا مفتاح موديل في $ENVF — عاملُ البناء متوقّف (المحرّك يبني مباشرةً على Vercel). أضِف مفتاحاً ثمّ أعد السكربت."
+  WORKER_ON=0
+fi
 sleep 4
-systemctl --no-pager --lines=0 status palnovaa-engine-worker | head -4
+[ "$WORKER_ON" = 1 ] && systemctl --no-pager --lines=0 status palnovaa-engine-worker | head -4
 systemctl --no-pager --lines=0 status palnovaa-fn-runtime | head -4
 echo
 if curl -fsS http://127.0.0.1:8091/fn/health >/dev/null; then echo "   ✓ خادم الدوالّ يعمل محلّيّاً (127.0.0.1:8091)"; else echo "   ✗ خادم الدوالّ لا يستجيب — journalctl -u palnovaa-fn-runtime -n 30"; fi
