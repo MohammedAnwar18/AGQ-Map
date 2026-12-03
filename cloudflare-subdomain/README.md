@@ -108,3 +108,21 @@ Workers & Pages → الـWorker → Settings → Bindings → **D1 database** �
 > await fetch('/__pn/data/tasks', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ title:'مهمّة', done:false }) });
 > const { items } = await (await fetch('/__pn/data/tasks')).json();
 > ```
+
+## PalNovaa Auth — تسجيلُ دخول زوّار التطبيقات (2026-12)
+الـWorker يتحقّق من «مفتاح دخول التطبيق» (JWT ES256، `aud=app:<slug>`) بالمفتاح العامّ من
+`https://palnovaa.com/api/appauth/jwks` — **بلا أيّ أسرارٍ أو إعداداتٍ جديدة**.
+
+مساراتٌ جديدة على كلّ تطبيق:
+| المسار | ما يفعله |
+|---|---|
+| `GET /__pn/auth/me` | المستخدم الحاليّ (يتطلّب `Authorization: Bearer <token>`) |
+| `/__pn/user/<col>[/<id>]` | بياناتٌ **خاصّة** بكلّ مستخدم — لا يراها غيره إطلاقاً |
+| `/__pn/data/<col>[/<id>]` | مشتركة كما كانت؛ ما يُنشئه مستخدمٌ مسجَّل يُوسَم بمالكه (`_owner`) فلا يعدّله غيره. `?mine=1` لعناصري فقط |
+
+متوافقٌ رجعيّاً: العناصر القديمة بلا مالك تبقى مفتوحة كما كانت. يُضاف عمود `owner` تلقائيّاً لجدول `items`.
+
+**النشر:** Cloudflare Dashboard → Workers & Pages → `palnovaa-apps` → **Edit code** → الصق محتوى `worker.js` كاملاً → **Deploy**.
+(أو `npx wrangler login` ثمّ `npx wrangler deploy` بعد وضع اسم حاوية R2 ومعرّف D1 الحقيقيّين في `wrangler.toml`.)
+
+تحقّق بعد النشر: `https://<slug>.palnovaa.com/__pn/auth/me` يجب أن يعيد `{"ok":false,"reason":"unauthenticated"}` (لا صفحة HTML).

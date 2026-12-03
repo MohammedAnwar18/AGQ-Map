@@ -9,6 +9,13 @@
        — متوافقٌ رجعيّاً تماماً: تطبيقات الملفّ الواحد (index.html) تبقى تعمل كما هي.
      • خلفيّةً معزولةً لكلّ تطبيق على الحافّة عبر D1 تحت المسار ‹/__pn/data/…›،
        كلّ صفٍّ موسومٌ بالـslug فلا يصل تطبيقٌ لبيانات آخر إطلاقاً.
+     • «PalNovaa Auth»: تسجيلُ دخول زوّار التطبيق بحساب PalNovaa. يتحقّق هذا الـWorker
+       من مفتاح الدخول (JWT ES256، aud=app:<slug>) بالمفتاح العامّ من palnovaa.com/api/appauth/jwks،
+       ويطبّق الصلاحيّات:
+         /__pn/auth/me          ← المستخدم الحاليّ
+         /__pn/user/<col>[/id]  ← بياناتٌ خاصّة بكلّ مستخدم (لا يراها غيره إطلاقاً)
+         /__pn/data/<col>[/id]  ← مشتركة كما كانت؛ وما يُنشئه مستخدمٌ مسجَّل يُوسَم بمالكه
+                                  فلا يعدّله أو يحذفه غيرُه (متوافقٌ رجعيّاً مع العناصر القديمة).
 
    أيّ نطاقٍ فرعيٍّ محجوز/غير صالح يُحوَّل للموقع الرئيسيّ. الجذر palnovaa.com
    لا يمرّ عبر هذا الـWorker. كلّ شيءٍ هنا إضافيّ ولا يمسّ تطبيق React/Vercel.
@@ -47,7 +54,16 @@ export default {
       return json({ ok: true, slug, db: !!env.APP_DB });
     }
     if (url.pathname === API_PREFIX + 'data' || url.pathname.startsWith(API_PREFIX + 'data/')) {
-      return handleData(request, env, slug, url);
+      return handleData(request, env, slug, url, 'data');
+    }
+    if (url.pathname === API_PREFIX + 'user' || url.pathname.startsWith(API_PREFIX + 'user/')) {
+      return handleData(request, env, slug, url, 'user');
+    }
+    if (url.pathname === API_PREFIX + 'auth/me') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+      const who = await authUser(request, env, slug);
+      if (!who) return json({ ok: false, reason: 'unauthenticated' }, 401, true);
+      return json({ ok: true, user: { id: who.sub, name: who.name, username: who.username || null, picture: who.picture || null }, expires: who.exp * 1000 }, 200, true);
     }
 
     // ===== استضافة الملفّات الثابتة (GET/HEAD فقط) =====
@@ -117,103 +133,164 @@ function cacheFor(path) {
   return 'public, max-age=300';
 }
 
+
+/* ------------------------- التحقّق من مفتاح الدخول (ES256) ------------------------- */
+const JWKS_URL = 'https://palnovaa.com/api/appauth/jwks';
+let _jwks = null, _jwksAt = 0;
+async function jwksKeys(force) {
+  if (!force && _jwks && Date.now() - _jwksAt < 3600e3) return _jwks;
+  const r = await fetch(JWKS_URL, { cf: { cacheTtl: 3600, cacheEverything: true } });
+  const j = await r.json();
+  const out = {};
+  for (const k of j.keys || []) {
+    try { out[k.kid] = await crypto.subtle.importKey('jwk', { kty: k.kty, crv: k.crv, x: k.x, y: k.y }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']); } catch { /* */ }
+  }
+  _jwks = out; _jwksAt = Date.now();
+  return out;
+}
+const b64uDec = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+async function authUser(request, env, slug) {
+  const h = request.headers.get('authorization') || '';
+  const m = /^Bearer\s+([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(h);
+  if (!m) return null;
+  try {
+    const head = JSON.parse(new TextDecoder().decode(b64uDec(m[1])));
+    if (head.alg !== 'ES256') return null;
+    let ks = await jwksKeys(false);
+    if (!ks[head.kid]) ks = await jwksKeys(true);            // مفتاحٌ جديد بعد تدوير
+    const key = ks[head.kid];
+    if (!key) return null;
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, b64uDec(m[3]), new TextEncoder().encode(`${m[1]}.${m[2]}`));
+    if (!ok) return null;
+    const p = JSON.parse(new TextDecoder().decode(b64uDec(m[2])));
+    if (p.aud !== `app:${slug}`) return null;                 // مفتاحُ تطبيقٍ آخر لا يصلح هنا
+    if (p.iss !== 'https://palnovaa.com') return null;
+    if (!p.exp || p.exp * 1000 < Date.now()) return null;
+    if (!/^u_[a-f0-9]{24}$/.test(p.sub || '')) return null;
+    return p;
+  } catch { return null; }
+}
+
 /* ------------------------- خلفيّة البيانات (D1) ------------------------- */
 let _schemaReady = false;
 async function ensureSchema(db) {
   if (_schemaReady) return;
   await db.exec('CREATE TABLE IF NOT EXISTS items (app TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (app, collection, id));');
+  // مالكُ العنصر (معرّف المستخدم الزوجيّ) — عمودٌ إضافيّ متوافقٌ رجعيّاً (NULL = عنصرٌ مفتوح قديم)
+  try { await db.exec('ALTER TABLE items ADD COLUMN owner TEXT;'); } catch { /* موجود */ }
   _schemaReady = true;
 }
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type, authorization',
   'access-control-max-age': '86400',
 };
-const rowToItem = (r) => { let d = {}; try { d = JSON.parse(r.data); } catch { /* */ } return { id: r.id, created: r.created, updated: r.updated, ...d }; };
+const rowToItem = (r, who) => { let d = {}; try { d = JSON.parse(r.data); } catch { /* */ } return { ...d, id: r.id, created: r.created, updated: r.updated, _owner: r.owner || null, _mine: !!(who && r.owner && r.owner === who.sub) }; };
 
-async function handleData(request, env, slug, url) {
+async function handleData(request, env, slug, url, mode) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-  if (!env.APP_DB) return json({ ok: false, reason: 'db_unavailable', hint: 'اربط قاعدة D1 باسم APP_DB في إعدادات الـWorker.' }, 503);
+  if (!env.APP_DB) return json({ ok: false, reason: 'db_unavailable', hint: 'اربط قاعدة D1 باسم APP_DB في إعدادات الـWorker.' }, 503, true);
 
   const db = env.APP_DB;
-  const rest = url.pathname.slice((API_PREFIX + 'data').length).replace(/^\/+/, ''); // "" | "col" | "col/id"
+  const prefix = API_PREFIX + mode;
+  const rest = url.pathname.slice(prefix.length).replace(/^\/+/, ''); // "" | "col" | "col/id"
   const seg = rest ? rest.split('/') : [];
   const col = seg[0] || '';
   const id = seg[1] || '';
+  const who = await authUser(request, env, slug);
+
+  // الخاصّة: تتطلّب دخولاً، وتُخزَّن في مجموعةٍ داخليّة لا يصل إليها إلا صاحبها
+  if (mode === 'user' && !who) return json({ ok: false, reason: 'unauthenticated', hint: 'سجّل الدخول عبر PN.auth.login()' }, 401, true);
+  const store = mode === 'user' ? `~${who.sub}~${col}` : col;
 
   try {
     await ensureSchema(db);
 
-    // GET /__pn/data → قائمة المجموعات وأعدادها
+    // GET /__pn/<mode> → قائمة المجموعات وأعدادها
     if (!col) {
-      if (request.method !== 'GET') return json({ ok: false, reason: 'method' }, 405);
-      const rs = await db.prepare('SELECT collection, COUNT(*) AS n FROM items WHERE app=? GROUP BY collection ORDER BY collection').bind(slug).all();
-      const collections = (rs.results || []).map((r) => ({ name: r.collection, count: r.n }));
+      if (request.method !== 'GET') return json({ ok: false, reason: 'method' }, 405, true);
+      const rs = mode === 'user'
+        ? await db.prepare("SELECT collection, COUNT(*) AS n FROM items WHERE app=? AND collection LIKE ? GROUP BY collection ORDER BY collection").bind(slug, `~${who.sub}~%`).all()
+        : await db.prepare("SELECT collection, COUNT(*) AS n FROM items WHERE app=? AND collection NOT LIKE '~%' GROUP BY collection ORDER BY collection").bind(slug).all();
+      const collections = (rs.results || []).map((r) => ({ name: mode === 'user' ? r.collection.split('~').pop() : r.collection, count: r.n }));
       return json({ ok: true, collections }, 200, true);
     }
-    if (!NAME_RE.test(col)) return json({ ok: false, reason: 'bad_collection' }, 400);
+    if (!NAME_RE.test(col)) return json({ ok: false, reason: 'bad_collection' }, 400, true);
 
-    // مستوى المجموعة: /__pn/data/:col
+    // مستوى المجموعة
     if (!id) {
       if (request.method === 'GET') {
         const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
         const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-        const rs = await db.prepare('SELECT id,data,created,updated FROM items WHERE app=? AND collection=? ORDER BY created DESC LIMIT ? OFFSET ?').bind(slug, col, limit, offset).all();
-        const items = (rs.results || []).map(rowToItem);
+        const mine = mode === 'data' && url.searchParams.get('mine') === '1';
+        if (mine && !who) return json({ ok: false, reason: 'unauthenticated' }, 401, true);
+        const rs = mine
+          ? await db.prepare('SELECT id,data,created,updated,owner FROM items WHERE app=? AND collection=? AND owner=? ORDER BY created DESC LIMIT ? OFFSET ?').bind(slug, store, who.sub, limit, offset).all()
+          : await db.prepare('SELECT id,data,created,updated,owner FROM items WHERE app=? AND collection=? ORDER BY created DESC LIMIT ? OFFSET ?').bind(slug, store, limit, offset).all();
+        const items = (rs.results || []).map((r) => rowToItem(r, who));
         return json({ ok: true, items, limit, offset }, 200, true);
       }
       if (request.method === 'POST') {
-        const body = await readJson(request); if (body.__err) return json({ ok: false, reason: body.__err }, 400);
+        const body = await readJson(request); if (body.__err) return json({ ok: false, reason: body.__err }, 400, true);
         const docId = (typeof body.id === 'string' && ID_RE.test(body.id)) ? body.id : genId();
-        const item = await upsert(db, slug, col, docId, body, false);
-        return json({ ok: true, item }, 201, true);
+        const exists = await db.prepare('SELECT owner FROM items WHERE app=? AND collection=? AND id=?').bind(slug, store, docId).first();
+        if (exists && !canWrite(exists.owner, who)) return json({ ok: false, reason: 'forbidden' }, 403, true);
+        const item = await upsert(db, slug, store, docId, body, false, ownerFor(mode, who, exists));
+        return json({ ok: true, item: decorate(item, who) }, 201, true);
       }
       if (request.method === 'DELETE' && url.searchParams.get('all') === '1') {
-        await db.prepare('DELETE FROM items WHERE app=? AND collection=?').bind(slug, col).run();
+        // المسح الجماعيّ لا يطال إلا ما يحقّ للطالب: الخاصّة كلّها لصاحبها، والمشتركة = المفتوحة + ما يملكه
+        if (mode === 'user') await db.prepare('DELETE FROM items WHERE app=? AND collection=?').bind(slug, store).run();
+        else if (who) await db.prepare('DELETE FROM items WHERE app=? AND collection=? AND (owner IS NULL OR owner=?)').bind(slug, store, who.sub).run();
+        else await db.prepare('DELETE FROM items WHERE app=? AND collection=? AND owner IS NULL').bind(slug, store).run();
         return json({ ok: true, cleared: true }, 200, true);
       }
-      return json({ ok: false, reason: 'method' }, 405);
+      return json({ ok: false, reason: 'method' }, 405, true);
     }
 
-    // مستوى العنصر: /__pn/data/:col/:id
-    if (!ID_RE.test(id)) return json({ ok: false, reason: 'bad_id' }, 400);
+    // مستوى العنصر
+    if (!ID_RE.test(id)) return json({ ok: false, reason: 'bad_id' }, 400, true);
+    const cur = await db.prepare('SELECT id,data,created,updated,owner FROM items WHERE app=? AND collection=? AND id=?').bind(slug, store, id).first();
     if (request.method === 'GET') {
-      const r = await db.prepare('SELECT id,data,created,updated FROM items WHERE app=? AND collection=? AND id=?').bind(slug, col, id).first();
-      if (!r) return json({ ok: false, reason: 'not_found' }, 404, true);
-      return json({ ok: true, item: rowToItem(r) }, 200, true);
+      if (!cur) return json({ ok: false, reason: 'not_found' }, 404, true);
+      return json({ ok: true, item: rowToItem(cur, who) }, 200, true);
     }
     if (request.method === 'PUT' || request.method === 'PATCH') {
-      const body = await readJson(request); if (body.__err) return json({ ok: false, reason: body.__err }, 400);
-      const item = await upsert(db, slug, col, id, body, request.method === 'PATCH');
-      return json({ ok: true, item }, 200, true);
+      if (cur && !canWrite(cur.owner, who)) return json({ ok: false, reason: 'forbidden', hint: 'هذا العنصر يملكه مستخدمٌ آخر' }, 403, true);
+      const body = await readJson(request); if (body.__err) return json({ ok: false, reason: body.__err }, 400, true);
+      const item = await upsert(db, slug, store, id, body, request.method === 'PATCH', ownerFor(mode, who, cur));
+      return json({ ok: true, item: decorate(item, who) }, 200, true);
     }
     if (request.method === 'DELETE') {
-      await db.prepare('DELETE FROM items WHERE app=? AND collection=? AND id=?').bind(slug, col, id).run();
+      if (cur && !canWrite(cur.owner, who)) return json({ ok: false, reason: 'forbidden', hint: 'هذا العنصر يملكه مستخدمٌ آخر' }, 403, true);
+      await db.prepare('DELETE FROM items WHERE app=? AND collection=? AND id=?').bind(slug, store, id).run();
       return json({ ok: true }, 200, true);
     }
-    return json({ ok: false, reason: 'method' }, 405);
+    return json({ ok: false, reason: 'method' }, 405, true);
   } catch (e) {
     return json({ ok: false, reason: 'server', detail: String(e && e.message || e).slice(0, 200) }, 500, true);
   }
 }
+// الصلاحيّة: العنصرُ المفتوح (بلا مالك) يكتبه أيّ أحد كما كان؛ المملوكُ يكتبه مالكُه فقط
+const canWrite = (owner, who) => !owner || (who && owner === who.sub);
+// المالك عند الإنشاء: المسجَّل يُوسَم عنصرُه؛ والتعديلُ لا يغيّر المالك أبداً
+const ownerFor = (mode, who, existing) => (existing ? existing.owner || null : (who ? who.sub : null));
+const decorate = (item, who) => ({ ...item, _mine: !!(who && item._owner === who.sub) });
 
-async function upsert(db, app, col, id, body, merge) {
+async function upsert(db, app, col, id, body, merge, owner) {
   const now = Date.now();
-  const clean = { ...body }; delete clean.id; delete clean.created; delete clean.updated;
+  const clean = { ...body };
+  for (const k of ['id', 'created', 'updated', '_owner', '_mine']) delete clean[k];   // حقولٌ تديرها المنصّة فقط
+  let data, created;
+  const prev = await db.prepare('SELECT data,created FROM items WHERE app=? AND collection=? AND id=?').bind(app, col, id).first();
+  created = prev ? prev.created : now;
   if (merge) {
-    const prev = await db.prepare('SELECT data,created FROM items WHERE app=? AND collection=? AND id=?').bind(app, col, id).first();
     let base = {}; if (prev) { try { base = JSON.parse(prev.data); } catch { /* */ } }
-    const data = JSON.stringify({ ...base, ...clean });
-    const created = prev ? prev.created : now;
-    await db.prepare('INSERT INTO items (app,collection,id,data,created,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(app,collection,id) DO UPDATE SET data=excluded.data, updated=excluded.updated').bind(app, col, id, data, created, now).run();
-    return { id, created, updated: now, ...JSON.parse(data) };
-  }
-  const data = JSON.stringify(clean);
-  const prev = await db.prepare('SELECT created FROM items WHERE app=? AND collection=? AND id=?').bind(app, col, id).first();
-  const created = prev ? prev.created : now;
-  await db.prepare('INSERT INTO items (app,collection,id,data,created,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(app,collection,id) DO UPDATE SET data=excluded.data, updated=excluded.updated').bind(app, col, id, data, created, now).run();
-  return { id, created, updated: now, ...clean };
+    data = JSON.stringify({ ...base, ...clean });
+  } else data = JSON.stringify(clean);
+  await db.prepare('INSERT INTO items (app,collection,id,data,created,updated,owner) VALUES (?,?,?,?,?,?,?) ON CONFLICT(app,collection,id) DO UPDATE SET data=excluded.data, updated=excluded.updated').bind(app, col, id, data, created, now, owner || null).run();
+  return { ...JSON.parse(data), id, created, updated: now, _owner: owner || null };
 }
 
 async function readJson(request) {

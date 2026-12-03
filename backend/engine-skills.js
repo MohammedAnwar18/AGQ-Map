@@ -331,6 +331,34 @@ const SKILLS = {
     ].join('\n'),
   },
 
+  // PalNovaa Auth — تسجيلُ دخول زوّار التطبيق بحساب PalNovaa + بياناتٌ بصلاحيّات
+  auth: {
+    name: 'تسجيل الدخول والحسابات (PalNovaa Auth)',
+    keywords: ['تسجيل دخول','تسجيل الدخول','دخول','login','log in','sign in','signin','حساب','حسابات','مستخدم','مستخدمين','users','user','auth','عضوية','أعضاء','اشتراك','تسجيل','register','signup','ملفي','الملف الشخصي','profile','لوحة المستخدم','بياناتي','خاص بكل مستخدم','صلاحيات','permissions','منشوراتي','طلباتي','حجوزاتي','مفضلتي','favorites','بوابة','portal'],
+    instructions: [
+      '— مهارة: تسجيل الدخول والحسابات (PalNovaa Auth) —',
+      'لا تبنِ نظام دخولٍ بنفسك أبداً (لا كلمات مرور ولا نماذج تسجيل ولا Firebase/Supabase). نظامُ الدخول تديره منصّة PalNovaa: الزائر يدخل بحسابه على palnovaa.com ويعود لتطبيقك، والتطبيق لا يرى البريد ولا كلمة المرور.',
+      'التحميل (مرّةً واحدة في <head>):  <script src="https://palnovaa.com/pn-auth.js"></script>  ← يعرّف window.PN.',
+      'الواجهة:',
+      '  const user = await PN.auth.ready;   // {id,name,username,picture} أو null — انتظره قبل رسم الواجهة',
+      '  PN.auth.login()  ← يحوّل لصفحة الدخول ويعود لنفس الصفحة · PN.auth.logout() · PN.auth.require() ← يحمي صفحة/قسماً · PN.auth.onChange(u=>render(u))',
+      '  PN.ui.loginButton("#login-slot")  ← زرٌّ جاهز بهويّة «الدخول بحساب PalNovaa» (أو زرّك أنت يستدعي PN.auth.login())',
+      'البيانات (سحابيّة، محفوظةٌ ودائمة، معزولةٌ لكلّ تطبيق):',
+      '  PN.data.private("notes")  ← لكلّ مستخدمٍ وحده (طلباتي، مفضّلتي، مسوّداتي، إعداداتي) — تتطلّب دخولاً.',
+      '  PN.data.shared("posts")   ← مشتركة يراها الجميع؛ ما يُنشئه مستخدمٌ مسجَّل يُوسَم بمالكه تلقائيّاً فلا يعدّله أو يحذفه غيرُه (العنصر يحمل _owner و_mine).',
+      '  الدوالّ (كلّها async): list({mine:true?}) · get(id) · add(obj) · update(id,patch) · set(id,obj) · remove(id). الأخطاء تحمل e.code: unauthenticated | forbidden.',
+      'أنماطٌ إلزاميّة:',
+      '  • اعرض حالة المستخدم في الشريط العلويّ دائماً: صورته (أو أوّل حرف من اسمه) + اسمه + «خروج»، أو زرّ «الدخول بحساب PalNovaa» إن لم يكن مسجَّلاً.',
+      '  • الصفحات المحميّة (لوحتي/طلباتي/الإعدادات) في تطبيقٍ متعدّد الصفحات: عند الدخول للمسار نفّذ  if(!PN.auth.user){ showLoginGate(); return; }  — بوّابةٌ لطيفة فيها شرحٌ وزرّ دخول، لا تحويلٌ مفاجئ.',
+      '  • أظهر أزرار التعديل/الحذف فقط حيث item._mine صحيح، وتعامل مع forbidden برسالةٍ ودّيّة.',
+      '  • حدّث الواجهة عبر PN.auth.onChange بعد الدخول/الخروج دون إعادة تحميل.',
+      '  • أثناء معاينة المحرّك يعمل «وضع المعاينة» تلقائيّاً: PN.auth.login() يُدخل مستخدماً تجريبيّاً فوراً والبيانات مؤقّتة في الذاكرة — فلا تضع أيّ شرطٍ خاصّ بالمعاينة؛ الدخولُ الحقيقيّ والحفظ الدائم يعملان بعد النشر على رابط التطبيق.',
+      'مثال مختصر:',
+      '  const me=await PN.auth.ready; renderHeader(me); PN.auth.onChange(renderHeader);',
+      '  const favs=PN.data.private("favorites"); document.querySelector("#fav").onclick=async()=>{ if(!PN.auth.user) return PN.auth.login(); await favs.add({placeId:id,name}); renderFavs(await favs.list()); };',
+    ].join('\n'),
+  },
+
   // مهارة خدمات الخرائط المفتوحة OGC
   ogc: {
     name: 'خدمات الخرائط المفتوحة (WMS/WMTS/WFS)',

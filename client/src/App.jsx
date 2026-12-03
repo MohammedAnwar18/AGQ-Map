@@ -22,6 +22,7 @@ const PalNovaaEnginePricing = React.lazy(() => import('./pages/PalNovaaEnginePri
 const PalNovaaEngineView = React.lazy(() => import('./pages/PalNovaaEngineView'));
 const PalNovaaPayments = React.lazy(() => import('./pages/PalNovaaPayments'));
 const PalNovaaCommunity = React.lazy(() => import('./pages/PalNovaaCommunity'));
+const AppLogin = React.lazy(() => import('./pages/AppLogin'));   // PalNovaa Auth — دخول زوّار تطبيقات المحرّك
 
 // تحميلٌ مسبقٌ هادئ للصفحات الأكثر زيارةً بعد اكتمال الصفحة — فيصير الانتقالُ إليها فوريّاً بلا انتظار تنزيل.
 if (typeof window !== 'undefined' && !navigator.connection?.saveData) {
@@ -213,6 +214,7 @@ function App() {
                                 <Route path="/pricing" element={<Navigate to="/palnovaa-engine/pricing" replace />} />
                                 <Route path="/engine" element={<Navigate to="/palnovaa-engine" replace />} />
                                 {/* PalNovaa Community — مفتوحٌ للتصفّح، والنشرُ بحساب */}
+                                <Route path="/app-login" element={<AppLogin />} />
                                 <Route path="/palnovaa-community" element={window.palnovaaDesktop ? <Navigate to="/palnovaa-engine" replace /> : <PublicMapRoute><PalNovaaCommunity /></PublicMapRoute>} />
                                 <Route path="/planovaa-community" element={<Navigate to="/palnovaa-community" replace />} />
                                 <Route path="/community" element={<Navigate to="/palnovaa-community" replace />} />

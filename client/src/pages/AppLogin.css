@@ -1,0 +1,41 @@
+/* PalNovaa Auth — شاشة الموافقة (هويّة المحرّك الداكنة) */
+.apl {
+  position: fixed; inset: 0; overflow-y: auto; display: grid; place-items: center; padding: 24px 16px;
+  background: radial-gradient(900px 500px at 50% -10%, rgba(224,123,57,.16), transparent 60%), #0A0B0D;
+  color: #E7E9EC; font-family: "IBM Plex Sans Arabic", "Cairo", system-ui, sans-serif;
+}
+.apl * { box-sizing: border-box; }
+.apl-card { width: 100%; max-width: 420px; padding: 28px 26px 22px; border-radius: 18px; background: linear-gradient(180deg, #13161A, #0E1013); border: 1px solid #23272E; box-shadow: 0 40px 100px -40px rgba(0,0,0,.9); }
+.apl-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; font-size: 1.02rem; }
+.apl-brand em { font-style: normal; color: #F0954F; font-weight: 700; }
+.apl-logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; color: #1a0f06; background: linear-gradient(145deg, #F0954F, #E07B39); box-shadow: 0 10px 24px -10px rgba(224,123,57,.9); }
+.apl h1 { margin: 0 0 12px; font-size: .95rem; font-weight: 600; color: #9AA1AB; }
+.apl-app { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 13px; background: #191C21; border: 1px solid #2A2F36; margin-bottom: 14px; }
+.apl-app-ic { width: 44px; height: 44px; flex: none; border-radius: 12px; display: grid; place-items: center; font-size: 1.25rem; font-weight: 800; color: #F0954F; background: rgba(224,123,57,.12); border: 1px solid rgba(224,123,57,.35); }
+.apl-app b { display: block; font-size: 1.08rem; }
+.apl-app small { color: #858C96; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .78rem; }
+.apl-user { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px dashed #2A2F36; margin-bottom: 16px; }
+.apl-user img, .apl-av { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: none; }
+.apl-av { display: grid; place-items: center; background: #20242A; font-weight: 700; color: #B9BEC6; }
+.apl-user > span:not(.apl-av) { flex: 1; min-width: 0; }
+.apl-user small { display: block; color: #858C96; font-size: .74rem; }
+.apl-user b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apl-user button { border: 0; background: none; color: #F0954F; font: inherit; font-size: .8rem; cursor: pointer; }
+.apl-perms { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: .86rem; color: #B9BEC6; line-height: 1.6; }
+.apl-perms li { position: relative; padding-inline-start: 24px; }
+.apl-perms li::before { position: absolute; inset-inline-start: 0; top: 1px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; font-size: .66rem; font-weight: 800; }
+.apl-perms li.ok::before { content: '✓'; background: rgba(61,179,126,.15); color: #6fcf9f; }
+.apl-perms li.no::before { content: '✕'; background: rgba(91,155,240,.12); color: #8fb8f5; }
+.apl-perms b { color: #E7E9EC; font-weight: 600; }
+.apl-actions { display: flex; flex-direction: column; gap: 8px; }
+.apl-btn { height: 44px; border-radius: 11px; border: 0; font-family: inherit; font-weight: 700; font-size: .95rem; cursor: pointer; color: #1a0f06; background: linear-gradient(180deg, #F0954F, #E07B39); box-shadow: 0 12px 26px -12px rgba(224,123,57,.9); }
+.apl-btn:disabled { opacity: .7; cursor: progress; }
+.apl-btn.ghost { background: transparent; color: #B9BEC6; border: 1px solid #2A2F36; box-shadow: none; }
+.apl-btn.ghost:hover:not(:disabled) { color: #E7E9EC; border-color: #3A4149; }
+.apl-note { margin: 14px 0 0; text-align: center; color: #5A616B; font-size: .74rem; line-height: 1.6; }
+.apl-wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 34px 0; color: #9AA1AB; }
+.apl-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(224,123,57,.25); border-top-color: #E07B39; animation: apl-s .8s linear infinite; }
+@keyframes apl-s { to { transform: rotate(360deg); } }
+.apl-err { text-align: center; padding: 10px 0 4px; display: flex; flex-direction: column; gap: 10px; }
+.apl-err b { font-size: 1.05rem; color: #f2b38a; }
+.apl-err p { margin: 0 0 6px; color: #B9BEC6; }
