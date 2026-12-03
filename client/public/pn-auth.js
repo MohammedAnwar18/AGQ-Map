@@ -152,7 +152,8 @@
    *  const s = await PN.fn('stats', undefined, { method: 'GET', query: { year: 2026 } });
    *  تُنفَّذ معزولةً على خادم PalNovaa (server/<name>.js في مشروعك) باسم المستخدم الحاليّ.
    *  في معاينة المحرّك يُشغَّل كودُ المسوّدة مباشرةً على خادم المعاينة (بياناتٌ مؤقّتة). */
-  var FN_PREVIEW = 'https://data.palnovaa.com/fn-preview';
+  var FN_BASE = 'https://data.palnovaa.com';
+  var FN_PREVIEW = FN_BASE + '/fn-preview';
   var pvSession = 'pv-' + rand();
   function fn(name, body, opts) {
     opts = opts || {};
@@ -176,7 +177,8 @@
     }
     var hd = { 'content-type': 'application/json' };
     var t = auth.token(); if (t) hd.authorization = 'Bearer ' + t;
-    return fetch('/__pn/fn/' + name + sub + qs, { method: method, headers: hd, body: (method === 'GET' || method === 'HEAD' || body === undefined) ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }).then(parse);
+    // اتّصالٌ مشفّرٌ مباشر بخادم الدوالّ (بلا وسيط) — يتحقّق هو من مفتاح الدخول ومن التطبيق
+    return fetch(FN_BASE + '/fn/' + SLUG + '/' + name + sub + qs, { method: method, headers: hd, body: (method === 'GET' || method === 'HEAD' || body === undefined) ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }).then(parse);
   }
 
   /* ---------- زرّ دخولٍ جاهز بهويّة PalNovaa ---------- */
