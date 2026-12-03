@@ -6,7 +6,7 @@ import PostCard, { Avatar } from './community/PostCard';
 import Composer, { CodeEditor } from './community/Composer';
 import AdminPanel from './community/AdminPanel';
 import { Icon, KINDS, KIND } from './community/kinds';
-import { api, ago } from './community/api';
+import { api, ago, isFullDoc } from './community/api';
 import './PalNovaaCommunity.css';
 
 /* ============================================================================
@@ -40,7 +40,7 @@ function Playground({ post, onClose, onSaved, toast }) {
         setBusy(false);
     };
     const download = () => {
-        const html = `<!doctype html>\n<html lang="ar">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${(post.title || 'PalNovaa').replace(/</g, '')}</title>\n<style>\n${code.css}\n</style>\n</head>\n<body>\n${code.html}\n<script>\n${code.js}\n</script>\n</body>\n</html>\n`;
+        const html = isFullDoc(code) ? code.html : `<!doctype html>\n<html lang="ar">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${(post.title || 'PalNovaa').replace(/</g, '')}</title>\n<style>\n${code.css}\n</style>\n</head>\n<body>\n${code.html}\n<script>\n${code.js}\n</script>\n</body>\n</html>\n`;
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
         a.download = `${(post.title || 'design').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)}.html`;

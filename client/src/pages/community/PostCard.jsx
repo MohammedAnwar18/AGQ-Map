@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon, KindBadge, fileExt, fmtSize, isImage, isPdf, isVideo, usePreviewView, PreviewControls } from './kinds';
-import { api, ago, hostOf, buildDoc } from './api';
+import { api, ago, hostOf, buildDoc, isFullDoc } from './api';
 
 /* نصٌّ بروابطَ قابلةٍ للنقر وأسطرٍ محفوظة — بلا HTML من المستخدم أبداً */
 export function RichText({ text, className = 'pnc-text' }) {
@@ -118,24 +119,43 @@ function Files({ files, big }) {
 /* الواجهةُ الأماميّة: عرضٌ حيٌّ في إطارٍ معزول (بلا allow-same-origin)، والكود، وملعبٌ للتعديل */
 export function FrontendView({ post, onOpenPlayground }) {
     const [tab, setTab] = useState('preview');
+    const [max, setMax] = useState(false);                 // المعاينةُ بملء الشاشة
     const code = post.meta?.code || {};
-    const langs = [['html', 'HTML'], ['css', 'CSS'], ['js', 'JS']].filter(([k]) => (code[k] || '').trim());
+    const full = isFullDoc(code);
+    const langs = [['html', full ? 'index.html' : 'HTML'], ['css', 'CSS'], ['js', 'JS']].filter(([k]) => (code[k] || '').trim());
     const [lang, setLang] = useState(langs[0]?.[0] || 'html');
     const [view, setView] = usePreviewView();
-    return (
-        <div className="pnc-fe">
+    const doc = useMemo(() => buildDoc(code, view), [code, view]);
+    useEffect(() => {
+        if (!max) return undefined;
+        const onEsc = (e) => { if (e.key === 'Escape') setMax(false); };
+        window.addEventListener('keydown', onEsc);
+        return () => window.removeEventListener('keydown', onEsc);
+    }, [max]);
+    const node = (
+        <div className={`pnc-fe${full ? ' is-full' : ''}${max ? ' is-max' : ''}`} role={max ? 'dialog' : undefined} aria-modal={max || undefined}>
             <div className="pnc-fe-bar">
-                <div className="pnc-seg">
-                    <button type="button" className={tab === 'preview' ? 'on' : ''} onClick={() => setTab('preview')}><Icon.eye size={15} /> العرض</button>
-                    <button type="button" className={tab === 'code' ? 'on' : ''} onClick={() => setTab('code')}><Icon.code size={15} /> الكود</button>
+                <div className="pnc-fe-tabs">
+                    <div className="pnc-seg">
+                        <button type="button" className={tab === 'preview' ? 'on' : ''} onClick={() => setTab('preview')}><Icon.eye size={15} /> العرض</button>
+                        <button type="button" className={tab === 'code' ? 'on' : ''} onClick={() => setTab('code')}><Icon.code size={15} /> الكود</button>
+                    </div>
+                    {full && <span className="pnc-fe-kind" dir="ltr" title="صفحة HTML كاملة تُعرض كما كُتبت">Full HTML</span>}
                 </div>
                 <div className="pnc-fe-tools">
-                    {tab === 'preview' && <PreviewControls view={view} set={setView} />}
-                    <button type="button" className="pnc-chip-btn" onClick={() => onOpenPlayground(post)}><Icon.edit size={15} /> عدّل وعاين</button>
+                    {tab === 'preview' && !full && <PreviewControls view={view} set={setView} />}
+                    {tab === 'preview' && (
+                        <button type="button" className="pnc-view-center" onClick={() => setMax((v) => !v)} title={max ? 'تصغير (Esc)' : 'ملء الشاشة'} aria-pressed={max}>
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                {max ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+                            </svg>
+                        </button>
+                    )}
+                    {!max && <button type="button" className="pnc-chip-btn" onClick={() => onOpenPlayground(post)}><Icon.edit size={15} /> عدّل وعاين</button>}
                 </div>
             </div>
             {tab === 'preview'
-                ? <iframe className="pnc-fe-frame" sandbox="allow-scripts" srcDoc={buildDoc(code, view)} title={post.title || 'معاينة'} loading="lazy" />
+                ? <iframe className="pnc-fe-frame" sandbox="allow-scripts" srcDoc={doc} title={post.title || 'معاينة'} loading="lazy" />
                 : (
                     <div className="pnc-fe-code">
                         <div className="pnc-fe-langs" dir="ltr">
@@ -147,6 +167,12 @@ export function FrontendView({ post, onOpenPlayground }) {
                 )}
         </div>
     );
+    // ملءُ الشاشة يُرسم على مستوى الصفحة (البطاقةُ تحوي تحويلاتٍ تحبس position:fixed)، ويبقى مكانُه في البطاقة محجوزاً.
+    if (max) {
+        const host = document.querySelector('.pnc') || document.body;
+        return <><div className="pnc-fe-hold" />{createPortal(node, host)}</>;
+    }
+    return node;
 }
 
 function Body({ post, onOpenPlayground }) {

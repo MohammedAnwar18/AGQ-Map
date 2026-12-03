@@ -72,8 +72,27 @@ const BG = {
 // تُحقن قبل CSS صاحب التصميم، فقواعدُه هو تغلب دائماً.
 const CENTER = 'body{margin:0;min-height:100vh;box-sizing:border-box;padding:24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;align-content:center;gap:16px}';
 
+/* صفحةُ HTML كاملة (تبدأ بـ <!DOCTYPE html> أو <html>) تُعرض كما هي حرفيّاً — مثل أمثلة MapLibre. */
+export const isFullDoc = (code) => /^\s*(<!--[\s\S]*?-->\s*)*(<!doctype\s+html|<html[\s>])/i.test(code?.html || '');
+
+// تحويلٌ بين الوضعين: الأجزاءُ الثلاثة ← صفحةٌ كاملة، والعكس (بأفضل جهد).
+export function partsToFull(code, title = 'PalNovaa') {
+    const c = code || {};
+    return `<!DOCTYPE html>\n<html lang="en">\n<head>\n    <meta charset="utf-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1">\n    <title>${String(title).replace(/</g, '')}</title>\n    <style>\n${c.css || ''}\n    </style>\n</head>\n<body>\n${c.html || ''}\n${(c.js || '').trim() ? `<script>\n${c.js}\n</script>\n` : ''}</body>\n</html>\n`;
+}
+export function fullToParts(html) {
+    const d = new DOMParser().parseFromString(html || '', 'text/html');
+    const css = [...d.querySelectorAll('style')].map((x) => x.textContent.trim()).join('\n\n');
+    const inline = [...d.querySelectorAll('script:not([src])')].filter((x) => x.type !== 'module');
+    const js = inline.map((x) => x.textContent.trim()).join('\n\n');
+    d.querySelectorAll('style').forEach((x) => x.remove()); inline.forEach((x) => x.remove());
+    const headRes = [...d.head.querySelectorAll('link[rel="stylesheet"], script[src]')].map((x) => x.outerHTML).join('\n');
+    return { html: `${headRes ? `${headRes}\n` : ''}${d.body.innerHTML.trim()}`, css, js };
+}
+
 export function buildDoc(code, view) {
     const c = code || {};
+    if (isFullDoc(c)) return c.html;
     const v = view || VIEW_DEFAULT;
     const base = `${BG[v.bg] || BG.dark}${v.center ? CENTER : ''}`;
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${base}</style><style>${c.css || ''}</style></head><body>${c.html || ''}<script>${(c.js || '').replace(/<\/script/gi, '<\/script')}<\/script></body></html>`;

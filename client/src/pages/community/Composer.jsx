@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon, KINDS, KIND, fileExt, fmtSize, isImage, usePreviewView, PreviewControls } from './kinds';
-import { api, uploadFile, buildDoc, hostOf } from './api';
+import { api, uploadFile, buildDoc, hostOf, isFullDoc, partsToFull, fullToParts } from './api';
 
 /* نافذةُ النشر: اختيارُ النوع ثمّ حقولُه. الملفّاتُ تُرفع لحظةَ اختيارها
    (إلى التخزين مباشرةً) فيكون زرُّ «انشر» سريعاً. */
@@ -13,8 +13,41 @@ const STARTER = {
     js: "document.querySelector('button').onclick = () => alert('مرحباً من PalNovaa Community');",
 };
 
+// مثالٌ جاهز لوضع «صفحة HTML كاملة»: خريطة MapLibre.
+const FULL_STARTER = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Display a map</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <style>
+        body { margin: 0; padding: 0; }
+        html, body, #map { height: 100%; }
+    </style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+    const map = new maplibregl.Map({
+        container: 'map',
+        style: 'https://demotiles.maplibre.org/style.json',
+        center: [35.2, 31.9],
+        zoom: 5
+    });
+    map.addControl(new maplibregl.NavigationControl());
+</script>
+</body>
+</html>
+`;
+
 export function CodeEditor({ code, setCode, height = 280 }) {
-    const [lang, setLang] = useState('html');
+    const full = isFullDoc(code);
+    const [lang0, setLang] = useState('html');
+    const lang = full ? 'html' : lang0;
+    const toFull = () => { if (!full) setCode({ html: (code.html || code.css || code.js).trim() ? partsToFull(code) : FULL_STARTER, css: '', js: '' }); };
+    const toParts = () => { if (full) setCode(fullToParts(code.html)); };
     const [view, setView] = usePreviewView();
     const [doc, setDoc] = useState(() => buildDoc(code, view));
     useEffect(() => { const t = setTimeout(() => setDoc(buildDoc(code, view)), 450); return () => clearTimeout(t); }, [code, view]);
@@ -26,18 +59,27 @@ export function CodeEditor({ code, setCode, height = 280 }) {
         requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = s + 2; });
     };
     return (
-        <div className="pnc-ide" style={{ '--ide-h': `${height}px` }}>
+        <div className={`pnc-ide${full ? ' is-full' : ''}`} style={{ '--ide-h': `${height}px` }}>
             <div className="pnc-ide-side">
+                <div className="pnc-ide-mode">
+                    <div className="pnc-seg" role="tablist" aria-label="نوع الكود">
+                        <button type="button" role="tab" aria-selected={!full} className={!full ? 'on' : ''} onClick={toParts}>HTML · CSS · JS</button>
+                        <button type="button" role="tab" aria-selected={full} className={full ? 'on' : ''} onClick={toFull}>صفحة HTML كاملة</button>
+                    </div>
+                    {full && <button type="button" className="pnc-ide-ex" onClick={() => setCode({ html: FULL_STARTER, css: '', js: '' })} title="استبدال الكود بمثال خريطة MapLibre"><Icon.map size={14} /> مثال خريطة</button>}
+                </div>
                 <div className="pnc-fe-langs" dir="ltr">
-                    {[['html', 'HTML'], ['css', 'CSS'], ['js', 'JS']].map(([k, l]) => (
-                        <button key={k} type="button" className={lang === k ? 'on' : ''} onClick={() => setLang(k)}>{l}</button>
-                    ))}
+                    {full
+                        ? <span className="pnc-ide-file">index.html</span>
+                        : [['html', 'HTML'], ['css', 'CSS'], ['js', 'JS']].map(([k, l]) => (
+                            <button key={k} type="button" className={lang === k ? 'on' : ''} onClick={() => setLang(k)}>{l}</button>
+                        ))}
                 </div>
                 <textarea className="pnc-ide-src" dir="ltr" spellCheck={false} value={code[lang]} onKeyDown={onKey}
                     onChange={(e) => setCode({ ...code, [lang]: e.target.value })} aria-label={`كود ${lang}`} />
             </div>
             <div className="pnc-ide-prev">
-                <div className="pnc-ide-prev-bar"><span><Icon.eye size={14} /> معاينةٌ حيّة</span><PreviewControls view={view} set={setView} /></div>
+                <div className="pnc-ide-prev-bar"><span><Icon.eye size={14} /> معاينةٌ حيّة</span>{!full && <PreviewControls view={view} set={setView} />}</div>
                 <iframe sandbox="allow-scripts allow-modals" srcDoc={doc} title="معاينة" />
             </div>
         </div>
@@ -151,7 +193,7 @@ export default function Composer({ open, initialKind, limits, onClose, onPosted,
                         )}
                         {kind !== 'cv' && (
                             <input className="pnc-in" value={f.title} onChange={set('title')} maxLength={140} dir="auto"
-                                placeholder={kind === 'project' ? 'اسمُ المشروع' : kind === 'frontend' ? 'عنوانُ التصميم' : kind === 'map' ? 'عنوانُ الخريطة (اختياريّ)' : 'العنوان (اختياريّ)'} required={titleReq} />
+                                placeholder={kind === 'project' ? 'اسمُ المشروع' : kind === 'frontend' ? 'عنوانُ التصميم أو المثال' : kind === 'map' ? 'عنوانُ الخريطة (اختياريّ)' : 'العنوان (اختياريّ)'} required={titleReq} />
                         )}
                         <textarea className="pnc-in" value={f.body} onChange={set('body')} rows={kind === 'post' ? 5 : 3} maxLength={8000} dir="auto"
                             placeholder={kind === 'post' ? 'اكتب ما تريد مشاركته…' : kind === 'cv' ? 'نبذةٌ قصيرة عنك (اختياريّ)' : 'وصفٌ أو تعليق (اختياريّ)'} />
