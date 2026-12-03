@@ -221,7 +221,10 @@ const server = http.createServer(async (req, res) => {
         log(slug, name, req.method, out.status, `${out.ms}ms`, out.error ? '· ' + out.error.slice(0, 80) : '');
         return send(res, out.status, { ...out.headers, 'x-pn-fn-ms': String(out.ms) }, out.body, cors);
     } catch (e) {
-        return jsonErr(res, e.status || 500, String(e.message || e).slice(0, 300), cors);
+        // أخطاءٌ مقصودة (status) تُعرض كما هي؛ والداخليّة (قاعدة بيانات…) تُسجَّل ولا تُكشف للزائر
+        if (e.status) return jsonErr(res, e.status, String(e.message || e).slice(0, 300), cors);
+        log('internal error', req.method, url.pathname, String(e.message || e).slice(0, 300));
+        return jsonErr(res, 500, 'خطأٌ داخليّ في خادم الدوالّ — أعد المحاولة بعد قليل', cors);
     }
 });
 
