@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { getImageUrl } from '../services/api';
 import useEngineBranding from '../hooks/useEngineBranding';
 import './PalNovaaEngine.css';
+import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
 // استوديو الخرائط الثابتة يُحمَّل عند الطلب فقط (MapLibre + jsPDF ثقيلان)
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
@@ -61,6 +62,7 @@ export default function PalNovaaEnginePage() {
   const [balance, setBalance] = useState(null);
   const [iframeErr, setIframeErr] = useState('');
   const [streamCode, setStreamCode] = useState('');
+  const [livePin, setLivePin] = useState(null);     // ملفٌّ ثبّته المستخدم أثناء الكتابة (null = تابِع ما يُكتب)
   const [liveDoc, setLiveDoc] = useState('');      // معاينةٌ تدريجيّة أثناء الكتابة
   const liveAt = useRef(0);
   const streamBufRef = useRef('');
@@ -348,7 +350,12 @@ export default function PalNovaaEnginePage() {
   useEffect(() => () => { clearTimeout(timerRef.current); clearTimeout(toastTimer.current); }, []);
 
   /* تمرير عرض الكود لأسفل أثناء الكتابة الحيّة (إحساس IDE) */
-  useEffect(() => { if (busy && codeScrollRef.current) codeScrollRef.current.scrollTop = codeScrollRef.current.scrollHeight; }, [streamCode, busy]);
+  // تمريرٌ تلقائيّ مع الكتابة — فقط إن كان المستخدم قرب الأسفل (لا ننتزع منه موضعاً اختاره)
+  const stickRef = useRef(true);
+  useEffect(() => {
+    const el = codeScrollRef.current;
+    if (busy && el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, [streamCode, busy]);
 
   /* autosave: بعد ضبط slug، كلّ تغيير كود يُحفَظ ويُنشَر وتُسجَّل نسخة */
   useEffect(() => {
@@ -577,7 +584,7 @@ export default function PalNovaaEnginePage() {
     setHtml(d.html); if (d.title) setTitle(d.title); if (d.summary) setSummary(d.summary);
     if (d.files && typeof d.files === 'object') setFiles(d.files); else if (!isEdit) setFiles(null);
     setDirty(true); if (d.balance) setBalance(d.balance); setTab('app'); setMobilePane('preview');
-    setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, progress: STEPS.length, state: 'done', stage: null, done: STAGES.map((g) => g.id), usage: d.usage, elapsed: d.elapsed, model: d.model } : x)));
+    setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, progress: STEPS.length, state: 'done', stage: null, done: STAGES.map((g) => g.id), usage: d.usage, elapsed: d.elapsed, model: d.model, totalMs: x.startAt ? Date.now() - x.startAt - (x.queueMs || 0) : null } : x)));
     const diffFailed = isEdit && (d.mode === 'files-noop' || (d.mode === 'diff' && !d.applied));
     const isDiff = d.mode === 'diff' || d.mode === 'files-diff';
     setMessages((m) => [...m, {
@@ -610,22 +617,31 @@ export default function PalNovaaEnginePage() {
 
   // معالجُ أحداث البناء — مشتركٌ بين البثّ المباشر ومهامّ الخلفيّة (نفس الصيغة)
   const makeEvHandler = (bId, isEdit) => {
-    let acc = '';
+    let acc = '', firstDelta = true;
     return (ev) => {
-      if (ev.type === 'delta') { acc += ev.text || ''; scheduleStreamFlush(acc); }
+      if (ev.type === 'delta') {
+        acc += ev.text || ''; scheduleStreamFlush(acc);
+        if (firstDelta) { firstDelta = false; const t = Date.now(); setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, codeAt: t } : x))); }
+      }
       else if (ev.type === 'stage') {
         // مرحلةٌ حقيقيّة من الخادم: تُعلَّم السابقةُ منتهيةً وتُفتَح الحاليّة
         setMessages((m) => m.map((x) => {
           if (x.id !== `b${bId}`) return x;
           const i = STAGES.findIndex((g) => g.id === ev.id);
           const done = i > 0 ? STAGES.slice(0, i).map((g) => g.id) : [];
-          return { ...x, stage: ev.id, done, queue: 0 };
+          return { ...x, stage: ev.id, done, queue: 0, queueSince: null, queueMs: (x.queueMs || 0) + (x.queueSince ? Date.now() - x.queueSince : 0) };
         }));
       }
       else if (ev.type === 'queue') {
         // طابورُ البناء: ترتيبٌ حقيقيّ من الخادم (0 = جاء دورك)
         if (ev.position > 0) clearTimeout(timerRef.current);
-        setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, queue: ev.position > 0 ? ev.position : 0, queueWhy: ev.reason || '' } : x)));
+        const t = Date.now();
+        setMessages((m) => m.map((x) => {
+          if (x.id !== `b${bId}`) return x;
+          // وقتُ الانتظار في الطابور لا يُحسب من مدّة البناء
+          if (ev.position > 0) return { ...x, queue: ev.position, queueWhy: ev.reason || '', queueSince: x.queueSince || t };
+          return { ...x, queue: 0, queueSince: null, queueMs: (x.queueMs || 0) + (x.queueSince ? t - x.queueSince : 0) };
+        }));
       }
       else if (ev.type === 'think') { /* إشارةُ تفكيرٍ فقط — لا يُعرَض نصّه */ }
       else if (ev.type === 'plan') {
@@ -715,7 +731,7 @@ export default function PalNovaaEnginePage() {
 
   const runBuild = async (rawText, isEdit) => {
     if (busy || !rawText.trim()) return;
-    setBusy(true); setView('workspace'); setIframeErr('');
+    setBusy(true); setView('workspace'); setIframeErr(''); setLivePin(null); stickRef.current = true;
     if (!isEdit) setTitle(rawText.trim().slice(0, 48));
 
     const chipsSnap = isEdit ? [] : [...attached];
@@ -723,7 +739,7 @@ export default function PalNovaaEnginePage() {
     const bId = ++buildIdRef.current;
     setMessages((m) => [...m,
       { id: `u${bId}`, role: 'user', text: rawText.trim(), chips: chipsSnap, ds: dsSnap },
-      { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'think', done: [], think: '' },
+      { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'think', done: [], think: '', startAt: Date.now() },
     ]);
     setTab('app');
 
@@ -737,6 +753,10 @@ export default function PalNovaaEnginePage() {
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
     const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined };
+    // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
+    jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
+      .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })
+      .catch(() => {});
     try {
       // الأفضل: مهمّةٌ في الخلفيّة (تكمل لو أُغلقت الصفحة، بلا حدّ 300ث). إن لم يكن عاملٌ حيّ ⇒ البناء المباشر كما كان
       const j = await jpost('/engine/jobs', body).catch(() => null);
@@ -776,7 +796,7 @@ export default function PalNovaaEnginePage() {
     const bId = ++buildIdRef.current;
     setMessages([
       { id: `u${bId}`, role: 'user', text: j.title || '', chips: [], ds: [] },
-      { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'code', done: ['plan', 'skills', 'design'], think: '' },
+      { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'code', done: ['plan', 'skills', 'design'], think: '', startAt: j.status === 'done' ? null : Date.now() },
     ]);
     if (j.status === 'done') {
       try {
@@ -1959,6 +1979,7 @@ export default function PalNovaaEnginePage() {
                             </span>
                           </div>
                           {!finished && !errored && <div className="pn-build-bar"><span style={{ width: `${Math.max(6, pct)}%` }} /></div>}
+                          {!errored && <BuildEta m={m} streamLen={running ? streamCode.length : 0} />}
                           {running && m.queue > 0 && (
                             <div className="pn-queue" role="status">
                               <span className="pn-queue-dots"><i /><i /><i /></span>
@@ -2064,20 +2085,30 @@ export default function PalNovaaEnginePage() {
                 <div className={`pane ${tab === 'code' ? 'on' : ''}`}>
                   {((busy && streamCode) || html) ? (() => {
                     const streaming = busy && !!streamCode;
-                    const langOf = (n) => (n.endsWith('.css') ? 'css' : (n.endsWith('.js') || n.endsWith('.mjs')) ? 'javascript' : n.endsWith('.json') ? 'json' : 'xml');
+                    // أثناء الكتابة: ملفّاتٌ حقيقيّة تُستخرج من البثّ لحظيّاً (لا كتلةٌ خام ولا ملفّاتٌ وهميّة)
+                    const live = streaming ? parseLive(streamCode) : null;
                     const codeFiles = streaming
-                      ? [
-                          { name: 'index.html', lang: 'xml', code: streamCode },
-                          { name: 'styles.css', lang: 'css', code: '', pending: true },
-                          { name: 'app.js', lang: 'javascript', code: '', pending: true },
-                        ]
+                      ? live.files.map((f) => ({ name: f.name, lang: liveLang(f.name), code: f.code, done: f.done, hunks: f.hunks }))
                       : (files && typeof files === 'object' && Object.keys(files).length)
-                        ? Object.entries(files).map(([name, code]) => ({ name, lang: langOf(name), code: String(code) }))
+                        ? Object.entries(files).map(([name, code]) => ({ name, lang: liveLang(name), code: String(code) }))
                         : splitProjectFiles(html);
-                    const active = streaming ? codeFiles[0] : (codeFiles.find((f) => f.name === activeFile) || codeFiles[0]);
-                    let hi; try { hi = (hljsReady && window.hljs) ? window.hljs.highlight(active.code, { language: active.lang, ignoreIllegal: true }).value : escapeHtml(active.code); } catch { hi = escapeHtml(active.code); }
+                    if (streaming && !codeFiles.length) {
+                      return <div className="vs-prep"><span className="vs-writing" />يحضّر هيكل المشروع…</div>;
+                    }
+                    const following = streaming && (!livePin || !codeFiles.some((f) => f.name === livePin));
+                    const active = streaming
+                      ? (following ? (codeFiles.find((f) => f.name === live.current) || codeFiles[0]) : codeFiles.find((f) => f.name === livePin))
+                      : (codeFiles.find((f) => f.name === activeFile) || codeFiles[0]);
+                    const isWriting = streaming && active.name === live.current;
+                    let hi = '';
+                    if (!active.hunks) { try { hi = (hljsReady && window.hljs) ? window.hljs.highlight(active.code, { language: active.lang, ignoreIllegal: true }).value : escapeHtml(active.code); } catch { hi = escapeHtml(active.code); } }
                     const lines = Math.max(1, active.code.split('\n').length);
-                    const pick = (f) => { if (!f.pending) setActiveFile(f.name); };
+                    const pick = (f) => {
+                      if (streaming) { setLivePin(f.name === live.current ? null : f.name); stickRef.current = f.name === live.current; }
+                      else setActiveFile(f.name);
+                    };
+                    const totalChars = streaming ? codeFiles.reduce((n, f) => n + f.code.length, 0) : 0;
+                    const kfmt = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} ألف` : String(n));
                     return (
                       <div className="vscode">
                         <div className="vs-tree">
@@ -2098,28 +2129,61 @@ export default function PalNovaaEnginePage() {
                             )}
                           </div>
                           {codeFiles.map((f) => (
-                            <button key={f.name} className={`vs-file ${active.name === f.name ? 'on' : ''} ${f.pending ? 'pending' : ''}`} onClick={() => pick(f)}>
-                              <span className="vs-ic"><FileIcon name={f.name} /></span>{f.name}
-                              {streaming && f.name === 'index.html' && <span className="vs-writing" title="يكتب…" />}
+                            <button key={f.name} className={`vs-file ${active.name === f.name ? 'on' : ''} ${streaming && f.name === live.current ? 'writing' : ''}`} onClick={() => pick(f)} title={f.name}>
+                              <span className="vs-ic"><FileIcon name={f.name} /></span><span className="vs-fname">{f.name}</span>
+                              {streaming && (f.name === live.current ? <span className="vs-writing" title="يُكتب الآن" /> : f.done ? <span className="vs-done" title="اكتمل">✓</span> : null)}
                             </button>
                           ))}
                         </div>
                         <div className="vs-main">
                           <div className="vs-tabs">
                             {codeFiles.map((f) => (
-                              <button key={f.name} className={`vs-tab ${active.name === f.name ? 'on' : ''} ${f.pending ? 'pending' : ''}`} onClick={() => pick(f)}>
+                              <button key={f.name} className={`vs-tab ${active.name === f.name ? 'on' : ''}`} onClick={() => pick(f)}>
                                 <span className="vs-ic"><FileIcon name={f.name} /></span>{f.name}
+                                {streaming && f.name === live.current && <span className="vs-writing" />}
                               </button>
                             ))}
                           </div>
-                          <div className="vs-code" ref={codeScrollRef}>
-                            <div className="vs-gutter">{Array.from({ length: lines }, (_, i) => <span key={i}>{i + 1}</span>)}</div>
-                            <pre className="vs-pre"><code className="hljs" dangerouslySetInnerHTML={{ __html: hi + (streaming ? '<span class="vs-caret">▋</span>' : '') }} /></pre>
+                          {streaming && !following && (
+                            <button className="vs-follow" onClick={() => { setLivePin(null); stickRef.current = true; }}>
+                              <span className="vs-writing" />يُكتب الآن: <b dir="ltr">{live.current}</b> — تابِع الكتابة
+                            </button>
+                          )}
+                          <div className="vs-code" ref={codeScrollRef}
+                            onScroll={(e) => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
+                            {active.hunks ? (
+                              <div className="vs-diff" dir="ltr">
+                                <div className="vs-diff-h">تعديلاتٌ موضعيّة على <b>{active.name}</b> — {active.hunks.length} {active.hunks.length === 1 ? 'تعديل' : 'تعديلات'}</div>
+                                {active.hunks.map((h, i) => (
+                                  <div className="vs-hunk" key={i}>
+                                    <div className="vs-hunk-h">#{i + 1}{!h.done && streaming ? ' · يُكتب…' : ''}</div>
+                                    {h.search.split('\n').filter((l, j, arr) => l || j < arr.length - 1).map((l, j) => <div className="vs-del" key={'d' + j}><i>−</i>{l || ' '}</div>)}
+                                    {h.replace !== null && h.replace.split('\n').map((l, j) => <div className="vs-add" key={'a' + j}><i>+</i>{l || ' '}</div>)}
+                                    {!h.done && streaming && <span className="vs-caret">▋</span>}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <>
+                                <div className="vs-gutter">{Array.from({ length: lines }, (_, i) => <span key={i}>{i + 1}</span>)}</div>
+                                <pre className="vs-pre"><code className="hljs" dangerouslySetInnerHTML={{ __html: hi + (isWriting ? '<span class="vs-caret">▋</span>' : '') }} /></pre>
+                              </>
+                            )}
                           </div>
+                          {streaming && (
+                            <div className="vs-status">
+                              <span className="vs-st-live"><span className="vs-writing" />يكتب الآن <b dir="ltr">{live.current}</b></span>
+                              <span>{codeFiles.length} {codeFiles.length === 1 ? 'ملفّ' : 'ملفّات'}</span>
+                              <span>{lines.toLocaleString('en')} سطراً في هذا الملفّ</span>
+                              <span>{kfmt(totalChars)} حرف</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
-                  })() : (
+                  })() : busy ? (
+                    <div className="vs-prep"><span className="vs-writing" />يخطّط PalNovaa للمشروع… سيظهر الكود هنا ملفّاً ملفّاً وهو يُكتب</div>
+                  ) : (
                     <div className="code"><pre>— لا كود بعد —</pre></div>
                   )}
                 </div>

@@ -1061,21 +1061,26 @@ function streamHTTPS(url, body, headers, onEvent, timeoutMs = UPSTREAM_TIMEOUT) 
                 res.on('end', () => { try { const j = JSON.parse(e); reject(new Error(j?.error?.message || (typeof j?.error === 'string' ? j.error : '') || `upstream ${res.statusCode}: ${String(e).replace(/\s+/g, ' ').slice(0, 200)}`)); } catch { reject(new Error(`upstream ${res.statusCode}: ${String(e).replace(/\s+/g, ' ').slice(0, 200)}`)); } });
                 return;
             }
+            // SSE: نوحّد نهايات الأسطر أوّلاً — Gemini يفصل الأحداث بـ CRLF CRLF، وكان التقسيم على LF LF
+            // وحده يُسقط كلّ الأحداث بصمت فيتراجع البثّ إلى نداءٍ مخزَّن (الكود يصل دفعةً واحدة في النهاية).
             let buf = '';
+            const emit = (raw) => {
+                let ev = '', data = '';
+                raw.split('\n').forEach((ln) => {
+                    if (ln.startsWith('data:')) data += ln.slice(5).trim();
+                    else if (ln.startsWith('event:')) ev = ln.slice(6).trim();
+                });
+                if (data) onEvent(ev, data);
+            };
             res.setEncoding('utf8');
             res.on('data', (chunk) => {
-                buf += chunk; let idx;
+                buf = (buf + chunk).replace(/\r\n/g, '\n'); let idx;
                 while ((idx = buf.indexOf('\n\n')) >= 0) {
                     const raw = buf.slice(0, idx); buf = buf.slice(idx + 2);
-                    let ev = '', data = '';
-                    raw.split('\n').forEach((ln) => {
-                        if (ln.startsWith('data:')) data += ln.slice(5).trim();
-                        else if (ln.startsWith('event:')) ev = ln.slice(6).trim();
-                    });
-                    if (data) onEvent(ev, data);
+                    emit(raw);
                 }
             });
-            res.on('end', resolve);
+            res.on('end', () => { if (buf.trim()) emit(buf.replace(/\r/g, '')); resolve(); });
             res.on('error', reject);
         });
         req.on('error', reject);
@@ -1186,7 +1191,8 @@ async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design,
             gContents.push({ role: 'user', parts: [{ text: CONTINUE_MSG }] });
         }
         if (full.trim()) return { text: full.trim(), usage };
-    } catch { /* نتراجع أدناه */ }
+        console.warn('engine: gemini stream returned empty — falling back to buffered call');
+    } catch (e) { console.warn('engine: gemini stream failed — falling back to buffered call:', String(e && e.message || e).slice(0, 300)); }
     const r = await callModel(KEY, prompt, currentHtml, skillsCtx, design);
     if (r.text) onDelta(r.text);
     return r;
@@ -1350,6 +1356,7 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
    بنفس المنطق والجودة. يرسل الأحداث عبر send() فقط، ولا يعرف كيف تُوصَل للمستخدم.
    ctx: { ident, metered, acct, reqIdent? } */
 async function runBuildPipeline(b, ctx, send) {
+    const tStart = Date.now();
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');
@@ -1462,7 +1469,7 @@ async function runBuildPipeline(b, ctx, send) {
         await insight.record({ kind: 'build', ok: true, ident, model: MODEL_NAME, slug: b.slug,
             mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
-            issues: Array.isArray(issues) ? issues.length : 0 });
+            issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, files: out.files || null });
         return;
     } catch (err) {
@@ -1521,6 +1528,15 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
     } finally {
         if (slot?.release) slot.release();
     }
+});
+
+// GET /api/engine/eta?edit=0|1&expanded=0|1 — الوقت المتوقّع للبناء (من بناءاتٍ حقيقيّة مشابهة)
+router.get('/eta', async (req, res) => {
+    try {
+        const v = await insight.estimate({ isEdit: req.query.edit === '1', expanded: req.query.expanded === '1' });
+        res.setHeader('Cache-Control', 'public, max-age=120');
+        return res.json({ ok: true, ...v });
+    } catch { return res.json({ ok: true, ms: 60000, chars: 9000, samples: 0, source: 'default' }); }
 });
 
 /* ============================ مهامّ البناء في الخلفيّة ============================

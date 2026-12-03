@@ -44,6 +44,8 @@ function ensure() {
                     sig         TEXT,
                     created_at  TIMESTAMPTZ DEFAULT now()
                 );`);
+            await pool.query('ALTER TABLE engine_events ADD COLUMN IF NOT EXISTS total_ms INTEGER;');    // مدّة البناء كاملةً (لا مرحلة الكود وحدها)
+            await pool.query('ALTER TABLE engine_events ADD COLUMN IF NOT EXISTS out_chars INTEGER;');   // حجم الناتج — لتقدير التقدّم أثناء الكتابة
             await pool.query('CREATE INDEX IF NOT EXISTS idx_engine_events_at ON engine_events(created_at DESC);');
             await pool.query('CREATE INDEX IF NOT EXISTS idx_engine_events_sig ON engine_events(kind, ok, sig);');
         })().catch((e) => {
@@ -87,8 +89,8 @@ async function record(ev) {
         await pool.query(
             `INSERT INTO engine_events
                (kind, ok, slug, ident_hash, model, mode, expanded, is_edit, geoportal,
-                streamed, elapsed_ms, tok_in, tok_out, issues, message, sig)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+                streamed, elapsed_ms, tok_in, tok_out, issues, message, sig, total_ms, out_chars)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
             [String(ev.kind).slice(0, 20), !!ev.ok,
              ev.slug ? String(ev.slug).slice(0, 80) : null,
              hashIdent(ev.ident),
@@ -96,7 +98,7 @@ async function record(ev) {
              ev.mode ? String(ev.mode).slice(0, 40) : null,
              !!ev.expanded, !!ev.isEdit, !!ev.geoportal, !!ev.streamed,
              intOr(ev.elapsedMs), intOr(ev.tokIn), intOr(ev.tokOut), intOr(ev.issues, 0),
-             msg, signature(msg)]);
+             msg, signature(msg), intOr(ev.totalMs), intOr(ev.outChars)]);
     } catch (e) {
         console.warn('engineInsight: record failed:', e.message);
     }
@@ -167,4 +169,34 @@ async function summary(days = 7, limit = 12) {
     };
 }
 
-module.exports = { record, summary, signature };
+
+/* ---- الوقتُ المتوقّع للبناء ----
+   الوسيطُ (لا المتوسّط — لا تجرّه بناءاتٌ شاذّة) لبناءاتٍ ناجحةٍ مشابهة في آخر 30 يوماً:
+   جديد/تعديل × ملفٌّ واحد/موسّع. مع حجم الناتج المتوقّع لتقدير التقدّم أثناء الكتابة.
+   أقلّ من 3 عيّنات ⇒ قيمٌ افتراضيّة معقولة. ذاكرةٌ 5 دقائق لكلّ فئة. */
+const ETA_DEFAULTS = { 'new:0': [55000, 9000], 'new:1': [80000, 15000], 'edit:0': [22000, 1800], 'edit:1': [32000, 3500] };
+const etaCache = new Map();
+async function estimate({ isEdit, expanded }) {
+    const key = `${isEdit ? 'edit' : 'new'}:${expanded ? 1 : 0}`;
+    const c = etaCache.get(key);
+    if (c && Date.now() - c.at < 300000) return c.v;
+    let v = { ms: ETA_DEFAULTS[key][0], chars: ETA_DEFAULTS[key][1], samples: 0, source: 'default' };
+    try {
+        await ensure();
+        const r = await pool.query(`
+            SELECT COUNT(*)::int AS n,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY COALESCE(total_ms, elapsed_ms + 6000)) AS ms,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY out_chars) FILTER (WHERE out_chars IS NOT NULL) AS chars
+            FROM (SELECT total_ms, elapsed_ms, out_chars FROM engine_events
+                  WHERE kind = 'build' AND ok AND is_edit = $1 AND expanded = $2
+                    AND COALESCE(total_ms, elapsed_ms) BETWEEN 3000 AND 600000
+                    AND created_at > now() - interval '30 days'
+                  ORDER BY created_at DESC LIMIT 200) t`, [!!isEdit, !!expanded]);
+        const row = r.rows[0];
+        if (row && row.n >= 3 && row.ms) v = { ms: Math.round(row.ms), chars: Math.round(row.chars || v.chars), samples: row.n, source: 'history' };
+    } catch { /* القيم الافتراضيّة */ }
+    etaCache.set(key, { at: Date.now(), v });
+    return v;
+}
+
+module.exports = { estimate, record, summary, signature };

@@ -1672,3 +1672,42 @@
 .pne-root .pn-job-go { height: 32px; padding: 0 14px; border-radius: 9px; border: 0; cursor: pointer; font: inherit; font-weight: 700; font-size: .82rem; color: #1a0f06; background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
 .pne-root .pn-job-x { width: 26px; height: 26px; border-radius: 7px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 1.05rem; }
 .pne-root .pn-job-x:hover { color: var(--text); background: var(--surface-2); }
+
+/* ── الكتابة الحيّة: ملفّاتٌ حقيقيّة، تعديلاتٌ واضحة، وشريط حالة ── */
+.pne-root .vs-prep{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:100%;min-height:220px;padding:20px;direction:rtl;text-align:center;color:var(--muted);font-size:13px;background:#0d1013;border-radius:inherit}
+.pne-root .vs-fname{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pne-root .vs-file.writing{color:var(--text)}
+.pne-root .vs-file.writing .vs-fname{color:var(--accent-2)}
+.pne-root .vs-done{margin-inline-start:auto;color:var(--ok);font-size:11px;font-family:var(--sans);flex:none}
+.pne-root .vs-tab .vs-writing{margin-inline-start:4px}
+.pne-root .vs-follow{display:flex;align-items:center;gap:8px;flex:none;width:100%;padding:7px 12px;border:0;border-bottom:1px solid var(--accent-line);background:var(--accent-soft);color:var(--text-2);font-size:12px;cursor:pointer;text-align:start;direction:rtl}
+.pne-root .vs-follow b{font-family:var(--mono);color:var(--accent-2);font-weight:600}
+.pne-root .vs-follow:hover{color:var(--text)}
+.pne-root .vs-follow .vs-writing{margin:0}
+.pne-root .vs-status{display:flex;align-items:center;gap:14px;flex:none;padding:5px 12px;border-top:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:11.5px;direction:rtl;overflow-x:auto;white-space:nowrap}
+.pne-root .vs-status b{font-family:var(--mono);color:var(--text-2);font-weight:600}
+.pne-root .vs-st-live{display:inline-flex;align-items:center;gap:7px;color:var(--text-2)}
+.pne-root .vs-st-live .vs-writing{margin:0}
+.pne-root .vs-diff{flex:1;padding:12px 14px;font-family:var(--mono);font-size:12.5px;line-height:1.6;min-width:0}
+.pne-root .vs-diff-h{direction:rtl;font-family:var(--sans);color:var(--muted);font-size:12px;margin-bottom:10px}
+.pne-root .vs-diff-h b{font-family:var(--mono);color:var(--text-2)}
+.pne-root .vs-hunk{border:1px solid var(--line-2);border-radius:8px;overflow:hidden;margin-bottom:10px;background:#0b0e11}
+.pne-root .vs-hunk-h{padding:4px 10px;font-size:11px;color:var(--faint);background:var(--surface);border-bottom:1px solid var(--line)}
+.pne-root .vs-del,.pne-root .vs-add{display:flex;gap:10px;padding:0 10px;white-space:pre}
+.pne-root .vs-del{background:rgba(248,81,73,.10);color:#f2a4a0}
+.pne-root .vs-add{background:rgba(63,185,80,.11);color:#9fe3ab}
+.pne-root .vs-del i,.pne-root .vs-add i{font-style:normal;opacity:.7;flex:none;width:10px;user-select:none}
+.pne-root .vs-hunk .vs-caret{margin:2px 10px 4px}
+
+/* ── الوقت المتوقّع ── */
+.pne-root .pn-eta{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px;padding:8px 11px 11px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line);font-size:12.5px;color:var(--text-2);overflow:hidden}
+.pne-root .pn-eta b{color:var(--text);font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.pne-root .pn-eta small{color:var(--muted);font-size:11.5px}
+.pne-root .pn-eta-ic{font-size:13px;line-height:1}
+.pne-root .pn-eta-bar{position:absolute;inset-inline:0;bottom:0;height:3px;background:var(--line)}
+.pne-root .pn-eta-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width 1s linear}
+.pne-root .pn-eta.over{border-color:rgba(227,179,65,.35)}
+.pne-root .pn-eta.over .pn-eta-bar span{background:var(--warn)}
+.pne-root .pn-eta.wait{background:var(--accent-soft);border-color:var(--accent-line)}
+.pne-root .pn-eta.done{padding-bottom:8px;background:var(--ok-soft);border-color:rgba(61,179,126,.3)}
+.pne-root .pn-eta.done b{color:var(--ok)}
