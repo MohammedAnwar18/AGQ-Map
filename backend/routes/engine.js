@@ -427,6 +427,9 @@ async function getAccount(ident) {
         r = await pool.query('SELECT plan, allowance_micro, used_micro, period_end FROM engine_accounts WHERE ident=$1', [ident]);
     }
     let a = r.rows[0] || { plan: 'free', allowance_micro: FREE_MICRO, used_micro: 0, period_end: null };
+    // BIGINT يعود من pg نصّاً: بلا تحويلٍ صريح تصير «84700» >= «1000000» صحيحةً (مقارنة نصوص) فيُحجب
+    // مستخدمٌ لديه رصيد، وتصير الإضافةُ لصقاً («84700»+1234). نطبّع إلى أرقامٍ مرّةً هنا لكلّ المستهلكين.
+    a = { ...a, used_micro: Number(a.used_micro) || 0, allowance_micro: Number(a.allowance_micro) || 0 };
     // انتهاء اشتراك Pro → رجوعٌ لحصّة الخطّة المجانيّة
     if (a.plan === 'pro' && a.period_end && new Date(a.period_end).getTime() < Date.now()) {
         await pool.query(`UPDATE engine_accounts SET plan='free', allowance_micro=$2 WHERE ident=$1`, [ident, FREE_MICRO]);
