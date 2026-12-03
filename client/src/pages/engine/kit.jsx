@@ -224,7 +224,8 @@ export const SRC = {
   wms: { n: 'WMS / WFS', t: 'OGC', ctx: 'خدمة خرائط WMS/WFS' },
   gpkg: { n: 'GeoPackage', t: 'GPKG', ctx: 'ملفّ GeoPackage' },
 };
-export const MODES = ['تطبيق ويب', 'لوحة مؤشرات', 'أداة تحليل', 'خريطة قصّة'];
+export const MODES = ['تطبيق ويب', 'لوحة مؤشرات', 'أداة تحليل', 'خريطة قصّة', 'خريطة ثابتة'];
+export const STATIC_MODE = 'خريطة ثابتة';   // مُخرَجٌ للطباعة: PDF/PNG/JPG بمقاسات A/B
 export const CRS = ['EPSG:4326', 'EPSG:3857', 'EPSG:28191', 'EPSG:32636'];
 
 export const STEPS = [

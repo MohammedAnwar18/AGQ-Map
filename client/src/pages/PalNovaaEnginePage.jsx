@@ -1,12 +1,14 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getImageUrl } from '../services/api';
 import useEngineBranding from '../hooks/useEngineBranding';
 import './PalNovaaEngine.css';
+// استوديو الخرائط الثابتة يُحمَّل عند الطلب فقط (MapLibre + jsPDF ثقيلان)
+const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
 import {
-  APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensureGeoraster, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
+  APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensureGeoraster, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, STATIC_MODE, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
 } from './engine/kit';
 import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
@@ -35,6 +37,7 @@ export default function PalNovaaEnginePage() {
   /* مركز المستندات */
   const isAdmin = user?.role === 'admin';
   const [mode, setMode] = useState(MODES[0]);
+  const [staticReq, setStaticReq] = useState(null);   // { prompt, datasets } — يفتح استوديو الخرائط الثابتة
   const [crs, setCrs] = useState(CRS[0]);
 
   const [messages, setMessages] = useState([]);
@@ -708,7 +711,12 @@ export default function PalNovaaEnginePage() {
     } catch { showToast('تعذّر الاتصال بالخادم'); }
     finally { setEnhancing(false); }
   };
-  const sendHome = () => { if (prompt.trim()) { resetHeal(); runBuild(prompt, false); setPrompt(''); } };
+  const sendHome = () => {
+    if (!prompt.trim()) return;
+    // «خريطة ثابتة»: مُخرَجٌ للطباعة — يُخطّطها الذكاءُ ويرسمها الاستوديو بدقّة، لا تطبيقَ ويب
+    if (mode === STATIC_MODE) { setStaticReq({ prompt: prompt.trim(), datasets: [...datasets], key: Date.now() }); setPrompt(''); return; }
+    resetHeal(); runBuild(prompt, false); setPrompt('');
+  };
   const sendEdit = () => { if (prompt2.trim() && html) { resetHeal(); runBuild(prompt2, true); setPrompt2(''); } };
   const autoFix = () => { resetHeal(); const msg = iframeErr; setIframeErr(''); runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء.`, true); };
 
@@ -1534,7 +1542,7 @@ export default function PalNovaaEnginePage() {
                     </div>
                   )}
                   <textarea ref={homeTaRef} value={prompt} maxLength={4000}
-                    placeholder="صِف التطبيق الذي تريده… مثال: خريطةٌ لمساجد محافظة رام الله والبيرة، مع لوحة إحصاءاتٍ وفلترةٍ بالبلدة وتصدير CSV."
+                    placeholder={mode === STATIC_MODE ? 'صِف الخريطة المطبوعة… مثال: خريطةٌ للمدارس والمستشفيات في محافظة نابلس، على خلفيّةٍ فاتحة، بالشبكة الفلسطينيّة، مقاس A3 أفقي.' : 'صِف التطبيق الذي تريده… مثال: خريطةٌ لمساجد محافظة رام الله والبيرة، مع لوحة إحصاءاتٍ وفلترةٍ بالبلدة وتصدير CSV.'}
                     onChange={(e) => setPrompt(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendHome(); } }} rows={3} />
                   <div className="composer-bar">
@@ -1551,7 +1559,7 @@ export default function PalNovaaEnginePage() {
                       {enhancing ? 'يحسّن…' : 'تحسين'}
                     </button>
                     <span className="cmp-count">{prompt.length}/4000 · Enter</span>
-                    <button className="send build" disabled={!prompt.trim() || busy} title="ابنِ التطبيق" onClick={sendHome}>{Ico.send}<span>ابنِ التطبيق</span></button>
+                    <button className="send build" disabled={!prompt.trim() || busy} title={mode === STATIC_MODE ? 'أنشئ الخريطة' : 'ابنِ التطبيق'} onClick={sendHome}>{Ico.send}<span>{mode === STATIC_MODE ? 'أنشئ الخريطة' : 'ابنِ التطبيق'}</span></button>
                   </div>
                 </div>
                 <div className="hm-stats">
@@ -2170,6 +2178,12 @@ export default function PalNovaaEnginePage() {
         </div>
       )}
 
+      {staticReq && (
+        <Suspense fallback={<div className="sms-boot">يُحمَّل استوديو الخرائط…</div>}>
+          <StaticMapStudio key={staticReq.key} prompt={staticReq.prompt} attached={staticReq.datasets} library={myDatasets}
+            apiBase={API} authHeaders={authHeaders} onClose={() => setStaticReq(null)} />
+        </Suspense>
+      )}
       {/* نافذةُ الإعدادات حُذفت — صارت صفحةً كاملةً (view === 'settings'). */}
 
       {/* ============ سطح المكتب (تطبيق ويندوز فقط) ============ */}

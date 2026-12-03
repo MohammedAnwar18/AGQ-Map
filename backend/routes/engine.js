@@ -1240,6 +1240,69 @@ router.post('/enhance', optionalAuth, async (req, res) => {
     }
 });
 
+/* ============================ الخرائط الثابتة (للطباعة) ============================ */
+// الذكاءُ يخطّط فقط (JSON)، والرسمُ الدقيق يتمّ في المتصفّح بمحرّكٍ كارتوغرافيّ حتميّ.
+const STATIC_PRESET_IDS = ['places', 'schools', 'universities', 'hospitals', 'clinics', 'pharmacies', 'mosques', 'churches', 'government', 'police', 'fuel', 'hotels', 'heritage', 'tourism', 'shops', 'restaurants', 'bus', 'roads_major', 'roads', 'rivers', 'water', 'parks', 'forest', 'orchards', 'farmland', 'residential', 'industrial', 'buildings', 'cemeteries'];
+const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خريطةً مطبوعة (static/print map) احترافيّة. لا تكتب كوداً.
+أعِد كائن JSON واحداً فقط، بلا أيّ نصٍّ قبله أو بعده وبلا Markdown، بهذا الشكل (كلّ الحقول اختياريّة إلا title وarea وlayers):
+{
+ "lang": "ar" | "en",                       // لغة الخريطة = لغة طلب المستخدم ما لم يطلب غيرها
+ "title": "عنوانٌ كارتوغرافيّ دقيق وموجز (يذكر الموضوع والمكان)",
+ "subtitle": "سطرٌ فرعيّ وصفيّ قصير (السنة/النطاق) أو فارغ",
+ "area": "اسم منطقة الدراسة كما يفهمه Nominatim، مع الدولة. مثال: 'محافظة نابلس، فلسطين' أو 'Ramallah, Palestine'",
+ "areaLegend": "اسمُ حدود المنطقة في المفتاح، مثال: 'حدود محافظة نابلس'",
+ "mask": true,                               // تعتيمُ ما خارج المنطقة لإبرازها
+ "paper": { "size": "A4|A3|A2|A1|A0|B4|B3|B2|B1|B0", "orientation": "landscape|portrait" },  // اختر حسب شكل المنطقة وكثافة المحتوى
+ "basemap": "vector|light|satellite|hybrid|plain",   // light للخرائط الموضوعيّة الهادئة، satellite عند طلب صورة فضائيّة، plain للبيانات وحدها
+ "background": "#ffffff",                    // لون الخلفيّة عند plain
+ "grid": "none|wgs84|pal|both",              // pal = Palestine 1923 Grid (EPSG:28191) للخرائط الفلسطينيّة الهندسيّة/التخطيطيّة، both افتراضيّاً لفلسطين
+ "gridStyle": "ticks|lines|crosses",
+ "scale": 25000,                             // مقامُ مقياسٍ قياسيّ فقط إن طلبه المستخدم صراحةً، وإلا احذفه
+ "legendTitle": "مفتاح الخريطة",
+ "font": "Cairo|Tajawal|IBM Plex Sans Arabic|Noto Kufi Arabic|Noto Naskh Arabic|Amiri|Almarai|Readex Pro|Inter|Montserrat|Playfair Display",
+ "accent": "#E07B39",
+ "notes": "ملاحظةٌ منهجيّة قصيرة إن لزم",
+ "layers": [ ... حتى 8 طبقات مرتّبة من الأهمّ ... ]
+}
+كلّ طبقةٍ واحدةٌ من:
+ 1) طبقةٌ جاهزة من OpenStreetMap: { "preset": "<id>", "name": "الاسم في المفتاح", "color": "#rrggbb", "label": true|false }
+    المعرّفات المتاحة: ${STATIC_PRESET_IDS.join(', ')}
+ 2) بياناتُ المستخدم المرفقة: { "dataset": "<slug>", "name": "...", "color": "#rrggbb", "labelField": "<حقل>", "classifyField": "<حقل فئويّ للتلوين>" }
+ 3) محدِّدٌ مخصّص من OSM عند الحاجة فقط: { "osm": { "q": ["nwr[\\"amenity\\"=\\"library\\"]"] }, "kind": "point|line|polygon", "name": "...", "color": "#rrggbb" }
+قواعد الكارتوغرافيا التي يجب أن تلتزم بها:
+- ألوانٌ تقليديّة دلاليّة: المياه زرقاء، النبات أخضر، الصحّة أحمر، التعليم أزرق، الدين أخضر داكن، الطرق برتقاليّ/رماديّ؛ تباينٌ جيّد ولا ألوانٌ متقاربة لفئاتٍ مختلفة.
+- لا تُكثر الطبقات: ما يخدم موضوع الخريطة فقط؛ أضِف "places" (المدن والبلدات) مع label=true للسياق في الخرائط الإقليميّة، و"roads_major" للسياق في خرائط المدن.
+- التسمية (label) فقط حيث تكون مفيدةً ومقروءة (لا تُسمِّ مئات النقاط).
+- "buildings" فقط لمناطق صغيرة جدّاً (حيّ/بلدة).
+- استخدم بيانات المستخدم المرفقة دائماً إن وُجدت، واختر classifyField من حقولها الفئويّة إن ناسب.
+- الأسماء العربيّة سليمةٌ لغويّاً، والإنجليزيّة بأسلوب الخرائط الرسميّ.`;
+function parseJSONLoose(txt) {
+    const t = String(txt || '').replace(/^```[a-z]*\s*|\s*```$/gi, '').trim();
+    try { return JSON.parse(t); } catch { /* */ }
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch { /* */ } }
+    return null;
+}
+// POST /api/engine/staticmap/plan  { prompt, datasets:[{slug,name,kind,meta}] } → { ok, plan }
+router.post('/staticmap/plan', optionalAuth, async (req, res) => {
+    try {
+        const raw = (req.body?.prompt || '').toString().trim().slice(0, 2000);
+        if (!raw) return res.json({ ok: false, reason: 'empty' });
+        const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');
+        if (!KEY) return res.json({ ok: false, reason: 'missing_key' });
+        const ds = Array.isArray(req.body?.datasets) ? req.body.datasets.slice(0, 8) : [];
+        const dsTxt = ds.length ? '\n\nبياناتُ المستخدم المرفقة:\n' + ds.map((d) => `- slug=${String(d.slug).slice(0, 40)} · الاسم: ${String(d.name || '').slice(0, 80)} · النوع: ${String(d.kind || '')}` +
+            (d.meta ? ` · الهندسة: ${(d.meta.geometryTypes || []).join('/')} · الحقول: ${(d.meta.propertyKeys || []).slice(0, 25).join(', ')} · العدد: ${d.meta.featureCount || '?'}` : '')).join('\n') : '';
+        const out = await quickComplete(KEY, STATIC_MAP_SYS, `طلب المستخدم:\n${raw}${dsTxt}`, 1800);
+        const plan = parseJSONLoose(out);
+        if (!plan || typeof plan !== 'object') return res.json({ ok: false, reason: 'bad_plan' });
+        if (Array.isArray(plan.layers)) plan.layers = plan.layers.filter((l) => l && typeof l === 'object').slice(0, 12);
+        return res.json({ ok: true, plan });
+    } catch (err) {
+        return res.json({ ok: false, reason: String(err.message || 'error') });
+    }
+});
+
 /* ============================ التوليد (بثّ حيّ) ============================ */
 // POST /api/engine/generate-stream  (SSE) — نفس مدخلات /generate
 router.post('/generate-stream', optionalAuth, async (req, res) => {

@@ -1647,3 +1647,6 @@
 .pne-root .dk-foot{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:12px;border-top:1px solid var(--line);padding-top:12px}
 @media (max-width:640px){.pne-root .dk-filter{grid-template-columns:1fr 1fr}.pne-root .dk-proj{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.pne-root .dk-busy i{animation:none}}
+
+/* تحميلُ استوديو الخرائط الثابتة */
+.sms-boot { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: #0A0B0D; color: #B9BEC6; font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
