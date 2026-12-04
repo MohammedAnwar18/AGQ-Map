@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import DomainModal from './engine/DomainModal';
 import { getImageUrl } from '../services/api';
 import useEngineBranding from '../hooks/useEngineBranding';
 import './PalNovaaEngine.css';
@@ -2078,6 +2079,7 @@ export default function PalNovaaEnginePage() {
                 )}
                 <div className={`url ${slug ? 'live' : ''}`}><i /><span>{urlText}</span></div>
                 <button className="icon-btn" title="تنزيل HTML" onClick={downloadHtml} disabled={!html}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></svg></button>
+                <button className="btn pv-domain" title="اربط تطبيقك بدومينٍ خاصّ — ابحث، اشترِ، واربط" onClick={() => setModal('domain')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg><span>دومين</span></button>
                 <button className="btn pv-live" title="فتح الرابط الدائم للتطبيق المنشور" onClick={openLive} disabled={!slug}>{Ico.ext}<span>الفتح الدائم</span></button>
               </div>
               <div className="pv-body">
@@ -2374,6 +2376,9 @@ export default function PalNovaaEnginePage() {
           onAddLayer={async (name, content) => addDatasetResult(await uploadText(name, 'geojson', content))}
         />
       )}
+
+      {/* ============ MODAL: دومين خاص ============ */}
+      {modal === 'domain' && <DomainModal slug={slug} user={user} onClose={() => setModal(null)} toast={showToast} />}
 
       {/* ============ MODAL: POSTGIS ============ */}
       {modal === 'postgis' && (

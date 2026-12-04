@@ -1,0 +1,31 @@
+# بوّابة الدومينات — تخدم تطبيقات المحرّك على دومينات المستخدمين (data.palnovaa.com)
+# /etc/systemd/system/palnovaa-domain-gw.service
+[Unit]
+Description=PalNovaa domain gateway (custom domains for engine apps)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=palnovaa
+Group=palnovaa
+WorkingDirectory=/opt/palnovaa
+EnvironmentFile=/etc/palnovaa/engine-worker.env
+Environment=DGW_PORT=8092
+Environment=DGW_HOST=127.0.0.1
+ExecStart=/usr/bin/env node backend/domaingw/server.js
+Restart=always
+RestartSec=3
+MemoryMax=200M
+CPUQuota=50%
+Nice=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=palnovaa-domain-gw
+
+[Install]
+WantedBy=multi-user.target
