@@ -82,6 +82,15 @@ const CODE_KEY = (() => {
    الحُكمُ ينتقل من Claude إلى Gemini عبر موجز التصميم والمخطّط، فتُجمَع
    جودةُ الأوّل وسرعةُ الثاني. وكلٌّ يتدرّج للآخر إن غاب مفتاحُه. */
 const CLAUDE_TASKS = new Set(['plan', 'design', 'think']);
+/* ---- OpenAI للمراحل القصيرة ----
+   المخطّطُ وموجزُ التصميم وتحسينُ الوصف مُخرجاتٌ قصيرة (~300 توكِن) كثيفةُ الحُكم:
+   gpt-5.4-mini بلا تفكير ينهيها في ~3 ثوانٍ بجزءٍ من السنت، ويُفرّغ حصّةَ مفاتيح
+   الكود لكتابة الكود وحدها. لا يكتب الكود أبداً (سقفُ إخراجه وكلفتُه للطويل
+   ليسا في صالحنا هناك). إن غاب المفتاح أو فشل الطلب، نعود للمسار القديم بصمت. */
+const isOpenAIKey = (k) => /^sk-(proj|svcacct|admin)-/i.test((k || '').trim());
+const OPENAI_KEY = (() => { const k = (process.env.PALNOVAA_OPENAI_KEY || '').trim(); return isOpenAIKey(k) ? k : ''; })();
+const OPENAI_MODEL = (process.env.PALNOVAA_OPENAI_MODEL || 'gpt-5.4-mini').trim();
+const OPENAI_EFFORT = (process.env.PALNOVAA_OPENAI_EFFORT || 'none').trim();   // none|low|medium — لا نحتاج تفكيراً لموجزٍ قصير
 /* ---- مجموعةُ المفاتيح مع التبديل التلقائيّ ----
    مفاتيحُ إضافيّة (اختياريّة) مفصولةٌ بفواصل: PALNOVAA_GEMINI_KEYS / PALNOVAA_EXTRA_KEYS (غير Claude)
    وPALNOVAA_CLAUDE_KEYS. نوزّع الحمل بالتناوب، والمفتاحُ الذي يردّ «ازدحام/تجاوز حصّة» يُركَن
@@ -931,6 +940,7 @@ function pickProvider(KEY) {
     // يُستخدَم موديل البيئة فقط إن ناسب المزوّد، وإلّا موديلٌ افتراضيٌّ صالح — فيعمل أيّ مفتاحٍ مجّانيّ بمجرّد لصقه
     const pick = (re, def) => (envM && re.test(envM) ? envM : def);
     if (isClaudeKey(k)) return { kind: 'anthropic', url: 'https://api.anthropic.com/v1/messages', model: pick(/claude/i, 'claude-sonnet-5-5') };
+    if (isOpenAIKey(k)) return { kind: 'oai', openai: true, url: 'https://api.openai.com/v1/chat/completions', model: OPENAI_MODEL };
     if (USE_OAI) return { kind: 'oai', url: OAI_URL, model: OAI_MODEL };
     if (k.startsWith('sk-or-')) return { kind: 'oai', url: 'https://openrouter.ai/api/v1/chat/completions', model: pick(/\//, 'deepseek/deepseek-chat-v3-0324:free') };
     if (k.startsWith('gsk_')) return { kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', model: pick(/llama|mixtral|gemma|qwen|deepseek|gpt-oss/i, 'openai/gpt-oss-120b') };
@@ -1225,7 +1235,26 @@ async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design,
 }
 
 /* ---- نداءٌ خفيفٌ أحاديّ (لمحسّن الوصف ونحوه) عبر أيّ مزوّد ---- */
+/* عائلة GPT-5 ترفض max_tokens وtemperature؛ تقبل max_completion_tokens وreasoning_effort.
+   مهلةٌ قصيرة (30s) — فالمرحلة قصيرة، والعودة للمسار القديم أفضل من تعليق البناء. */
+async function openaiComplete(KEY, system, user, maxTokens) {
+    const body = { model: OPENAI_MODEL, messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+        max_completion_tokens: Math.max(256, maxTokens * 2) };   // هامشٌ إن فُعّل التفكير (توكِنزه تُحسَب من السقف)
+    if (/^(gpt-5|o\d)/i.test(OPENAI_MODEL) && OPENAI_EFFORT) body.reasoning_effort = OPENAI_EFFORT;
+    const data = await postJSON('https://api.openai.com/v1/chat/completions', body, { Authorization: `Bearer ${KEY}` }, 30000);
+    const out = (data?.choices?.[0]?.message?.content || '').trim();
+    if (!out) throw new Error('openai: empty');
+    return out;
+}
 async function quickComplete(KEY, system, user, maxTokens, fastModel) {
+    if (isOpenAIKey(KEY)) {
+        try { return await openaiComplete(KEY, system, user, maxTokens); }
+        catch (e) {   // رصيدٌ نفد / ازدحام / موديلٌ غير متاح ← المسار القديم بلا أن يشعر المستخدم
+            const alt = keyForTask('plan');
+            if (!alt || isOpenAIKey(alt)) throw e;
+            return quickComplete(alt, system, user, maxTokens, fastModel);
+        }
+    }
     const prov = pickProvider(KEY);
     if (prov.kind === 'anthropic') {
         const data = await postJSON(prov.url, { model: prov.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }, { 'x-api-key': KEY, 'anthropic-version': '2023-06-01' }, UPSTREAM_TIMEOUT);
@@ -1292,7 +1321,7 @@ router.post('/enhance', optionalAuth, async (req, res) => {
     try {
         const raw = (req.body?.prompt || '').toString().trim().slice(0, 2000);
         if (!raw) return res.json({ ok: false, reason: 'empty' });
-        const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('enhance');
+        const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('enhance'));
         if (!KEY) return res.json({ ok: false, reason: 'missing_key' });
         const out = (await quickComplete(KEY, ENHANCER_SYS, raw, 700) || '').trim().replace(/^```[a-z]*\n?|\n?```$/gi, '').trim();
         if (!out) return res.json({ ok: false, reason: 'empty_result' });
@@ -1386,7 +1415,7 @@ async function runBuildPipeline(b, ctx, send) {
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');
-    const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');
+    const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('plan'));
     if (!prompt) { send({ type: 'error', reason: 'empty prompt' }); return; }
     if (!KEY) { send({ type: 'error', reason: 'missing_key' }); return; }
     const { ident, metered, acct } = ctx;
@@ -1666,7 +1695,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
 
     // المفاتيح من الخادم حصراً — لا يُقبل أيّ مفتاحٍ من المتصفّح.
     let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');          // التصميم وكتابة الكود (قد يتبدّل عند الازدحام)
-    const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');   // المخطّط
+    const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('plan'));   // المخطّط
     if (!KEY) return res.json({ ok: false, reason: 'missing_key', model: MODEL_NAME });
 
     // التقنين بالكلفة: يُحسَب فقط على المفتاح المشترك (لا على مفتاح المستخدم الخاصّ)
@@ -2922,6 +2951,7 @@ router.get('/insights', authenticateToken, isAdmin, async (req, res) => {
 // أدواتُ الجلب الآمنة (حماية SSRF) لمساراتٍ أخرى — المجتمعُ يعاين بها الروابط
 router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
+router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
 router._build = { runBuildPipeline, getAccount, ensureTable };
 module.exports = router;
