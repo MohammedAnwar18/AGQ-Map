@@ -40,6 +40,21 @@ const readTime = (p) => { const m = minsOf(p); return m === 1 ? 'دقيقة وا
 const wasEdited = (p) => p.updated - p.created > 60e3;
 const short = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
+/* التوثيقُ العلميّ — منشوراتٌ بمعرّفٍ رقميٍّ دائم (DOI). لإضافة منشورٍ جديد يكفي عنصرٌ هنا. */
+const PUBLICATIONS = [{
+    title: 'PalNovaa Engine – AI-Powered Geospatial Application Development Engine',
+    kind: 'Technical Report',
+    venue: 'Zenodo',
+    authors: 'Mohammed Housheya',
+    year: 2026,
+    date: '2026-12-04',
+    doi: '10.5281/zenodo.24848059',
+    url: 'https://zenodo.org/records/24848059',
+    license: 'CC BY 4.0',
+    abstract: 'ورقةٌ تقنيّة تصف المحرّك: خطَّ البناء الوكيليّ متعدّد النماذج (تخطيط، تصميم، كتابة كود، مراجعة جودة)، وقدراتِه الجغرافيّة، ومصادرَ البيانات، ونموذجَ النشر المعزول.',
+}];
+const citeOf = (x) => `${x.authors.split(' ').slice(-1)[0]}, ${x.authors[0]}. (${x.year}). ${x.title} [${x.kind}]. ${x.venue}. https://doi.org/${x.doi}`;
+
 const Icon = ({ n, style }) => (
     <svg className="i" style={style} aria-hidden="true"><use href={`#fdr-${n}`} /></svg>
 );
@@ -313,6 +328,11 @@ export default function FounderPage() {
         try { await navigator.clipboard.writeText(P.email || ''); say('تم نسخ البريد'); }
         catch { say(P.email || ''); }
     };
+    const copyCite = async (x) => {
+        const c = citeOf(x);
+        try { await navigator.clipboard.writeText(c); say('تم نسخ الاقتباس'); }
+        catch { say(c); }
+    };
 
     /* ما بعد الحفظ/الحذف: نُحدّث القائمةَ محلّيّاً بدل إعادة جلبِ كلّ شيء */
     const onSaved = (p, isNew) => {
@@ -377,6 +397,7 @@ export default function FounderPage() {
                         <a href="/founder" className={view === 'home' ? 'on' : ''} onClick={jump('home')}>الرئيسية</a>
                         <a href="/founder#about" onClick={jump('about')}>عنّي</a>
                         {P.showProject !== false && <a href="/founder#project" onClick={jump('project')}>المشروع</a>}
+                        <a href="/founder#research" onClick={jump('research')}>التوثيق</a>
                         <a href="/founder#contact" onClick={jump('contact')}>تواصل</a>
                         <a href="/founder/blog" className="blog" onClick={go('/founder/blog')}>المدونة</a>
                     </nav>
@@ -520,6 +541,48 @@ export default function FounderPage() {
                             </div>
                         </section>
                     )}
+
+                    <section className="band" id="research">
+                        <div className="wrap">
+                            <div className="sh rv"><div>
+                                <span className="tag">التوثيق العلمي</span>
+                                <h2>منشورٌ علميٌّ موثّق</h2>
+                                <p>الورقةُ التقنيّة للمحرّك منشورةٌ على Zenodo، المستودعِ العلميّ المفتوح التابع لـ CERN، بمعرّفٍ رقميٍّ دائم (DOI) يجعلها قابلةً للاقتباس ومحفوظةً على المدى الطويل.</p>
+                            </div></div>
+                            {PUBLICATIONS.map((x) => (
+                                <article className="pub rv" key={x.doi}>
+                                    <a className="pub-doc" href={x.url} target="_blank" rel="noopener noreferrer" aria-label="افتح الورقة على Zenodo">
+                                        <div className="pub-page en">
+                                            <span className="pub-kind">{x.kind}</span>
+                                            <b>{x.title.split(' – ')[0]}</b>
+                                            <small>{x.title.split(' – ')[1] || ''}</small>
+                                            <i /><i /><i /><i className="s" />
+                                            <span className="pub-foot">{x.authors} · {x.year}</span>
+                                        </div>
+                                    </a>
+                                    <div className="pub-body">
+                                        <div className="pub-meta">
+                                            <span><Icon n="files" />{x.kind === 'Technical Report' ? 'ورقة تقنيّة' : x.kind}</span>
+                                            <span><Icon n="cal" /><span className="en">{x.date}</span></span>
+                                            <span><Icon n="book" />{x.venue}</span>
+                                        </div>
+                                        <h3 className="en">{x.title}</h3>
+                                        <p className="pub-auth en">{x.authors}</p>
+                                        <p className="pub-abs">{x.abstract}</p>
+                                        <div className="pub-chips">
+                                            <a className="pub-doi en" href={`https://doi.org/${x.doi}`} target="_blank" rel="noopener noreferrer"><b>DOI</b>{x.doi}</a>
+                                            <span className="pub-chip en">{x.license}</span>
+                                            <span className="pub-chip en">Open Access</span>
+                                        </div>
+                                        <div className="cta">
+                                            <a className="btn" href={x.url} target="_blank" rel="noopener noreferrer"><Icon n="files" />اقرأ الورقة على Zenodo</a>
+                                            <button className="btn ghost" type="button" onClick={() => copyCite(x)}><Icon n="link" />نسخ الاقتباس</button>
+                                        </div>
+                                    </div>
+                                </article>
+                            ))}
+                        </div>
+                    </section>
 
                     <section className="band" id="contact">
                         <div className="wrap">

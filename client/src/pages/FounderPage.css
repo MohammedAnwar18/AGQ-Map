@@ -318,12 +318,37 @@
 .fdr .lback{display:inline-flex;align-items:center;gap:8px;margin-top:20px;font-size:14px;color:var(--mute);text-decoration:none}
 .fdr .otp{letter-spacing:.5em;text-align:center;font:600 22px "Space Grotesk";direction:ltr}
 
+/* ── التوثيق العلمي: ورقةٌ منشورة بمعرّف DOI ── */
+.fdr .pub{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(24px,4vw,56px);align-items:center;border:1px solid var(--line);border-radius:28px;padding:clamp(20px,3.4vw,44px);background:var(--soft)}
+.fdr .pub-doc{display:grid;place-items:center;padding:clamp(10px,2vw,26px);text-decoration:none;perspective:1200px}
+.fdr .pub-page{position:relative;width:min(320px,100%);aspect-ratio:1/1.32;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:26px 24px;display:flex;flex-direction:column;gap:9px;text-align:left;box-shadow:0 30px 60px -30px rgba(0,0,0,.45),10px 10px 0 -1px var(--bg),10px 10px 0 0 var(--line);transform:rotateY(-8deg) rotateZ(-1.5deg);transition:transform .5s cubic-bezier(.2,.7,.2,1),box-shadow .5s}
+.fdr .pub-doc:hover .pub-page{transform:none;box-shadow:0 36px 70px -30px rgba(0,0,0,.5),6px 6px 0 -1px var(--bg),6px 6px 0 0 var(--line)}
+.fdr .pub-kind{align-self:flex-start;font:700 10px "Space Grotesk";letter-spacing:.14em;text-transform:uppercase;padding:3px 8px;border:1px solid var(--ink);border-radius:999px}
+.fdr .pub-page b{font:700 clamp(20px,2.2vw,25px)/1.1 "Space Grotesk";margin-top:6px}
+.fdr .pub-page small{font:500 12.5px/1.45 "Space Grotesk";color:var(--mute);margin-bottom:8px}
+.fdr .pub-page i{display:block;height:6px;border-radius:3px;background:var(--line)}
+.fdr .pub-page i.s{width:58%}
+.fdr .pub-foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--line);font:500 11px "Space Grotesk";color:var(--mute)}
+.fdr .pub-meta{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--mute);margin-bottom:14px}
+.fdr .pub-meta>span{display:inline-flex;align-items:center;gap:7px}
+.fdr .pub-meta svg{width:16px;height:16px}
+.fdr .pub-body h3{font:700 clamp(22px,2.6vw,30px)/1.25 "Space Grotesk";text-align:right}
+.fdr .pub-auth{margin:10px 0 0;font-size:15px;color:var(--mute);text-align:right}
+.fdr .pub-abs{margin:16px 0 0;color:var(--mute);max-width:62ch}
+.fdr .pub-chips{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 26px}
+.fdr .pub-doi{display:inline-flex;align-items:center;gap:10px;padding-inline-end:13px;border:1.5px solid var(--ink);border-radius:999px;overflow:hidden;text-decoration:none;font:600 13.5px "Space Grotesk";transition:background .25s,color .25s}
+.fdr .pub-doi b{background:var(--ink);color:var(--inv);padding:6px 11px;letter-spacing:.06em}
+.fdr .pub-doi:hover{background:var(--ink);color:var(--inv)}
+.fdr .pub-chip{display:inline-flex;align-items:center;padding:6px 13px;border:1px solid var(--line);border-radius:999px;font:500 13px "Space Grotesk";color:var(--mute);background:var(--bg)}
+
 @media(max-width:900px){
   .fdr .hero .wrap,.fdr .about,.fdr .pgrid,.fdr .feat{grid-template-columns:minmax(0,1fr)}
   .fdr .hero .wrap{min-height:auto;padding-block:48px}
   .fdr .cards{grid-template-columns:minmax(0,1fr)}
   .fdr .bc{aspect-ratio:auto;min-height:190px}
   .fdr .feat .cv{min-height:220px}
+  .fdr .pub{grid-template-columns:minmax(0,1fr)}
+  .fdr .pub-page{transform:none;width:min(260px,100%)}
 }
 @media(max-width:600px){
   .fdr .facts{grid-template-columns:repeat(3,minmax(0,1fr))}
