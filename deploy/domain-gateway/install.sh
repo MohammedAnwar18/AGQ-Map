@@ -20,6 +20,11 @@ sleep 1
 curl -fsS http://127.0.0.1:8092/__health >/dev/null && echo "   ✓ البوّابة تعمل على 127.0.0.1:8092" || { echo "   ✗ البوّابة لا تستجيب — journalctl -u palnovaa-domain-gw"; exit 1; }
 
 echo "② Caddy: شهاداتٌ عند الطلب + موقعٌ جامعٌ للدومينات الخاصّة…"
+# caddy validate يعمل كـroot فينجح، لكنّ الخدمة تعمل كمستخدم caddy ولا تستطيع إنشاء
+# ملفّ السجلّ ⇒ يفشل reload. ننشئه مسبقاً بالمالك الصحيح.
+mkdir -p /var/log/caddy
+touch /var/log/caddy/domains.log
+chown caddy:caddy /var/log/caddy/domains.log 2>/dev/null || true
 if grep -q "127.0.0.1:8092/ask" "$CADDY"; then
   echo "   ✓ الإعداد موجودٌ مسبقاً"
 else
