@@ -643,6 +643,10 @@ export default function PalNovaaEnginePage() {
           return { ...x, queue: 0, queueSince: null, queueMs: (x.queueMs || 0) + (x.queueSince ? t - x.queueSince : 0) };
         }));
       }
+      else if (ev.type === 'review') {
+        // تقريرُ وكيل الجودة: ما أصلحه قبل التسليم (يُعرَض تحت المراحل)
+        setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, review: { fixed: Array.isArray(ev.fixed) ? ev.fixed : [], skipped: !!ev.skipped, after: ev.after || null } } : x)));
+      }
       else if (ev.type === 'think') { /* إشارةُ تفكيرٍ فقط — لا يُعرَض نصّه */ }
       else if (ev.type === 'plan') {
         setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, plan: ev.text || '' } : x)));
@@ -2002,6 +2006,12 @@ export default function PalNovaaEnginePage() {
                                   </div>
                                 );
                               })}
+                            </div>
+                          )}
+                          {finished && !errored && m.review && m.review.fixed && m.review.fixed.length > 0 && (
+                            <div className="pn-review" role="note">
+                              <div className="pn-review-h">{SICONS.review}<b>راجعتُ التطبيق وأصلحتُ قبل التسليم</b></div>
+                              <ul>{m.review.fixed.map((f, i) => <li key={i}>{f}</li>)}</ul>
                             </div>
                           )}
                         </div>

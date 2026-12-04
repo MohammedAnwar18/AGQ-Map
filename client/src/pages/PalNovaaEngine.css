@@ -874,6 +874,12 @@
 .pne-root .pn-stages{position:relative;display:flex;flex-direction:column;gap:1px;margin-top:12px;padding-inline-start:3px}
 /* خطُّ الربط الرأسيّ بين الأيقونات */
 .pne-root .pn-stages::before{content:"";position:absolute;inset-block:14px;inset-inline-start:13px;width:1.5px;background:linear-gradient(var(--line-2),transparent);border-radius:2px}
+/* تقريرُ وكيل الجودة — ما أُصلح قبل التسليم */
+.pne-root .pn-review{margin-top:12px;padding:10px 12px 10px 14px;border:1px solid var(--line);border-radius:11px;background:var(--accent-soft)}
+.pne-root .pn-review-h{display:flex;align-items:center;gap:7px;color:var(--accent);font-size:12.5px}
+.pne-root .pn-review-h b{color:var(--text);font-weight:600}
+.pne-root .pn-review ul{margin:7px 0 0;padding-inline-start:22px;display:flex;flex-direction:column;gap:3px}
+.pne-root .pn-review li{font-size:12.5px;line-height:1.6;color:var(--muted)}
 
 .pne-root .pn-stage{position:relative;display:flex;align-items:center;gap:11px;padding:7px 9px;border-radius:10px;
   animation:stageIn .32s cubic-bezier(.22,1,.36,1) both;transition:background .25s}

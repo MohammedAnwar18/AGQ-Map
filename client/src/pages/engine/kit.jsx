@@ -243,6 +243,7 @@ export const STAGES = [
   { id: 'skills',  t: 'المهارات',      m: 'اختيار الأدوات والمكتبات' },
   { id: 'design',  t: 'التصميم',       m: 'الألوان والخطّ والتخطيط' },
   { id: 'code',    t: 'بناء الكود',    m: 'كتابة الواجهة والمنطق' },
+  { id: 'review',  t: 'مراجعة الجودة', m: 'فحص المنطق والتصميم وإصلاحهما' },
   { id: 'test',    t: 'الاختبار',      m: 'فحص بنية المستند وسلامته' },
   { id: 'preview', t: 'المعاينة',      m: 'تشغيل التطبيق' },
 ];
@@ -258,7 +259,7 @@ export const SICONS = {
   code: <svg width="15" height="15" viewBox="0 0 24 24"><mask id="pnSicCode" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><g fill="#fff" stroke="#fff"><rect x="2" y="3.5" width="20" height="17" rx="4" /></g><g fill="#000" stroke="#000" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="m7 9.5 3 2.5-3 2.5" fill="none" /><path d="M12.5 15h4.5" /></g></mask><rect width="24" height="24" fill="currentColor" mask="url(#pnSicCode)" /></svg>,
   test: <svg width="15" height="15" viewBox="0 0 24 24"><mask id="pnSicTest" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><g fill="#fff" stroke="#fff"><path d="M12 2.25 4.5 5v6.1c0 4.75 3.15 8.9 7.5 10.65 4.35-1.75 7.5-5.9 7.5-10.65V5z" strokeWidth="1.4" strokeLinejoin="round" /></g><g fill="#000" stroke="#000" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="m8.5 12 2.4 2.4 4.6-4.9" fill="none" /></g></mask><rect width="24" height="24" fill="currentColor" mask="url(#pnSicTest)" /></svg>,
   preview: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path fill="currentColor" fillOpacity=".18" stroke="none" d="M2.6 12.6a1.5 1.5 0 0 1 0-1.2C4.3 7.7 7.9 5 12 5s7.7 2.7 9.4 6.4a1.5 1.5 0 0 1 0 1.2C19.7 16.3 16.1 19 12 19s-7.7-2.7-9.4-6.4z" /><path d="M2.6 12.6a1.5 1.5 0 0 1 0-1.2C4.3 7.7 7.9 5 12 5s7.7 2.7 9.4 6.4a1.5 1.5 0 0 1 0 1.2C19.7 16.3 16.1 19 12 19s-7.7-2.7-9.4-6.4z" /><circle cx="12" cy="12" r="3.25" /><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" /></svg>,
-  /* مرحلةٌ قديمةٌ لم تعد في STAGES — تُبقى بالأسلوب نفسِه تحسّباً لحدثٍ من الخادم */
+  /* مرحلةُ «مراجعة الجودة» — وكيلُ الجودة بعد كتابة الكود */
   review: <svg width="15" height="15" viewBox="0 0 24 24"><mask id="pnSicReview" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><g fill="#fff" stroke="#fff"><path d="M12 2.25 4.5 5v6.1c0 4.75 3.15 8.9 7.5 10.65 4.35-1.75 7.5-5.9 7.5-10.65V5z" strokeWidth="1.4" strokeLinejoin="round" /></g><g fill="#000" stroke="#000" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="m8.5 12 2.4 2.4 4.6-4.9" fill="none" /></g></mask><rect width="24" height="24" fill="currentColor" mask="url(#pnSicReview)" /></svg>,
 };
 

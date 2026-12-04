@@ -91,6 +91,12 @@ const isOpenAIKey = (k) => /^sk-(proj|svcacct|admin)-/i.test((k || '').trim());
 const OPENAI_KEY = (() => { const k = (process.env.PALNOVAA_OPENAI_KEY || '').trim(); return isOpenAIKey(k) ? k : ''; })();
 const OPENAI_MODEL = (process.env.PALNOVAA_OPENAI_MODEL || 'gpt-5.4-mini').trim();
 const OPENAI_EFFORT = (process.env.PALNOVAA_OPENAI_EFFORT || 'none').trim();   // none|low|medium — لا نحتاج تفكيراً لموجزٍ قصير
+/* ---- وكيلُ الجودة (المراجعة) ----
+   PALNOVAA_REVIEW: auto (الافتراضيّ: الـPro والمعقّد وما فيه أخطاء) | all | off */
+const agent = require('../engine-agent');
+const REVIEW_MODE = (process.env.PALNOVAA_REVIEW || 'auto').trim().toLowerCase();
+const REVIEW_BUDGET_MS = parseInt(process.env.PALNOVAA_REVIEW_BUDGET_MS, 10) || 420000;   // عاملُ الخلفيّة بلا سقف Vercel
+const isProAcct = (a) => !!a && a.plan === 'pro' && (!a.period_end || new Date(a.period_end).getTime() > Date.now());
 /* ---- مجموعةُ المفاتيح مع التبديل التلقائيّ ----
    مفاتيحُ إضافيّة (اختياريّة) مفصولةٌ بفواصل: PALNOVAA_GEMINI_KEYS / PALNOVAA_EXTRA_KEYS (غير Claude)
    وPALNOVAA_CLAUDE_KEYS. نوزّع الحمل بالتناوب، والمفتاحُ الذي يردّ «ازدحام/تجاوز حصّة» يُركَن
@@ -1419,6 +1425,17 @@ async function runBuildPipeline(b, ctx, send) {
     if (!prompt) { send({ type: 'error', reason: 'empty prompt' }); return; }
     if (!KEY) { send({ type: 'error', reason: 'missing_key' }); return; }
     const { ident, metered, acct } = ctx;
+    const isPro = !metered || isProAcct(acct);   // الأدمن/المفتاح الخاصّ يُعامَل كـPro
+    const userPrompt = prompt;                    // نصُّ المستخدم قبل الحقن — للمراجِع
+    /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
+       والكودُ الحاليّ مُخزّنٌ مؤقّتاً عنده فالكلفةُ معقولة. للـPro دائماً، ولإصلاح الأخطاء للجميع.
+       إن ازدحم Claude، حلقةُ التبديل أدناه تعود لمفاتيح الكود تلقائيّاً. */
+    const isHeal = /^التطبيق يُصدر خطأ JavaScript/.test(prompt);
+    let editor = 'code';
+    if (currentHtml && b.expanded !== true && !USE_OAI && CLAUDE_POOL.length && (isPro || isHeal)) {
+        const ck = nextKey('think');
+        if (isClaudeKey(ck)) { KEY = ck; editor = 'claude'; }
+    }
     try {
         const dsSlugs = Array.isArray(b.datasets) ? b.datasets.slice(0, 8).filter((s) => typeof s === 'string') : [];
         if (dsSlugs.length) {
@@ -1454,14 +1471,15 @@ async function runBuildPipeline(b, ctx, send) {
         // وهما مستقلّان ⇒ ننفّذهما بالتوازي فنكلّف أطولَهما لا مجموعَهما. والمخطّط
         // للطلبات المعقّدة وحدها، فلا يدفع الطلبُ البسيط ثمنَ نداءٍ لا يحتاجه.
         const fresh = !currentHtml;
-        let brief = null;
+        let brief = null, planText = null;
+        const complex = isComplexPrompt(prompt);
         if (fresh) {
             send({ type: 'stage', id: 'plan' });
             const [plan, d] = await Promise.all([
-                isComplexPrompt(prompt) ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
+                complex ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
                 designBrief(KEY_FAST, prompt),   // التصميم حُكمٌ ← مفتاح التفكير
             ]);
-            brief = d;
+            brief = d; planText = plan;
             if (plan) { prompt += '\n\n[مخطّطٌ تنفيذيّ التزِم به عند البناء:]\n' + plan; send({ type: 'think', text: plan }); }
         }
         send({ type: 'stage', id: 'skills' });
@@ -1495,7 +1513,6 @@ async function runBuildPipeline(b, ctx, send) {
                 KEY = nk;
             }
         }
-        send({ type: 'stage', id: 'test' });
         const elapsed = Date.now() - t0;
         if (looksLooped(text)) {
             await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
@@ -1514,8 +1531,38 @@ async function runBuildPipeline(b, ctx, send) {
                 message: 'الموديلُ لم يُخرِج مستنداً صالحاً (no_html)' });
             send({ type: 'error', reason: 'no_html' }); return;
         }
-        // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
         polishOut(out);
+
+        /* ③ وكيلُ الجودة: أدواتٌ حتميّة تفحص دائماً (بلا توكِنز)، والمراجِعُ الخبير
+           (Claude) يُستدعى حين يستحقّ: كلُّ بناءٍ جديدٍ للـPro، والمعقّدُ للجميع، وأيُّ
+           ناتجٍ فيه أخطاءٌ حتميّة. لا يُفسد شيئاً: صمّامُ أمانٍ يتراجع عن أيّ جولةٍ تُسيء. */
+        send({ type: 'stage', id: 'review' });
+        let review = null;
+        const changed = !(out.mode === 'diff' && !out.applied);
+        if (!expanded && out.html && changed) {
+            const obs0 = agent.inspectHtml(out.html, auditHtml);
+            const want = REVIEW_MODE === 'all'
+                || (REVIEW_MODE !== 'off' && (obs0.errors.length > 0 || (fresh && (isPro || complex))));
+            const rk = want && !USE_OAI && CLAUDE_POOL.length ? nextKey('think') : '';
+            const hardStart = ctx.reqStart || tStart;
+            const deadline = hardStart + (ctx.reqStart ? 300000 : REVIEW_BUDGET_MS) - 25000;   // نترك 25 ثانيةً للإنهاء
+            if (isClaudeKey(rk)) {
+                review = await agent.reviewLoop({ html: out.html, prompt: userPrompt, plan: planText, brief, key: rk,
+                    model: pickProvider(rk).model, deadline, rounds: 2, auditHtml, postJSON, parseSearchReplace, applyOneEdit });
+                if (review.applied) out.html = review.html;
+                for (const k of Object.keys(review.usage)) usage[k] = (usage[k] || 0) + review.usage[k];
+                if (review.error && isTransientErr(review.error)) markKeyBusy(rk);
+            } else {
+                review = { skipped: true, fixed: [], rounds: 0, applied: 0,
+                    before: { errors: obs0.errors.length, warnings: obs0.warnings.length },
+                    after: { errors: obs0.errors.length, warnings: obs0.warnings.length } };
+            }
+            send({ type: 'review', fixed: review.fixed, rounds: review.rounds, applied: review.applied,
+                before: review.before, after: review.after, skipped: !!review.skipped });
+        }
+
+        // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
+        send({ type: 'stage', id: 'test' });
         const issues = auditHtml(out.html);
         send({ type: 'audit', issues });
         send({ type: 'stage', id: 'preview' });
@@ -1525,7 +1572,8 @@ async function runBuildPipeline(b, ctx, send) {
         await insight.record({ kind: 'build', ok: true, ident, model: MODEL_NAME, slug: b.slug,
             mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
-            issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length });
+            issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
+            message: `editor=${editor}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, files: out.files || null });
         return;
     } catch (err) {
@@ -1539,6 +1587,7 @@ async function runBuildPipeline(b, ctx, send) {
 }
 
 router.post('/generate-stream', optionalAuth, async (req, res) => {
+    const reqStart = Date.now();   // ساعةُ Vercel تبدأ هنا (maxDuration 300s) — يشمل انتظارَ الطابور
     const b = req.body || {};
     const prompt = (b.prompt || '').toString().trim();
     const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');
@@ -1576,7 +1625,7 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
             return res.end();
         }
         if (slot.waitedMs > 1500) send({ type: 'queue', position: 0 });
-        await runBuildPipeline(b, { ident, metered, acct }, send);
+        await runBuildPipeline(b, { ident, metered, acct, reqStart }, send);
         return res.end();
     } catch (err) {
         send({ type: 'error', reason: String(err.message || 'error') });
