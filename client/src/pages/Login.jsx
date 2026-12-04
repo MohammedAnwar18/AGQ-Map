@@ -770,16 +770,16 @@ const Login = () => {
                     </div>
                     <div className="eng-apps-grid">
                         <Link to="/topologyapp" className="eng-app">
-                            <img className="eng-app-logo" src="/topology-app-icon.svg" alt="" width="64" height="64" loading="lazy" />
                             <div className="eng-app-body">
+                                <img className="eng-app-logo" src="/topology-app-icon.svg" alt="" width="64" height="64" loading="lazy" />
                                 <h3 lang="en" dir="ltr">PalNovaa <b>Topology</b></h3>
-                                <p>افحص طوبولوجيا المساحات والخطوط بقواعد ArcGIS على خريطة قمرٍ صناعيّ، أصلح الأخطاء، وصدّر بياناتك نظيفة.</p>
-                                <ul className="eng-app-tags"><li>مفتوح</li><li>بلا حساب</li><li>لا يحفظ شيئاً</li></ul>
+                                <p>افحص طوبولوجيا المساحات والخطوط بقواعد Esri، أصلح الأخطاء، وصدّر بياناتك.</p>
                             </div>
-                            <span className="eng-app-go">
-                                افتح التطبيق
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-                            </span>
+                            {/* لقطةٌ حقيقيّة من التطبيق داخل إطار متصفّح */}
+                            <div className="eng-app-shot" aria-hidden="true">
+                                <div className="eng-app-bar"><i /><i /><i /><span dir="ltr">palnovaa.com/topologyapp</span></div>
+                                <img src="/topology-app-preview.webp" alt="" width="1400" height="880" loading="lazy" decoding="async" />
+                            </div>
                         </Link>
                     </div>
                 </section>

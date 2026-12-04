@@ -1,5 +1,5 @@
 /* PalNovaa Topology — palnovaa.com/topologyapp
-   تطبيقُ ويبٍ مفتوح (بلا حساب) بُني بمحرّك بالنوفا: ارفع طبقاتك ← اختر قواعد ArcGIS للمساحات والخطوط ←
+   تطبيقُ ويبٍ مفتوح (بلا حساب) بُني بمحرّك بالنوفا: ارفع طبقاتك ← اختر قواعد Esri للمساحات والخطوط ←
    اكشف الأخطاء على خريطة قمرٍ صناعيّ ← أصلحها (فرديّاً أو دفعةً) ← صدّرها نظيفة.
    الخصوصيّة: لا رفع ولا حفظ. الملفّات تُقرأ في المتصفّح، والتحليل في Web Worker، وكلّ شيءٍ يزول بإغلاق الصفحة. */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,8 +14,6 @@ const COLORS = ['#38BDF8', '#A3E635', '#F472B6', '#FBBF24', '#A78BFA', '#34D399'
 const ERR = '#FF3B30', SEL = '#FFE14D', EXC = '#9CA3AF';
 const BASEMAPS = {
   sat: { label: 'قمر صناعيّ', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], attr: 'Imagery © Esri, Maxar, Earthstar Geographics', max: 19 },
-  light: { label: 'سادة فاتح', tiles: ['https://a.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}@2x.png', 'https://b.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}@2x.png'], attr: '© OpenStreetMap © CARTO', max: 20 },
-  dark: { label: 'سادة داكن', tiles: ['https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png', 'https://b.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png'], attr: '© OpenStreetMap © CARTO', max: 20 },
 };
 const EMPTY_FC = { type: 'FeatureCollection', features: [] };
 const GEOM_ICON = {
@@ -61,7 +59,7 @@ export default function TopologyApp() {
   const mapRef = useRef(null);
   const fcs = useRef({});
   const [mapReady, setMapReady] = useState(false);
-  const [basemap, setBasemap] = useState('sat');
+  const [basemap] = useState('sat');   // قمرٌ صناعيّ فقط
   const [layers, setLayers] = useState([]);
   const [rules, setRules] = useState([]);
   const [tol, setTol] = useState(0.001);
@@ -342,9 +340,6 @@ export default function TopologyApp() {
           لا يُحفظ شيء · كلّ المعالجة في متصفّحك
         </span>
         <div className="tpa-top-act">
-          <div className="tpa-seg" role="group" aria-label="خريطة الأساس">
-            {Object.entries(BASEMAPS).map(([k, b]) => <button key={k} className={basemap === k ? 'on' : ''} onClick={() => setBasemap(k)}>{b.label}</button>)}
-          </div>
           <button className="tpa-ibtn" onClick={undo} disabled={!canUndo || !!busy} title="تراجع عن آخر إصلاح">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14l-5-5 5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
             <span>تراجع</span>
@@ -394,7 +389,7 @@ export default function TopologyApp() {
                     <h4>كيف يعمل؟</h4>
                     <ol>
                       <li><b>ارفع</b> طبقة مساحات أو خطوط (ونقاط إن احتجتها لقواعد النقاط).</li>
-                      <li><b>اختر القواعد</b> — نفس قواعد ArcGIS للمساحات والخطوط.</li>
+                      <li><b>اختر القواعد</b> — نفس قواعد Esri للمساحات والخطوط.</li>
                       <li><b>تحقّق</b>: تظهر الأخطاء بالأحمر على الخريطة مع شرحٍ لكلٍّ منها.</li>
                       <li><b>أصلح</b> خطأً خطأً أو دفعةً واحدة، وتراجَع متى شئت.</li>
                       <li><b>صدّر</b> البيانات المصحّحة — ثمّ أغلق الصفحة ولا يبقى شيء.</li>
@@ -460,7 +455,7 @@ export default function TopologyApp() {
                 <details className="tpa-adv">
                   <summary>إعدادات الدقّة</summary>
                   <label className="tpa-f inline"><span>تسامح التجميع (م)</span><input type="number" min="0.0001" step="0.001" value={tol} onChange={(e) => setTol(Number(e.target.value) || 0.001)} /></label>
-                  <small>ما هو أقرب من هذه المسافة يُعدّ منطبقاً (مثل Cluster Tolerance في ArcGIS). الافتراضيّ 1 مم.</small>
+                  <small>ما هو أقرب من هذه المسافة يُعدّ منطبقاً (مثل Cluster Tolerance في Esri). الافتراضيّ 1 مم.</small>
                   <label className="tpa-f inline"><span>مسافة الإصلاح (م)</span><input type="number" min="0.01" step="0.5" value={fixDist} onChange={(e) => setFixDist(Number(e.target.value) || 1)} /></label>
                   <small>أقصى مسافةٍ للمدّ والالتقاط والقصّ عند إصلاح النهايات المعلّقة.</small>
                 </details>
@@ -576,9 +571,8 @@ export default function TopologyApp() {
             <div className="tpa-hero">
               <img src="/topology-app-icon.svg" alt="" width="84" height="84" />
               <h1 lang="en" dir="ltr">PalNovaa <i>Topology</i></h1>
-              <p>افحص طوبولوجيا المساحات والخطوط بقواعد ArcGIS، أصلح الأخطاء، وصدّر بياناتك نظيفة — مجّاناً وبلا حساب.</p>
+              <p>افحص طوبولوجيا المساحات والخطوط بقواعد Esri، أصلح الأخطاء، وصدّر بياناتك.</p>
               <button className="tpa-run" onClick={() => fileRef.current?.click()}>ارفع ملفّاً للبدء</button>
-              <small>🔒 لا يُرفع ملفّك لأيّ مكان — كلّ شيء يجري في متصفّحك</small>
             </div>
           )}
           {selErr && (

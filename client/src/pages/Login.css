@@ -908,23 +908,37 @@
     .eng-login .eng-com-bg i, .eng-login .eng-com-globe img { animation: none; }
 }
 
-/* ===== تطبيقاتٌ بُنيت بالمحرّك ===== */
-.eng-login .eng-apps { position: relative; direction: rtl; padding: clamp(56px, 8vw, 96px) clamp(18px, 5vw, 64px); }
-.eng-login .eng-apps-head { text-align: center; max-width: 640px; margin: 0 auto 34px; opacity: 0; transform: translateY(18px); transition: opacity 0.7s ease, transform 0.7s ease; }
+/* ===== تطبيقاتٌ بُنيت بالمحرّك — بطاقةٌ عريضة بعرض أقسام الصفحة: نصٌّ وشعار + لقطةٌ حيّة ===== */
+.eng-login .eng-apps { position: relative; direction: rtl; padding: 96px 24px; border-top: 1px solid rgba(233, 226, 218, 0.06); overflow: hidden; }
+.eng-login .eng-apps::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(60% 55% at 30% 60%, rgba(224, 123, 57, 0.13), transparent 70%); }
+.eng-login .eng-apps-head { position: relative; text-align: center; max-width: 640px; margin: 0 auto 44px; opacity: 0; transform: translateY(18px); transition: opacity 0.7s ease, transform 0.7s ease; }
 .eng-login .eng-apps-head h2 { margin: 10px 0 8px; color: var(--eng-cream); font-size: clamp(1.6rem, 3vw, 2.3rem); font-weight: 900; }
 .eng-login .eng-apps-head p { margin: 0; color: rgba(233, 226, 218, 0.62); font-size: 1rem; }
-.eng-login .eng-apps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 460px)); justify-content: center; gap: 20px; }
-.eng-login .eng-app { position: relative; display: flex; flex-direction: column; gap: 16px; padding: 24px; border-radius: 22px; text-decoration: none; color: var(--eng-cream);
-    background: linear-gradient(160deg, rgba(224, 123, 57, 0.12), rgba(42, 47, 55, 0.35) 55%, rgba(11, 13, 16, 0.6)); border: 1px solid rgba(233, 226, 218, 0.1);
-    box-shadow: 0 30px 70px -40px rgba(224, 123, 57, 0.55); opacity: 0; transform: translateY(24px); transition: opacity 0.7s ease 0.12s, transform 0.7s ease 0.12s, border-color 0.2s, box-shadow 0.25s; }
+.eng-login .eng-apps-grid { position: relative; width: min(1180px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+.eng-login .eng-app { display: grid; grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr); align-items: center; gap: clamp(28px, 4vw, 56px);
+    padding: clamp(24px, 3.4vw, 44px); border-radius: 28px; text-decoration: none; color: var(--eng-cream);
+    background: linear-gradient(135deg, rgba(224, 123, 57, 0.10), rgba(42, 47, 55, 0.32) 45%, rgba(18, 21, 26, 0.75));
+    border: 1px solid rgba(233, 226, 218, 0.09); box-shadow: 0 40px 90px -50px rgba(224, 123, 57, 0.6);
+    opacity: 0; transform: translateY(26px); transition: opacity 0.7s ease 0.12s, transform 0.7s ease 0.12s, border-color 0.25s, box-shadow 0.3s; }
 .eng-login .eng-apps.in .eng-apps-head, .eng-login .eng-apps.in .eng-app { opacity: 1; transform: none; }
-.eng-login .eng-app:hover { border-color: rgba(224, 149, 79, 0.55); box-shadow: 0 34px 80px -36px rgba(224, 123, 57, 0.8); }
-.eng-login .eng-app-logo { width: 64px; height: 64px; border-radius: 16px; display: block; filter: drop-shadow(0 12px 24px rgba(224, 123, 57, 0.45)); transition: transform 0.3s ease; }
+.eng-login .eng-app:hover { border-color: rgba(224, 149, 79, 0.45); box-shadow: 0 46px 100px -46px rgba(224, 123, 57, 0.85); }
+.eng-login .eng-app-body { display: flex; flex-direction: column; align-items: flex-start; }
+.eng-login .eng-app-logo { width: 72px; height: 72px; border-radius: 18px; display: block; margin-bottom: 22px; filter: drop-shadow(0 14px 28px rgba(224, 123, 57, 0.45)); transition: transform 0.35s ease; }
 .eng-login .eng-app:hover .eng-app-logo { transform: rotate(-6deg) scale(1.05); }
-.eng-login .eng-app-body h3 { margin: 0 0 8px; font-size: 1.35rem; font-weight: 800; text-align: right; }
+.eng-login .eng-app-body h3 { margin: 0 0 12px; font-size: clamp(1.5rem, 2.4vw, 2rem); font-weight: 900; letter-spacing: 0.2px; }
 .eng-login .eng-app-body h3 b { color: #E0954F; font-weight: 900; }
-.eng-login .eng-app-body p { margin: 0; color: rgba(233, 226, 218, 0.72); font-size: 0.96rem; line-height: 1.85; }
-.eng-login .eng-app-tags { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; }
-.eng-login .eng-app-tags li { font-size: 0.76rem; font-weight: 700; color: #E0954F; background: rgba(224, 149, 79, 0.1); border: 1px solid rgba(224, 149, 79, 0.28); padding: 4px 10px; border-radius: 999px; }
-.eng-login .eng-app-go { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; margin-top: 2px; padding: 11px 18px; border-radius: 12px; font-weight: 800; font-size: 0.92rem; color: #1A0D04; background: linear-gradient(135deg, #E0954F, #E07B39); transition: transform 0.18s ease; }
-.eng-login .eng-app:hover .eng-app-go { transform: translateX(-3px); }
+.eng-login .eng-app-body p { margin: 0; color: rgba(233, 226, 218, 0.72); font-size: clamp(1rem, 1.3vw, 1.12rem); line-height: 1.9; }
+.eng-login .eng-app-shot { position: relative; border-radius: 16px; overflow: hidden; background: #0E1115; border: 1px solid rgba(233, 226, 218, 0.12);
+    box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.4); transform: perspective(1400px) rotateY(-5deg); transform-origin: left center; transition: transform 0.5s ease; }
+.eng-login .eng-app:hover .eng-app-shot { transform: perspective(1400px) rotateY(0deg) translateY(-4px); }
+.eng-login .eng-app-bar { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; direction: ltr; background: #171B21; border-bottom: 1px solid rgba(233, 226, 218, 0.08); }
+.eng-login .eng-app-bar i { width: 9px; height: 9px; border-radius: 50%; background: rgba(233, 226, 218, 0.18); }
+.eng-login .eng-app-bar i:first-child { background: #E0954F; }
+.eng-login .eng-app-bar span { margin: 0 auto; font-size: 0.72rem; color: rgba(233, 226, 218, 0.5); background: rgba(233, 226, 218, 0.05); padding: 3px 14px; border-radius: 6px; transform: translateX(-14px); }
+.eng-login .eng-app-shot img { display: block; width: 100%; height: auto; }
+@media (max-width: 900px) {
+    .eng-login .eng-apps { padding: 64px 18px; }
+    .eng-login .eng-app { grid-template-columns: 1fr; gap: 26px; }
+    .eng-login .eng-app-shot { transform: none; }
+    .eng-login .eng-app:hover .eng-app-shot { transform: none; }
+}
