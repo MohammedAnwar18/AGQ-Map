@@ -385,6 +385,45 @@
     display: flex !important;
     justify-content: center !important;
 }
+/* زرّ GitHub — بنفس مقاس زرّ Google وشكله (حبّة في الموقع، مستطيل أبيض في واجهة المحرّك) */
+.github-btn-wrapper {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+}
+.github-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 40px;
+    max-width: 100%;
+    padding: 0 16px;
+    border: 0;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffffff;
+    background: #24292f;
+    transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+.github-btn.pill { width: 280px; border-radius: 20px; }
+.github-btn:hover:not(:disabled) { background: #32383f; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); }
+.github-btn:active:not(:disabled) { transform: scale(0.98); }
+.github-btn:disabled { opacity: 0.6; cursor: progress; }
+.github-btn svg { flex: none; }
+/* واجهة المحرّك: مطابقٌ لزرّ Google الأبيض المستطيل */
+.github-btn.rect {
+    width: 372px;
+    border-radius: 4px;
+    color: #1f1f1f;
+    background: #ffffff;
+    border: 1px solid #dadce0;
+    font-weight: 500;
+}
+.github-btn.rect:hover:not(:disabled) { background: #f8f9fa; box-shadow: 0 1px 3px rgba(60, 64, 67, 0.25); }
+
 /* ===================== واجهة محرّك بالنوفا (بورتفوليو مقسوم) ===================== */
 .eng-login {
     --eng-rust: #AE4E14;

@@ -17,6 +17,11 @@ router.post('/login', login);
 
 // تسجيل الدخول عبر Google
 router.post('/google', googleLogin);
+// GitHub — تدفّق OAuth (توجيهٌ ثمّ عودة)
+const { githubStart, githubCallback, githubEnabled } = require('../controllers/githubAuth');
+router.get('/github/enabled', githubEnabled);
+router.get('/github', githubStart);
+router.get('/github/callback', githubCallback);
 
 // التحقق من OTP
 router.post('/verify-otp', verifyOtp);

@@ -124,6 +124,40 @@ const Login = () => {
         }
     };
 
+    // ـــ GitHub: تدفّق OAuth بالتوجيه — نبدأ من نفس نطاق الموقع (حيث تُضبط كعكة الحماية ويعود GitHub) ـــ
+    const githubLogin = () => {
+        const base = /(^|\.)palnovaa\.com$/.test(window.location.hostname) ? `${window.location.origin}/api` : (import.meta.env.VITE_API_URL || '/api');
+        setLoading(true);
+        window.location.href = `${base}/auth/github?from=${encodeURIComponent(redirectTo)}`;
+    };
+    // يظهر زرّ GitHub فقط إن كان مضبوطاً على الخادم
+    const [ghOn, setGhOn] = useState(false);
+    useEffect(() => {
+        fetch(`${import.meta.env.VITE_API_URL || '/api'}/auth/github/enabled`).then((r) => r.json()).then((d) => setGhOn(!!d.enabled)).catch(() => {});
+    }, []);
+    // العودة من GitHub: #gh_token=… أو #gh_error=…
+    useEffect(() => {
+        const h = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+        const token = h.get('gh_token'), err = h.get('gh_error'), from = h.get('from');
+        if (!token && !err) return;
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        if (err) { setError(err); return; }
+        (async () => {
+            try {
+                setLoading(true);
+                const apiUrl = import.meta.env.VITE_API_URL || '/api';
+                const r = await fetch(`${apiUrl}/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
+                const d = await r.json();
+                if (!r.ok || !d.user) throw new Error();
+                markReturningVisitor();
+                login(d.user, token);
+                navigate((from && from.startsWith('/') && !from.startsWith('//')) ? from : redirectTo, { replace: true });
+            } catch {
+                setError('تعذّر إكمال الدخول عبر GitHub — حاول مجدّداً.');
+            } finally { setLoading(false); }
+        })();
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
     const handleGoogleError = () => {
         setError('فشلت عملية تسجيل الدخول بحساب جوجل');
     };
@@ -576,6 +610,12 @@ const Login = () => {
                                     width={fromEngine ? '372' : '280'}
                                 />
                             </div>
+                            {ghOn && <div className="github-btn-wrapper">
+                                <button type="button" className={`github-btn ${fromEngine ? 'rect' : 'pill'}`} onClick={githubLogin} disabled={loading}>
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg>
+                                    <span>المواصلة باستخدام GitHub</span>
+                                </button>
+                            </div>}
                         </div>
                     )}
                 </>
