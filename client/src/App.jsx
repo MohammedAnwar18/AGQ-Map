@@ -23,6 +23,7 @@ const PalNovaaEngineView = React.lazy(() => import('./pages/PalNovaaEngineView')
 const PalNovaaPayments = React.lazy(() => import('./pages/PalNovaaPayments'));
 const PalNovaaCommunity = React.lazy(() => import('./pages/PalNovaaCommunity'));
 const AppLogin = React.lazy(() => import('./pages/AppLogin'));   // PalNovaa Auth — دخول زوّار تطبيقات المحرّك
+const TopologyApp = React.lazy(() => import('./pages/TopologyApp'));   // تطبيقٌ مفتوح بُني بالمحرّك — بلا حساب ولا حفظ
 
 // تحميلٌ مسبقٌ هادئ للصفحات الأكثر زيارةً بعد اكتمال الصفحة — فيصير الانتقالُ إليها فوريّاً بلا انتظار تنزيل.
 if (typeof window !== 'undefined' && !navigator.connection?.saveData) {
@@ -124,7 +125,7 @@ function App() {
         window.addEventListener('offline', handleOffline);
 
         const isCustomInvitePath = window.location.pathname === '/walid-sheikha';
-        const isGeoportalPath = window.location.pathname.startsWith('/geoportal');
+        const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp');
         const delay = (isCustomInvitePath || isGeoportalPath) ? 0 : 3000;
 
         // Splash Screen Logic (3 Seconds)
@@ -173,6 +174,8 @@ function App() {
                         <Route path="/p/:slug" element={<PublishedView />} />
                         {/* عارض مشاريع محرّك بالنوفا — رابطٌ دائم عامّ، بلا حساب */}
                         <Route path="/pe/:slug" element={<PalNovaaEngineView />} />
+                        {/* PalNovaa Topology — تطبيقٌ عامّ بُني بمحرّك بالنوفا: فحصُ الطوبولوجيا وتصحيحها في المتصفّح */}
+                        <Route path="/topologyapp" element={<TopologyApp />} />
                         <Route path="/l/:slug" element={<DigitalLetterView />} />
                         <Route path="/enas-graduation" element={<GraduationEvent />} />
                         <Route path="/walid-sheikha" element={<WeddingInvite />} />

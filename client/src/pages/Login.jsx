@@ -57,6 +57,8 @@ const Login = () => {
     const [dlIn, setDlIn] = useState(false);
     const comRef = useRef(null);                      // قسمُ PalNovaa Community
     const [comIn, setComIn] = useState(false);
+    const appsRef = useRef(null);                     // قسمُ «تطبيقاتٌ بُنيت بالمحرّك»
+    const [appsIn, setAppsIn] = useState(false);
     const scrollToDemo = () => demoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     useEffect(() => {
         if (typeof IntersectionObserver === 'undefined') return;
@@ -65,7 +67,8 @@ const Login = () => {
         const b = mk(cardsRef.current, setCardsIn);
         const c = mk(dlRef.current, setDlIn);
         const d = mk(comRef.current, setComIn);
-        return () => { a?.disconnect(); b?.disconnect(); c?.disconnect(); d?.disconnect(); };
+        const e = mk(appsRef.current, setAppsIn);
+        return () => { a?.disconnect(); b?.disconnect(); c?.disconnect(); d?.disconnect(); e?.disconnect(); };
     }, [fromEngine]);
     // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك. تُجلب عند الفتح، ثمّ تُعاد كلّما عاد الزائر إلى التبويب —
     // فأيُّ تعديلٍ أو حذفٍ أو إخفاءٍ يجريه الأدمن يظهر دون إعادة تحميل الصفحة. فشلُ إعادة الجلب لا يمسح ما يظهر.
@@ -756,6 +759,29 @@ const Login = () => {
                         <div className="eng-demo-glow" aria-hidden="true" />
                     </div>
 
+                </section>
+
+                {/* تطبيقاتٌ بُنيت بمحرّك بالنوفا — مفتوحةٌ للجميع بلا حساب؛ كلّ بطاقةٍ شعارٌ ووصفٌ قصير ودخولٌ مباشر */}
+                <section className={`eng-apps ${appsIn ? 'in' : ''}`} ref={appsRef} aria-labelledby="eng-apps-t">
+                    <div className="eng-apps-head">
+                        <span className="eng-demo-kicker" lang="en" dir="ltr">Built with PalNovaa Engine</span>
+                        <h2 id="eng-apps-t">تطبيقاتٌ بُنيت بالمحرّك</h2>
+                        <p>أدواتٌ جاهزة ومفتوحة للجميع — بلا حساب وبلا تسجيل دخول.</p>
+                    </div>
+                    <div className="eng-apps-grid">
+                        <Link to="/topologyapp" className="eng-app">
+                            <img className="eng-app-logo" src="/topology-app-icon.svg" alt="" width="64" height="64" loading="lazy" />
+                            <div className="eng-app-body">
+                                <h3 lang="en" dir="ltr">PalNovaa <b>Topology</b></h3>
+                                <p>افحص طوبولوجيا المساحات والخطوط بقواعد ArcGIS على خريطة قمرٍ صناعيّ، أصلح الأخطاء، وصدّر بياناتك نظيفة.</p>
+                                <ul className="eng-app-tags"><li>مفتوح</li><li>بلا حساب</li><li>لا يحفظ شيئاً</li></ul>
+                            </div>
+                            <span className="eng-app-go">
+                                افتح التطبيق
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+                            </span>
+                        </Link>
+                    </div>
                 </section>
 
                 {/* حزمةُ سطح المكتب — قسمٌ مستقلٌّ بنصفين: الهويّةُ والعنوان، وبطاقةُ التنزيل.
