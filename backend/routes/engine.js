@@ -717,15 +717,28 @@ function applyMultiFileEdits(text, currentFiles, fallbackPrompt) {
     const html = assembleProject(files);
     return { html, files, ...metaTitle(html, fallbackPrompt), mode: 'files-diff', applied, fileCount: Object.keys(files).length };
 }
-// سياق ملفّات التطبيق الحاليّة (عند تعديل مشروعٍ موسّع)
-function injectCurrentFiles(files) {
+/* ---- كتلة «الكود الحاليّ» عند التعديل — مصمَّمةٌ للتخزين المؤقّت ----
+   ترتيب الطلب دائماً: [التعليمات الثابتة] ← [الكود الحاليّ] ← [طلب المستخدم + المهارات + الحقن].
+   كلُّ ما يتغيّر من طلبٍ لآخر يأتي في الآخر، فتبقى البادئة متطابقةً ويقرأها المزوّد من ذاكرته
+   (Claude: cache_control، Gemini: تخزينٌ ضمنيّ، OpenAI: تلقائيّ) بدل احتسابها كاملةً كلّ مرّة.
+   الملفّات بترتيبٍ ثابت، الأقلُّ تغيّراً أوّلاً (بيانات ← CSS ← HTML ← JS ← خادم)، كي تبقى
+   الملفّات التي لم يمسّها التعديلُ السابق ضمن البادئة المطابقة. */
+const fileRank = (p) => (/\.(json|geojson|csv|svg|txt|xml)$/i.test(p) ? 0 : /\.css$/i.test(p) ? 1 : /\.html?$/i.test(p) ? 2 : /^server\//.test(p) ? 4 : 3);
+function codeContext(cur) {
+    if (!cur) return '';
+    if (typeof cur === 'string') return 'هذا هو التطبيق الحاليّ:\n```html\n' + cur + '\n```' + EDIT_HINT;
+    const files = cur.files;
     if (!files || typeof files !== 'object' || Array.isArray(files)) return '';
-    const entries = Object.entries(files).slice(0, 40);
+    const entries = Object.entries(files).map(([p, c]) => [cleanRel(p), String(c ?? '')])
+        .sort((a, b) => (fileRank(a[0]) - fileRank(b[0])) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+        .slice(0, 40);
     if (!entries.length) return '';
-    let s = '\n\n[ملفّات التطبيق الحاليّة التي تعدّلها — أعِد إخراج المجموعة كاملةً بعد التعديل بنفس صيغة ===FILE:]\n';
-    for (const [p, c] of entries) s += `\n===FILE: ${cleanRel(p)}===\n${String(c).slice(0, 40000)}\n`;
-    return s;
+    let s = '[ملفّات التطبيق الحاليّة — هذا هو المصدر الذي تعدّله]\n';
+    for (const [p, c] of entries) s += `\n===FILE: ${p}===\n${c.slice(0, 40000)}\n`;
+    return s + MULTIFILE_EDIT_HINT;
 }
+// المهارات تتبدّل حسب نصّ الطلب ⇒ تُلحَق بالرسالة الأخيرة، لا بالتعليمات الثابتة (كانت تكسر البادئة المخزّنة)
+const withSkills = (prompt, skillsCtx) => (skillsCtx ? prompt + skillsCtx : prompt);
 
 /* ---- التعديل بالفروقات (SEARCH/REPLACE): أسرع وأرخص وأأمن من إعادة التوليد الكامل ---- */
 function extractMeta(html) {
@@ -1020,22 +1033,41 @@ function geminiParts(prompt, design) {
     return [{ inlineData: { mimeType: design.mediaType, data: design.base64 } }, { text: `${DESIGN_IMG_NOTE}\n\nالمطلوب:\n${prompt}` }];
 }
 
-async function callModel(KEY, prompt, currentHtml, skillsCtx, design) {
+/* ---- بناء الرسائل لكلّ مزوّد بنفس الترتيب الثابت (انظر codeContext) ----
+   cur: نصّ HTML (تعديل ملفٍّ واحد) أو { files } (تعديل مشروعٍ موسّع) أو فارغ (بناءٌ جديد).
+   Claude: نقطة تخزينٍ واحدة على التعليمات الثابتة (مشتركةٌ بين كلّ الطلبات والمستخدمين).
+   لا نضعها على الكود: الكود يتغيّر بعد كلّ تعديل فلا يُقرأ ثانيةً، وكتابته للذاكرة تكلّف 1.25×. */
+const EDIT_ACK = 'تمام، ما التعديل المطلوب؟';
+function anthroRequest(prompt, cur, skillsCtx, design) {
+    const system = [{ type: 'text', text: SYSTEM_INSTRUCTION, cache_control: { type: 'ephemeral' } }];
+    const messages = [];
+    const ctx = codeContext(cur);
+    if (ctx) { messages.push({ role: 'user', content: ctx }); messages.push({ role: 'assistant', content: EDIT_ACK }); }
+    messages.push({ role: 'user', content: anthroUser(withSkills(prompt, skillsCtx), design) });
+    return { system, messages };
+}
+function oaiMessages(prompt, cur, skillsCtx, design) {
+    const messages = [{ role: 'system', content: SYSTEM_INSTRUCTION }];
+    const ctx = codeContext(cur);
+    if (ctx) { messages.push({ role: 'user', content: ctx }); messages.push({ role: 'assistant', content: EDIT_ACK }); }
+    messages.push({ role: 'user', content: oaiUser(withSkills(prompt, skillsCtx), design) });
+    return messages;
+}
+function geminiContents(prompt, cur, skillsCtx, design) {
+    const contents = [];
+    const ctx = codeContext(cur);
+    if (ctx) { contents.push({ role: 'user', parts: [{ text: ctx }] }); contents.push({ role: 'model', parts: [{ text: EDIT_ACK }] }); }
+    contents.push({ role: 'user', parts: geminiParts(withSkills(prompt, skillsCtx), design) });
+    return contents;
+}
+const GEMINI_SYS = { role: 'system', parts: [{ text: SYSTEM_INSTRUCTION }] };
+
+async function callModel(KEY, prompt, cur, skillsCtx, design) {
     const prov = pickProvider(KEY);
     const usage = blankUsage();
-    const fullSys = skillsCtx ? SYSTEM_INSTRUCTION + skillsCtx : SYSTEM_INSTRUCTION;
 
     if (prov.kind === 'anthropic') {
-        const system = [
-            { type: 'text', text: SYSTEM_INSTRUCTION, cache_control: { type: 'ephemeral' } },
-            ...(skillsCtx ? [{ type: 'text', text: skillsCtx }] : []),
-        ];
-        const messages = [];
-        if (currentHtml) {
-            messages.push({ role: 'user', content: [{ type: 'text', text: 'هذا هو التطبيق الحاليّ:\n```html\n' + currentHtml + '\n```' + EDIT_HINT, cache_control: { type: 'ephemeral' } }] });
-            messages.push({ role: 'assistant', content: 'تمام، ما التعديل المطلوب؟' });
-        }
-        messages.push({ role: 'user', content: anthroUser(prompt, design) });
+        const { system, messages } = anthroRequest(prompt, cur, skillsCtx, design);
         const headers = { 'x-api-key': KEY, 'anthropic-version': '2023-06-01' };
         let full = '';
         for (let i = 0; i < 5; i++) {
@@ -1054,12 +1086,7 @@ async function callModel(KEY, prompt, currentHtml, skillsCtx, design) {
     }
 
     if (prov.kind === 'oai') {
-        const messages = [{ role: 'system', content: fullSys }];
-        if (currentHtml) {
-            messages.push({ role: 'user', content: 'هذا هو التطبيق الحاليّ:\n```html\n' + currentHtml + '\n```' + EDIT_HINT });
-            messages.push({ role: 'assistant', content: 'تمام، ما التعديل المطلوب؟' });
-        }
-        messages.push({ role: 'user', content: oaiUser(prompt, design) });
+        const messages = oaiMessages(prompt, cur, skillsCtx, design);
         const headers = { Authorization: `Bearer ${KEY}` };
         if (/openrouter/i.test(prov.url)) { headers['HTTP-Referer'] = 'https://palnovaa.com'; headers['X-Title'] = 'PalNovaa Engine'; }
         let full = '';
@@ -1069,8 +1096,9 @@ async function callModel(KEY, prompt, currentHtml, skillsCtx, design) {
             const piece = ((msg && (typeof msg.content === 'string' ? msg.content : (Array.isArray(msg.content) ? msg.content.map((c) => c?.text || '').join('') : ''))) || '');
             full += piece;
             const u = data?.usage || {};
-            usage.input += u.prompt_tokens || 0; usage.output += u.completion_tokens || 0;
-            usage.cacheRead += u.prompt_tokens_details?.cached_tokens || 0;
+            // prompt_tokens يشمل المخزَّن ⇒ نفصله (input = غير المخزَّن، كاصطلاح Claude) كيلا يُحتسب مرّتين
+            { const cr = u.prompt_tokens_details?.cached_tokens || 0; usage.input += Math.max(0, (u.prompt_tokens || 0) - cr); usage.cacheRead += cr; }
+            usage.output += u.completion_tokens || 0;
             const fin = choice?.finish_reason || choice?.native_finish_reason;
             if (fin !== 'length' || looksComplete(full)) break;
             messages.push({ role: 'assistant', content: piece });
@@ -1080,21 +1108,17 @@ async function callModel(KEY, prompt, currentHtml, skillsCtx, design) {
     }
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(prov.model)}:generateContent`;
-    const contents = [];
-    if (currentHtml) {
-        contents.push({ role: 'user', parts: [{ text: 'هذا هو التطبيق الحاليّ:\n```html\n' + currentHtml + '\n```' + EDIT_HINT }] });
-        contents.push({ role: 'model', parts: [{ text: 'تمام، ما التعديل المطلوب؟' }] });
-    }
-    contents.push({ role: 'user', parts: geminiParts(prompt, design) });
+    const contents = geminiContents(prompt, cur, skillsCtx, design);
     let full = '';
     for (let i = 0; i < 5; i++) {
-        const payload = { systemInstruction: { role: 'system', parts: [{ text: fullSys }] }, contents, generationConfig: { temperature: 0.3, maxOutputTokens: MAX_OUT, topP: 0.95, thinkingConfig: { thinkingBudget: 0 } } };  // thinkingBudget:0 — موديلات gemini 3.x تفكّر كثيراً فتُهدر الميزانيّة وتقطع الكود؛ نعطّله ليذهب كلّ الناتج للـHTML (التخطيط يتمّ خارجيّاً عبر silentPlan)
+        const payload = { systemInstruction: GEMINI_SYS, contents, generationConfig: { temperature: 0.3, maxOutputTokens: MAX_OUT, topP: 0.95, thinkingConfig: { thinkingBudget: 0 } } };  // thinkingBudget:0 — موديلات gemini 3.x تفكّر كثيراً فتُهدر الميزانيّة وتقطع الكود؛ نعطّله ليذهب كلّ الناتج للـHTML (التخطيط يتمّ خارجيّاً عبر silentPlan)
         const data = await postJSON(url, payload, { 'x-goog-api-key': KEY }, UPSTREAM_TIMEOUT);
         const cand = data?.candidates?.[0];
         const piece = (cand?.content?.parts || []).map((p) => p?.text || '').join('');
         full += piece;
         const u = data?.usageMetadata || {};
-        usage.input += u.promptTokenCount || 0; usage.output += u.candidatesTokenCount || 0; usage.cacheRead += u.cachedContentTokenCount || 0;
+        { const cr = u.cachedContentTokenCount || 0; usage.input += Math.max(0, (u.promptTokenCount || 0) - cr); usage.cacheRead += cr; }   // promptTokenCount يشمل المخزَّن
+        usage.output += u.candidatesTokenCount || 0;
         if (cand?.finishReason !== 'MAX_TOKENS' || looksComplete(full)) break;
         contents.push({ role: 'model', parts: [{ text: piece }] });
         contents.push({ role: 'user', parts: [{ text: CONTINUE_MSG }] });
@@ -1145,23 +1169,13 @@ function streamHTTPS(url, body, headers, onEvent, timeoutMs = UPSTREAM_TIMEOUT) 
 }
 
 /* ---- بثّ الموديل: يستدعي onDelta لكلّ قطعة نصّ، ويعيد {text, usage} ---- */
-async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design, onThink) {
+async function streamModel(KEY, prompt, cur, onDelta, skillsCtx, design, onThink) {
     const prov = pickProvider(KEY);
     const usage = blankUsage();
-    const fullSys = skillsCtx ? SYSTEM_INSTRUCTION + skillsCtx : SYSTEM_INSTRUCTION;
     let full = '';
 
     if (prov.kind === 'anthropic') {
-        const system = [
-            { type: 'text', text: SYSTEM_INSTRUCTION, cache_control: { type: 'ephemeral' } },
-            ...(skillsCtx ? [{ type: 'text', text: skillsCtx }] : []),
-        ];
-        const messages = [];
-        if (currentHtml) {
-            messages.push({ role: 'user', content: [{ type: 'text', text: 'هذا هو التطبيق الحاليّ:\n```html\n' + currentHtml + '\n```' + EDIT_HINT, cache_control: { type: 'ephemeral' } }] });
-            messages.push({ role: 'assistant', content: 'تمام، ما التعديل المطلوب؟' });
-        }
-        messages.push({ role: 'user', content: anthroUser(prompt, design) });
+        const { system, messages } = anthroRequest(prompt, cur, skillsCtx, design);
         const headers = { 'x-api-key': KEY, 'anthropic-version': '2023-06-01' };
         for (let round = 0; round < 5; round++) {
             let piece = '', stop = '', errMsg = '';
@@ -1184,12 +1198,7 @@ async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design,
     }
 
     if (prov.kind === 'oai') {
-        const messages = [{ role: 'system', content: fullSys }];
-        if (currentHtml) {
-            messages.push({ role: 'user', content: 'هذا هو التطبيق الحاليّ:\n```html\n' + currentHtml + '\n```' + EDIT_HINT });
-            messages.push({ role: 'assistant', content: 'تمام، ما التعديل المطلوب؟' });
-        }
-        messages.push({ role: 'user', content: oaiUser(prompt, design) });
+        const messages = oaiMessages(prompt, cur, skillsCtx, design);
         const headers = { Authorization: `Bearer ${KEY}` };
         if (/openrouter/i.test(prov.url)) { headers['HTTP-Referer'] = 'https://palnovaa.com'; headers['X-Title'] = 'PalNovaa Engine'; }
         for (let round = 0; round < 5; round++) {
@@ -1204,7 +1213,7 @@ async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design,
                 const think = ch?.delta?.reasoning_content;
                 if (think && onThink) { try { onThink(think); } catch { /* */ } }
                 if (ch?.finish_reason) finish = ch.finish_reason;
-                if (j.usage) { usage.input += j.usage.prompt_tokens || 0; usage.output += j.usage.completion_tokens || 0; usage.cacheRead += j.usage.prompt_tokens_details?.cached_tokens || 0; }
+                if (j.usage) { const cr = j.usage.prompt_tokens_details?.cached_tokens || 0; usage.input += Math.max(0, (j.usage.prompt_tokens || 0) - cr); usage.cacheRead += cr; usage.output += j.usage.completion_tokens || 0; }
             });
             full += piece;
             if (finish !== 'length' || looksComplete(full)) break;
@@ -1217,17 +1226,12 @@ async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design,
     // Gemini: بثٌّ حقيقيٌّ تدريجيّ عبر streamGenerateContent?alt=sse.
     // عند أيّ فشلٍ أو ناتجٍ فارغ نتراجع للنداء المخزَّن (callModel) فلا ينكسر مسار البناء.
     const gUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(prov.model)}:streamGenerateContent?alt=sse`;
-    const gContents = [];
-    if (currentHtml) {
-        gContents.push({ role: 'user', parts: [{ text: 'هذا هو التطبيق الحاليّ:\n```html\n' + currentHtml + '\n```' + EDIT_HINT }] });
-        gContents.push({ role: 'model', parts: [{ text: 'تمام، ما التعديل المطلوب؟' }] });
-    }
-    gContents.push({ role: 'user', parts: geminiParts(prompt, design) });
+    const gContents = geminiContents(prompt, cur, skillsCtx, design);
     try {
         for (let round = 0; round < 5; round++) {
             let piece = '', finish = '', uRound = null;
             await streamHTTPS(gUrl, {
-                systemInstruction: { role: 'system', parts: [{ text: fullSys }] },
+                systemInstruction: GEMINI_SYS,
                 contents: gContents,
                 generationConfig: { temperature: 0.3, maxOutputTokens: MAX_OUT, topP: 0.95, thinkingConfig: { thinkingBudget: 0 } }
             }, { 'x-goog-api-key': KEY }, (ev, data) => {
@@ -1239,7 +1243,7 @@ async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design,
                 if (cand?.finishReason) finish = cand.finishReason;
                 if (j?.usageMetadata) uRound = j.usageMetadata;   // تراكميّةٌ داخل الجولة — نأخذ الأخيرة
             });
-            if (uRound) { usage.input += uRound.promptTokenCount || 0; usage.output += uRound.candidatesTokenCount || 0; usage.cacheRead += uRound.cachedContentTokenCount || 0; }
+            if (uRound) { const cr = uRound.cachedContentTokenCount || 0; usage.input += Math.max(0, (uRound.promptTokenCount || 0) - cr); usage.cacheRead += cr; usage.output += uRound.candidatesTokenCount || 0; }
             full += piece;
             if (finish !== 'MAX_TOKENS' || looksComplete(full)) break;
             gContents.push({ role: 'model', parts: [{ text: piece }] });
@@ -1248,7 +1252,7 @@ async function streamModel(KEY, prompt, currentHtml, onDelta, skillsCtx, design,
         if (full.trim()) return { text: full.trim(), usage };
         console.warn('engine: gemini stream returned empty — falling back to buffered call');
     } catch (e) { console.warn('engine: gemini stream failed — falling back to buffered call:', String(e && e.message || e).slice(0, 300)); }
-    const r = await callModel(KEY, prompt, currentHtml, skillsCtx, design);
+    const r = await callModel(KEY, prompt, cur, skillsCtx, design);
     if (r.text) onDelta(r.text);
     return r;
 }
@@ -1507,7 +1511,8 @@ async function runBuildPipeline(b, ctx, send) {
         const expanded = b.expanded === true;
         const editingExpanded = expanded && b.files && typeof b.files === 'object' && !Array.isArray(b.files) && Object.keys(b.files).length > 0;
         const curHtml = expanded ? '' : currentHtml;   // الوضع الموسّع يُولّد مجموعة ملفّات، لا فروقات ملفٍّ واحد
-        if (expanded) { prompt += injectCurrentFiles(b.files) + (editingExpanded ? MULTIFILE_EDIT_HINT : MULTIFILE_HINT); }
+        const cur = editingExpanded ? { files: b.files } : curHtml;   // الكود الحاليّ بادئةٌ ثابتة (codeContext) لا داخل نصّ الطلب
+        if (expanded && !editingExpanded) prompt += MULTIFILE_HINT;
         const t0 = Date.now();
         send({ type: 'stage', id: 'code' });
         // تبديلٌ تلقائيّ للمفتاح عند الازدحام — فقط قبل أن يبدأ البثّ (لا نكرّر نصّاً وصل المستخدم)
@@ -1516,7 +1521,7 @@ async function runBuildPipeline(b, ctx, send) {
         for (;;) {
             let streamed = false;
             try {
-                ({ text, usage } = await streamModel(KEY, prompt, curHtml, (t) => { streamed = true; send({ type: 'delta', text: t }); }, skillsCtx, design, (t) => send({ type: 'think', text: t })));
+                ({ text, usage } = await streamModel(KEY, prompt, cur, (t) => { streamed = true; send({ type: 'delta', text: t }); }, skillsCtx, design, (t) => send({ type: 'think', text: t })));
                 break;
             } catch (e) {
                 tried.push(KEY);
@@ -1560,7 +1565,9 @@ async function runBuildPipeline(b, ctx, send) {
             const hardStart = ctx.reqStart || tStart;
             const deadline = hardStart + (ctx.reqStart ? 300000 : REVIEW_BUDGET_MS) - 25000;   // نترك 25 ثانيةً للإنهاء
             if (isClaudeKey(rk)) {
-                review = await agent.reviewLoop({ html: out.html, prompt: userPrompt, plan: planText, brief, key: rk,
+                // تعديلٌ تفاضليّ ⇒ المراجِع يقرأ ما تغيّر فقط (نصوص REPLACE المطبَّقة)، لا التطبيق كاملاً
+                const focus = curHtml && out.mode === 'diff' && out.applied ? parseSearchReplace(text).map((x) => x.replace).filter((x) => x && x.trim().length >= 3) : null;
+                review = await agent.reviewLoop({ html: out.html, prompt: userPrompt, plan: planText, brief, key: rk, focus,
                     model: pickProvider(rk).model, deadline, rounds: 2, auditHtml, postJSON, parseSearchReplace, applyOneEdit });
                 if (review.applied) out.html = review.html;
                 for (const k of Object.keys(review.usage)) usage[k] = (usage[k] || 0) + review.usage[k];
@@ -1586,7 +1593,7 @@ async function runBuildPipeline(b, ctx, send) {
             mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
-            message: `editor=${editor}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
+            message: `editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, files: out.files || null });
         return;
     } catch (err) {
@@ -1802,14 +1809,15 @@ router.post('/generate', optionalAuth, async (req, res) => {
     const expanded = b.expanded === true;
     const editingExpanded = expanded && b.files && typeof b.files === 'object' && !Array.isArray(b.files) && Object.keys(b.files).length > 0;
     const curHtml = expanded ? '' : currentHtml;
-    if (expanded) { prompt += injectCurrentFiles(b.files) + (editingExpanded ? MULTIFILE_EDIT_HINT : MULTIFILE_HINT); }
+    const cur = editingExpanded ? { files: b.files } : curHtml;
+    if (expanded && !editingExpanded) prompt += MULTIFILE_HINT;
     const isTransient = (m) => /high demand|overload|unavailable|try again|temporar|503|502|429|rate limit|quota|exhausted/i.test(m || '');
     let lastErr = 'unavailable';
     for (let attempt = 0; attempt < 3; attempt++) {
         if (attempt) await new Promise((r) => setTimeout(r, 1200 * attempt));
         try {
             const t0 = Date.now();
-            const { text, usage } = await callModel(KEY, prompt, curHtml, skillsCtx, design);
+            const { text, usage } = await callModel(KEY, prompt, cur, skillsCtx, design);
             const elapsed = Date.now() - t0;
             if (!text) { lastErr = 'empty'; continue; }
             if (looksLooped(text)) { lastErr = 'دخل الموديل في حلقة تكرار. أعِد المحاولة أو استخدم موديلاً أقوى مثل Claude.'; continue; }
@@ -3039,5 +3047,5 @@ router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
 router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
-router._build = { runBuildPipeline, getAccount, ensureTable };
+router._build = { runBuildPipeline, getAccount, ensureTable, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
 module.exports = router;

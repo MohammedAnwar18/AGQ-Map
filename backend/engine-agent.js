@@ -138,12 +138,18 @@ function parseReport(text) {
 
 /* نداءُ Claude (غيرُ مبثوث): التعليماتُ والكودُ مُخزّنان مؤقّتاً — الجولة الثانية
    تقرأ التعليماتِ من الذاكرة المؤقّتة فتكاد تكون مجّانيّة. */
-async function callReviewer({ key, model, postJSON, system, code, task, timeoutMs }) {
+async function callReviewer({ key, model, postJSON, system, code, task, timeoutMs, excerpt }) {
+    const codeBlock = excerpt
+        ? 'هذا تعديلٌ على تطبيقٍ قائم. أمامك مقتطفاتٌ حرفيّةٌ من الملفّ حول ما تغيّر فقط (وبقيّة الملفّ سليمةٌ لم تُمَسّ).\n'
+          + 'راجِع التغييرَ وأثره، ولا تفترض شيئاً عن الأجزاء غير المعروضة. كلُّ مقطع SEARCH يُنسخ حرفيّاً من هذه المقتطفات.\n```html\n' + code + '\n```'
+        : 'كود التطبيق:\n```html\n' + code + '\n```';
     const body = {
         model, max_tokens: 6000,
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: [
-            { type: 'text', text: 'كود التطبيق:\n```html\n' + code + '\n```', cache_control: { type: 'ephemeral' } },
+            // بلا نقطة تخزين: الجولةُ الثانية لا تقع إلّا بعد تطبيق إصلاحات، فالكود تغيّر ولن يُقرأ ثانيةً
+            // (الكتابة للذاكرة 1.25× بلا قراءة = خسارة). التعليماتُ الثابتة وحدها مخزّنة.
+            { type: 'text', text: codeBlock },
             { type: 'text', text: task },
         ] }],
     };
@@ -152,6 +158,46 @@ async function callReviewer({ key, model, postJSON, system, code, task, timeoutM
     const usage = { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
     const text = (Array.isArray(data?.content) ? data.content : []).filter((b) => b?.type === 'text').map((b) => b.text || '').join('');
     return { text, usage };
+}
+
+/* ---- مراجعةٌ مركّزة للتعديلات: مقتطفاتٌ حول ما تغيّر بدل الملفّ كاملاً ----
+   بعد تعديلٍ صغير على تطبيقٍ كبير، إرسالُ الكود كلّه للمراجِع يدفع ثمن آلاف الأسطر
+   التي لم تتغيّر. نرسل بدلها: <head> (لإصلاح مكتبةٍ غير محمّلة)، وكلَّ موضعٍ تغيّر
+   (نصوص REPLACE كما طُبِّقت) مع سياقٍ حوله، وكلَّ موضعٍ تشير إليه نتائجُ الفحص الآليّ.
+   المقتطفاتُ منسوخةٌ حرفيّاً من الملفّ، فكتلُ SEARCH المأخوذة منها تطابقه كما هي.
+   يُعيد null حين لا يستحقّ (ملفٌّ صغير، أو المقتطفات تقارب حجم الملفّ) ⇒ مراجعةٌ كاملة. */
+const FOCUS_MIN_CHARS = 15000, FOCUS_CTX_LINES = 20;
+function focusExcerpt(html, anchors, obs) {
+    const h = String(html || '');
+    if (h.length < FOCUS_MIN_CHARS || !Array.isArray(anchors) || !anchors.length) return null;
+    const lines = h.split('\n');
+    const starts = [0];
+    for (let i = 0; i < lines.length - 1; i++) starts.push(starts[i] + lines[i].length + 1);
+    const lineAt = (pos) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; } return lo; };
+    const ranges = [];
+    const addPos = (pos, len, ctx = FOCUS_CTX_LINES) => { if (pos < 0) return; ranges.push([Math.max(0, lineAt(pos) - ctx), Math.min(lines.length - 1, lineAt(pos + Math.max(0, len - 1)) + ctx)]); };
+    let found = 0;
+    for (const a of anchors) {
+        const t = String(a || '').trim();
+        if (t.length < 3) continue;
+        const pos = h.indexOf(t);
+        if (pos >= 0) { addPos(pos, t.length); found++; }
+    }
+    if (!found) return null;   // لم نجد ما تغيّر (مثلاً صقلٌ لاحقٌ غيّر النصّ) ⇒ لا نخمّن، مراجعةٌ كاملة
+    const headEnd = h.search(/<\/head\s*>/i);
+    if (headEnd > 0 && headEnd < 12000) ranges.push([0, lineAt(headEnd)]);
+    // مواضعُ نتائج الفحص: «مقطعُ السطر» في أخطاء الصياغة، و#المعرّفات المفقودة
+    for (const msg of [...(obs?.errors || []), ...(obs?.warnings || [])]) {
+        for (const q of String(msg).matchAll(/«([^»]{6,160})»/g)) addPos(h.indexOf(q[1].trim()), q[1].length, 12);
+        for (const q of String(msg).matchAll(/#([\w-]{2,})/g)) addPos(h.search(new RegExp(`getElementById\\(\\s*["'\`]${q[1]}["'\`]|["'\`]#${q[1]}["'\`]`)), 1, 6);
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const r of ranges) { const last = merged[merged.length - 1]; if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]); else merged.push([...r]); }
+    const parts = merged.map(([s, e]) => `--- الأسطر ${s + 1}–${e + 1} من ${lines.length} ---\n${lines.slice(s, e + 1).join('\n')}`);
+    const text = parts.join('\n…\n');
+    if (text.length > h.length * 0.6) return null;   // المقتطفات تقارب الملفّ ⇒ لا فائدة، أرسله كاملاً
+    return text;
 }
 
 const fmtObs = (o) => [
@@ -169,7 +215,9 @@ async function reviewLoop(opts) {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     const fixed = [];
     const before = inspectHtml(html, auditHtml);
-    let obs = before, rounds = 0, applied = 0, reverted = 0, error = null;
+    let obs = before, rounds = 0, applied = 0, reverted = 0, error = null, focused = 0;
+    // نقاطُ الارتكاز للمراجعة المركّزة: نصوصُ ما غيّره المحرّر، ثمّ ما يغيّره المراجِع نفسه
+    let anchors = Array.isArray(opts.focus) && opts.focus.length ? opts.focus.slice(0, 40) : null;
 
     for (let r = 0; r < maxRounds; r++) {
         if (r > 0 && !obs.errors.length) break;                 // الجولةُ الثانية للأخطاء الحتميّة وحدها
@@ -180,11 +228,15 @@ async function reviewLoop(opts) {
             plan ? '\n[المخطّط التنفيذيّ]\n' + plan : '',
             brief ? '\n[موجز التصميم المعتمد]\n' + brief : '',
             '\n[نتائج الفحص الآليّ]', fmtObs(obs),
-            r > 0 ? '\nجولةٌ ثانية: الأخطاءُ أعلاه بقيت بعد الإصلاح الأوّل — أصلِحها فقط.' : '',
+            r > 0 ? '\nجولةٌ ثانية: الأخطاءُ أعلاه بقيت بعد الإصلاح الأوّل — أصلِحها فقط.' + FOCUS_SYS_TAIL : '',
         ].filter(Boolean).join('\n');
+        // التعديل (anchors موجودة): مقتطفاتٌ حول ما تغيّر؛ البناء الجديد أو تعذّر التحديد: الملفّ كاملاً
+        const excerpt = anchors ? focusExcerpt(html, anchors, obs) : null;
+        if (excerpt) focused++;
         let res;
         try {
-            res = await callReviewer({ key, model, postJSON, system: r > 0 ? REVIEWER_SYS + FOCUS_SYS_TAIL : REVIEWER_SYS, code: html, task, timeoutMs: Math.min(110000, left - 15000) });
+            // التعليماتُ ثابتةٌ في كلّ الجولات (ملاحظة الجولة الثانية ضمن المهمّة) ⇒ تُقرأ من الذاكرة المؤقّتة
+            res = await callReviewer({ key, model, postJSON, system: REVIEWER_SYS, code: excerpt || html, excerpt: !!excerpt, task, timeoutMs: Math.min(110000, left - 15000) });
         } catch (e) { error = String(e.message || e).slice(0, 200); break; }
         rounds++;
         for (const k of Object.keys(usage)) usage[k] += res.usage[k] || 0;
@@ -203,12 +255,13 @@ async function reviewLoop(opts) {
             || next.length < html.length * 0.7;
         if (broke) { reverted++; break; }
         html = next; applied += n; obs = after;
+        if (anchors) anchors = [...anchors, ...blocks.map((x) => x.replace)].slice(-60);
         for (const f of parseReport(text)) if (!fixed.includes(f)) fixed.push(f);
         if (opts.onStatus) opts.onStatus({ round: r + 1, applied: n });
     }
-    return { html, usage, fixed: fixed.slice(0, 8), rounds, applied, reverted, error,
+    return { html, usage, fixed: fixed.slice(0, 8), rounds, applied, reverted, error, focused,
         before: { errors: before.errors.length, warnings: before.warnings.length },
         after: { errors: obs.errors.length, warnings: obs.warnings.length } };
 }
 
-module.exports = { inspectHtml, reviewLoop, REVIEWER_SYS };
+module.exports = { inspectHtml, reviewLoop, focusExcerpt, REVIEWER_SYS };
