@@ -76,6 +76,13 @@ export default function PalNovaaEnginePage() {
   const [device, setDevice] = useState('desktop');  // معاينة متجاوبة: سطح مكتب/لوحيّ/جوّال
   const [drawer, setDrawer] = useState(false);       // الجوّال: القائمة الجانبيّة كدُرجٍ منزلق
   const [mobilePane, setMobilePane] = useState('chat'); // الجوّال: لوحٌ واحد (محادثة | معاينة)
+  // شاشةٌ ضيّقة (هاتف/لوحيّ صغير) — نفس حدّ CSS (820px)، لما لا يُعبَّر عنه بالأنماط وحدها
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width:820px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width:820px)'); const on = () => setNarrow(mq.matches);
+    mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on);
+    return () => (mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on));
+  }, []);
   const [menu, setMenu] = useState(null);
   const [modal, setModal] = useState(null);
   const [pg, setPg] = useState({ host: '', db: '' });
@@ -1682,7 +1689,7 @@ export default function PalNovaaEnginePage() {
 
         {/* ============ MAIN ============ */}
         <main className="main">
-          <header className="topbar">
+          <header className={`topbar v-${view}`}>
             <button className="icon-btn nav-toggle" title="القائمة" onClick={() => { setCollapsed(false); setDrawer(true); }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
             </button>
@@ -1712,8 +1719,12 @@ export default function PalNovaaEnginePage() {
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
                 </button>
               )}
-              <button className="icon-btn" title="النُّسَخ والتراجع" data-menu-anchor onClick={(e) => openMenu('versions', e)} disabled={!slug}>{Ico.history}</button>
-              <button className="icon-btn" title="نسخ المشروع (fork)" onClick={forkProject} disabled={!slug}>{Ico.fork}</button>
+              <button className="icon-btn only-desk" title="النُّسَخ والتراجع" data-menu-anchor onClick={(e) => openMenu('versions', e)} disabled={!slug}>{Ico.history}</button>
+              <button className="icon-btn only-desk" title="نسخ المشروع (fork)" onClick={forkProject} disabled={!slug}>{Ico.fork}</button>
+              {/* الجوّال: الأدوات الثانويّة في قائمةٍ واحدة كي يتّسع اسمُ المشروع */}
+              <button className="icon-btn only-mob" title="المزيد" data-menu-anchor onClick={(e) => openMenu('more', e)} disabled={!slug}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
+              </button>
               <button className="btn" onClick={onShare} disabled={!html}>{Ico.share}<span>حفظ</span></button>
               <button className="btn primary" onClick={onDeploy} disabled={!html || busy}>{Ico.rocket}<span>{slug && !dirty ? 'منشور' : 'نشر التطبيق'}</span></button>
             </div>
@@ -2136,7 +2147,7 @@ export default function PalNovaaEnginePage() {
               </div>
               <div className="chat-composer">
                 <div className="composer">
-                  <textarea ref={chatTaRef} value={prompt2} maxLength={4000} placeholder="اطلب تعديلاً: أضِف مخطّطاً، غيّر الألوان، أضِف جدولاً، صدّر PDF…"
+                  <textarea ref={chatTaRef} value={prompt2} maxLength={4000} placeholder={narrow ? 'اطلب تعديلاً… مثلاً: غيّر الألوان' : 'اطلب تعديلاً: أضِف مخطّطاً، غيّر الألوان، أضِف جدولاً، صدّر PDF…'}
                     onChange={(e) => setPrompt2(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendEdit(); } }} rows={2} />
                   <div className="composer-bar">
@@ -2286,10 +2297,12 @@ export default function PalNovaaEnginePage() {
               </div>
             </div>
             {/* شريط تبديلٍ للجوّال: لوحٌ واحد في كلّ مرّة (محادثة ⇄ معاينة) */}
-            <div className="mobile-tabs">
-              <button className={mobilePane === 'chat' ? 'on' : ''} onClick={() => setMobilePane('chat')}>{Ico.chat}<span>المحادثة</span></button>
-              <button className={mobilePane === 'preview' ? 'on' : ''} onClick={() => setMobilePane('preview')}>{Ico.eye}<span>المعاينة</span></button>
-            </div>
+            <nav className={`mobile-tabs at-${mobilePane === 'chat' ? 'chat' : tab === 'code' ? 'code' : 'app'}`} aria-label="ألواح مساحة العمل">
+              <i className="mt-ind" aria-hidden="true" />
+              <button className={mobilePane === 'chat' ? 'on' : ''} onClick={() => setMobilePane('chat')}>{Ico.chat}<span>المحادثة</span>{busy && mobilePane !== 'chat' && <em className="mt-dot" />}</button>
+              <button className={mobilePane === 'preview' && tab !== 'code' ? 'on' : ''} onClick={() => { setTab('app'); setMobilePane('preview'); }}>{Ico.eye}<span>المعاينة</span></button>
+              <button className={mobilePane === 'preview' && tab === 'code' ? 'on' : ''} onClick={() => { setTab('code'); setMobilePane('preview'); }}>{Ico.code}<span>الكود</span></button>
+            </nav>
           </section>
 
         </main>
@@ -2411,6 +2424,14 @@ export default function PalNovaaEnginePage() {
           {menu.name === 'crs' && (<>
             <h6>نظام الإسناد المكانيّ</h6>
             {CRS.map((x) => (<button className={`menu-item ${crs === x ? 'sel' : ''}`} key={x} onClick={() => { setCrs(x); setMenu(null); }}><span><b className="mono">{x}</b></span><span className="chk">✓</span></button>))}
+          </>)}
+          {menu.name === 'more' && (<>
+            <h6>المشروع</h6>
+            <button className="menu-item" onClick={() => { loadVersions(); setMenu((m) => ({ ...m, name: 'versions' })); }}><span className="mi-ic">{Ico.history}</span><span><b>النُّسَخ والتراجع</b><small>استرجِع أيّ نسخةٍ سابقة من التطبيق</small></span></button>
+            <button className="menu-item" onClick={() => { setMenu(null); forkProject(); }}><span className="mi-ic">{Ico.fork}</span><span><b>نسخ المشروع</b><small>نسخةٌ مستقلّة تجرّب عليها بحرّيّة</small></span></button>
+            <button className="menu-item" onClick={() => { setMenu(null); downloadHtml(); }} disabled={!html}><span className="mi-ic">HTML</span><span><b>تنزيل الملفّ</b><small>التطبيق كملفّ HTML واحد</small></span></button>
+            <button className="menu-item" onClick={() => { setMenu(null); setModal('domain'); }}><span className="mi-ic">WWW</span><span><b>ربط دومين خاصّ</b><small>ابحث، اشترِ، واربط باسمك</small></span></button>
+            {DESKTOP && <button className="menu-item" onClick={() => { setMenu(null); setDesk('projects'); }}><span className="mi-ic">PC</span><span><b>سطح المكتب</b><small>حفظٌ على الجهاز ومعالجةٌ محلّيّة</small></span></button>}
           </>)}
           {menu.name === 'versions' && (<>
             <h6>النُّسَخ (تراجع)</h6>

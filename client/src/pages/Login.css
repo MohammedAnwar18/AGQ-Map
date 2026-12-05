@@ -942,3 +942,57 @@
     .eng-login .eng-app-shot { transform: none; }
     .eng-login .eng-app:hover .eng-app-shot { transform: none; }
 }
+
+/* ===================== واجهة المحرّك على الهاتف والجهاز اللوحيّ =====================
+   على الحاسوب: نموذجٌ يسار وخريطةٌ يمين. على الشاشات الضيّقة تختفي الخريطة الجانبيّة،
+   فنُعيدها شريطاً علويّاً خافتاً خلف الشعار، ويصير الشعارُ جزءاً من التدفّق (كان مطلقاً
+   فيتراكب على عنوان «تسجيل الدخول»). الحقول 16px كيلا يُكبّر Safari الصفحةَ عند اللمس،
+   والأزرار 52px لمسٌ مريح، مع هوامش الأمان (notch / شريط المنزل). */
+@media (max-width: 900px) {
+    .eng-login .eng-login-split { height: auto; min-height: 100vh; min-height: 100dvh; overflow: visible; }
+    .eng-login .eng-form-side {
+        position: relative; overflow: visible; min-height: 100vh; min-height: 100dvh;
+        padding: calc(env(safe-area-inset-top, 0px) + 28px) 22px calc(env(safe-area-inset-bottom, 0px) + 64px);
+        isolation: isolate;
+    }
+    .eng-login .eng-form-side::before {
+        content: ''; position: absolute; inset: 0 0 auto 0; height: min(46vh, 340px); z-index: -1; pointer-events: none;
+        background: url(/engine-login-map.jpg) center 40% / cover no-repeat;
+        opacity: 0.38;
+        -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.55) 45%, transparent 100%);
+                mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.55) 45%, transparent 100%);
+    }
+    .eng-login .eng-form-side::after {
+        content: ''; position: absolute; inset: 0 0 auto 0; height: min(46vh, 340px); z-index: -1; pointer-events: none;
+        background: radial-gradient(60% 55% at 50% 30%, rgba(224,123,57,0.16), transparent 70%);
+    }
+    .eng-login .eng-card-wrap { align-items: flex-start; }
+    .eng-login .eng-card { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; }
+    .eng-login .eng-logo-img {
+        position: static; height: 46px; max-width: 72%; margin: 6px auto 34px;
+        filter: drop-shadow(0 4px 18px rgba(0,0,0,0.45));
+    }
+    .eng-login .card-header { text-align: center; margin-bottom: 26px; }
+    .eng-login .card-header h2 { font-size: 1.7rem; letter-spacing: -0.01em; }
+    .eng-login .login-form { gap: 12px; }
+    .eng-login .input { font-size: 16px; min-height: 52px; padding: 14px 16px; border-radius: 14px; background: rgba(42, 47, 55, 0.88); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+    .eng-login .btn-submit { min-height: 52px; border-radius: 14px; font-size: 1.05rem; margin-top: 6px; box-shadow: 0 10px 26px -12px rgba(174, 78, 20, 0.75); }
+    .eng-login .divider { margin: 14px 0 6px; }
+    .eng-login .google-login-container { display: flex; flex-direction: column; gap: 10px; }
+    .eng-login .github-btn.rect { height: 44px; max-width: 100%; border-radius: 4px; }
+    .eng-login .card-footer { margin-top: 22px; }
+    .eng-login .card-footer p { margin: 8px 0; }
+    .eng-login .toggle-btn { padding: 6px 4px; }   /* هدفُ لمسٍ أكبر للروابط النصّيّة */
+    .eng-login .eng-legal { margin-top: 26px; padding: 14px 0 4px; font-size: 0.78rem; gap: 6px 10px; }
+    .eng-login .eng-scroll-cue { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
+}
+@media (max-width: 380px) {
+    .eng-login .eng-form-side { padding-left: 16px; padding-right: 16px; }
+    .eng-login .eng-logo-img { height: 40px; margin-bottom: 26px; }
+    .eng-login .card-header h2 { font-size: 1.5rem; }
+}
+/* جهازٌ لوحيٌّ عموديّ: بطاقةٌ في المنتصف عموديّاً بدل الالتصاق بالأعلى */
+@media (min-width: 600px) and (max-width: 900px) {
+    .eng-login .eng-card-wrap { align-items: center; }
+    .eng-login .eng-form-side::before, .eng-login .eng-form-side::after { height: 46vh; }
+}

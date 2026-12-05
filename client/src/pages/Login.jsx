@@ -13,6 +13,8 @@ import './Login.css';
 
 // تاريخُ المقال ومدّةُ قراءته — بأرقامٍ لاتينيّة كصفحة المدوّنة
 const postDateFmt = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
+// عرض زرّي Google/GitHub في واجهة المحرّك = عرض الحقول (هوامش النموذج في Login.css: 22px، و16px تحت 380px)
+const fitBtnW = () => { const w = window.innerWidth; return w > 900 ? 372 : Math.max(220, Math.min(400, w - (w <= 380 ? 32 : 44))); };
 const postDate = (t) => { try { return postDateFmt.format(new Date(t)); } catch { return ''; } };
 const postRead = (p) => {
     const w = String(p.body || p.excerpt || '').trim().split(/\s+/).filter(Boolean).length;
@@ -32,6 +34,14 @@ const Login = () => {
         catch { return s; }
     })();
     const redirectTo = stateFrom || (fromEngine ? '/palnovaa-engine' : '/map');   // الرجوع للصفحة المقصودة بعد الدخول
+    // عرضُ زرّ Google يتبع الشاشة: مكتبتُه تأخذ رقماً ثابتاً (≤400) فلا تتمدّد بـCSS — على الهاتف يملأ العرض
+    const [btnW, setBtnW] = useState(() => (typeof window === 'undefined' ? 372 : fitBtnW()));
+    useEffect(() => {
+        if (!fromEngine) return undefined;
+        const on = () => setBtnW(fitBtnW());
+        on(); window.addEventListener('resize', on);
+        return () => window.removeEventListener('resize', on);
+    }, [fromEngine]);
     useEngineBranding(fromEngine);  // أيقونة وعنوان «PalNovaa Engine» في التبويب
     // تُنظَّف العلامة عند مغادرة صفحة الدخول (تنقّلٌ داخل التطبيق)، فتبقى عبر الـrefresh فقط
     useEffect(() => () => { try { sessionStorage.removeItem('pne_login'); } catch { /* */ } }, []);
@@ -610,11 +620,11 @@ const Login = () => {
                                     size="large"
                                     text="continue_with"
                                     locale="ar"
-                                    width={fromEngine ? '372' : '280'}
+                                    width={fromEngine ? String(btnW) : '280'}
                                 />
                             </div>
                             {ghOn && <div className="github-btn-wrapper">
-                                <button type="button" className={`github-btn ${fromEngine ? 'rect' : 'pill'}`} onClick={githubLogin} disabled={loading}>
+                                <button type="button" className={`github-btn ${fromEngine ? 'rect' : 'pill'}`} style={fromEngine ? { width: btnW } : undefined} onClick={githubLogin} disabled={loading}>
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg>
                                     <span>المواصلة باستخدام GitHub</span>
                                 </button>
@@ -813,7 +823,7 @@ const Login = () => {
                             <dl className="eng-dl-meta">
                                 <div><dt>الإصدار الحاليّ</dt><dd dir="ltr">{desktopRel ? desktopRel.version : '—'}</dd></div>
                                 <div><dt>حجمُ المثبّت</dt><dd dir="ltr">{desktopRel ? `${Math.round(desktopRel.size / 1048576)} MB` : '—'}</dd></div>
-                                <div><dt>تاريخُ الإصدار</dt><dd>{desktopRel ? new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(desktopRel.publishedAt)) : '—'}</dd></div>
+                                <div><dt>تاريخُ الإصدار</dt><dd>{(desktopRel && postDate(desktopRel.publishedAt)) || '—'}</dd></div>
                                 <div><dt>النظام</dt><dd>ويندوز 10 / 11 <span dir="ltr">(64-bit)</span></dd></div>
                             </dl>
                             <a className="eng-dl-btn" href="/api/engine/desktop/download" rel="noopener">

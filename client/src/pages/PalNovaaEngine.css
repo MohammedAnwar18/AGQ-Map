@@ -1795,3 +1795,108 @@
   .pne-root .dm-rec{grid-template-columns:52px 70px minmax(0,1fr) 56px}
   .pne-root .pv-domain span{display:none}
 }
+
+/* ============================================================================
+   الهاتف والجهاز اللوحيّ — طبقةٌ نهائيّة فوق كلّ ما سبق
+   المبدأ: شاشةٌ واحدة في كلّ لحظة، أهدافُ لمسٍ ≥ 40px، لا فيضَ أفقيّ، هوامشُ الأمان
+   (notch/شريط المنزل)، والمعاينةُ تملأ العرض كاملاً لأنّ كلّ بكسل مهمّ على الهاتف.
+   ============================================================================ */
+@media (max-width:820px){
+  /* الدُّرج الجانبيّ: ظلّه كان يتسرّب على حافّة الشاشة وهو مخفيّ */
+  .pne-root .sidebar{box-shadow:none;visibility:hidden;transition:transform .28s cubic-bezier(.4,0,.2,1),visibility 0s linear .28s}
+  .pne-root .sidebar.open{box-shadow:-20px 0 54px -14px rgba(0,0,0,.66);visibility:visible;transition:transform .28s cubic-bezier(.4,0,.2,1),visibility 0s}
+
+  /* الشريط العلويّ: اسمُ المشروع يأخذ المساحة، والأدوات أيقوناتٌ مربّعة متساوية */
+  .pne-root .topbar{height:56px;padding:0 8px;padding-top:env(safe-area-inset-top);box-sizing:content-box;gap:6px}
+  .pne-root .topbar .crumbs{flex:1;min-width:0}
+  .pne-root .crumb-title{max-width:100%;min-width:0;height:40px;padding:0 6px;border-radius:10px}
+  .pne-root .crumb-title b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px}
+  .pne-root .crumb-title svg{flex:none}
+  .pne-root .top-actions{gap:4px;flex:none}
+  .pne-root .topbar.v-home .top-actions,.pne-root .topbar.v-home .crumb-title svg{display:none}   /* الرئيسيّة: لا مشروع بعد ⇒ أزرارٌ معطّلة بلا فائدة */
+  .pne-root .top-actions .icon-btn,.pne-root .top-actions .btn{width:40px;height:40px;padding:0;justify-content:center;border-radius:11px}
+  .pne-root .top-actions .btn svg{width:18px;height:18px}
+
+  /* المحادثة */
+  .pne-root .workspace.on .chat{background:var(--bg)}
+  .pne-root .chat-composer{padding:8px 10px;border-top:1px solid var(--line);background:var(--bg)}
+  /* مُؤلِّف التعديل كشريط رسائل: [＋] [النصّ] [إرسال] في سطرٍ واحد ينمو مع الكتابة */
+  .pne-root .chat-composer .composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:6px;padding:6px;border-radius:22px}
+  .pne-root .chat-composer .composer-bar{display:contents}
+  .pne-root .chat-composer .composer textarea{grid-column:2;grid-row:1;min-height:40px;max-height:32vh;padding:9px 4px;line-height:1.5;font-size:16px;resize:none}
+  .pne-root .chat-composer .composer-bar .tool{grid-column:1;grid-row:1;width:40px;height:40px;padding:0;border-radius:50%;justify-content:center;font-size:0;gap:0}
+  .pne-root .chat-composer .composer-bar .tool svg{width:19px;height:19px}
+  .pne-root .chat-composer .composer-bar .send{grid-column:3;grid-row:1;width:40px;height:40px;border-radius:50%;margin:0}
+
+  /* المعاينة: شريطٌ نظيف (الأدوات الثانويّة في قائمة «⋯»)، والإطار من حافّةٍ لحافّة */
+  .pne-root .pv-bar{height:46px;padding:0 8px;gap:6px;overflow-x:auto;scrollbar-width:none}
+  .pne-root .pv-bar::-webkit-scrollbar{display:none}
+  .pne-root .pv-bar>.tab{display:none}               /* التبديل معاينة/كود صار في الشريط السفليّ */
+  .pne-root .pv-bar .pv-domain,.pne-root .pv-bar .pv-devices,.pne-root .pv-bar .url+.icon-btn{display:none}
+  .pne-root .pv-bar .url{margin-inline-start:0;flex:1;max-width:none;height:34px;border-radius:10px}
+  .pne-root .pv-bar .pv-live{height:34px;border-radius:10px;flex:none}
+  .pne-root .pv-bar .icon-btn{width:36px;height:36px;flex:none}
+  .pne-root .pv-body{padding:0}
+  .pne-root .pane{inset:0;border:0;border-radius:0}
+  .pne-root .pv-stage{background:var(--bg)}
+  .pne-root .pv-stage .pv-frame{width:100% !important;height:100% !important;border-radius:0 !important;box-shadow:none !important}
+  .pne-root .pv-stage.dev-mobile{padding:0}
+
+  /* الكود: شجرة الملفّات شريطٌ أفقيٌّ قابلٌ للتمرير فوق المحرّر بدل عمودٍ يأكل نصف الشاشة */
+  .pne-root .vscode{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .pne-root .vs-tree{display:flex;align-items:center;gap:4px;overflow-x:auto;overflow-y:hidden;padding:6px 8px;border-right:0;border-bottom:1px solid var(--line);scrollbar-width:none}
+  .pne-root .vs-tree::-webkit-scrollbar{display:none}
+  .pne-root .vs-tree .vs-root{display:none}
+  .pne-root .vs-file{width:auto;flex:none;padding:7px 12px;border-radius:9px;border:1px solid var(--line)}
+  .pne-root .vs-file.on{border-color:var(--accent-line)}
+  .pne-root .vs-tabs{display:none}
+  .pne-root .vs-gutter{padding:10px 8px 10px 10px;font-size:11.5px}
+  .pne-root .vs-pre{padding:10px 12px}
+  .pne-root .vs-pre code{font-size:12px}
+
+  /* الشريط السفليّ: مفتاحٌ مقسّم بمؤشّرٍ منزلق — المحادثة · المعاينة · الكود */
+  .pne-root .mobile-tabs{position:relative;gap:0;padding:6px 10px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--panel) 92%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+  .pne-root .mobile-tabs button{position:relative;z-index:1;flex:1;height:46px;border:0;border-radius:12px;flex-direction:column;gap:3px;font-size:11.5px;font-weight:600;background:none !important;transition:color .2s}
+  .pne-root .mobile-tabs button svg{width:19px;height:19px}
+  .pne-root .mobile-tabs button.on{color:var(--accent-2);background:none}
+  .pne-root .mobile-tabs .mt-ind{position:absolute;z-index:0;top:6px;height:46px;width:calc((100% - 20px) / 3);right:10px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line-2);box-sizing:border-box;transition:transform .32s cubic-bezier(.3,.9,.3,1)}
+  .pne-root .mobile-tabs.at-app .mt-ind{transform:translateX(-100%)}
+  .pne-root .mobile-tabs.at-code .mt-ind{transform:translateX(-200%)}
+  .pne-root .mobile-tabs .mt-dot{position:absolute;top:8px;inset-inline-end:calc(50% - 18px);width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent);animation:vs-pulse 1s ease-in-out infinite}
+
+  /* الرئيسيّة: مؤشّراتٌ 2×2 بدل أربعة صفوفٍ طويلة */
+  .pne-root .app.lite .hm-stats,.pne-root .hm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pne-root .home-inner{padding:4vh 14px calc(36px + env(safe-area-inset-bottom))}
+
+  /* القوائم المنبثقة: أهدافٌ أكبر */
+  .pne-root .menu .menu-item{min-height:48px}
+
+  /* سحبٌ مرن داخل الألواح بلا ارتدادٍ يحرّك الصفحة كلّها */
+  .pne-root .chat .msgs,.pne-root .chat-body,.pne-root .vs-code{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+}
+/* هاتفٌ صغير جداً */
+@media (max-width:380px){
+  .pne-root .top-actions .icon-btn,.pne-root .top-actions .btn{width:36px;height:36px}
+  .pne-root .crumb-title b{font-size:13.5px}
+  .pne-root .pv-bar .pv-live span{display:none}
+}
+/* لوحيٌّ أفقيّ/عموديّ واسع (821–1100): لوحان جنباً إلى جنب مع لوح محادثةٍ مريح */
+@media (min-width:821px) and (max-width:1100px){
+  .pne-root .workspace.on{grid-template-columns:minmax(300px,38%) 1fr}
+  .pne-root .composer textarea{font-size:16px}
+  /* شريط المعاينة كان يفيض خارج اللوح: أيقوناتٌ بلا نصوص، ولا مُبدِّل أجهزة (اللوحيّ نفسه هو الجهاز) */
+  .pne-root .pv-bar{padding:0 8px;gap:4px;overflow-x:auto;scrollbar-width:none}
+  .pne-root .pv-bar::-webkit-scrollbar{display:none}
+  .pne-root .pv-bar .pv-devices{display:none}
+  .pne-root .pv-bar .pv-domain span,.pne-root .pv-bar .pv-live span{display:none}
+  .pne-root .pv-bar .pv-domain,.pne-root .pv-bar .pv-live{width:34px;padding:0;justify-content:center;flex:none}
+  .pne-root .pv-bar .url{min-width:60px;flex:1 1 auto}
+  .pne-root .status-pill{display:none}
+  .pne-root .top-actions .btn span{display:none}
+  .pne-root .top-actions .btn{width:40px;padding:0;justify-content:center}
+}
+/* لوحيٌّ عموديّ (600–820): الشريط السفليّ لا يتمدّد على كامل العرض */
+@media (min-width:600px) and (max-width:820px){
+  .pne-root .mobile-tabs{padding-inline:max(10px,calc((100% - 520px) / 2))}
+  .pne-root .mobile-tabs .mt-ind{width:calc((min(100%,540px) - 20px) / 3);right:max(10px,calc((100% - 520px) / 2))}
+}
