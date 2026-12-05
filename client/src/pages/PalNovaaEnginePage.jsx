@@ -244,11 +244,16 @@ export default function PalNovaaEnginePage() {
   const [dragOver, setDragOver] = useState(false);   // مكتبة البيانات: إبرازُ منطقة الإفلات
   const [docSec, setDocSec] = useState('overview');  // المستندات: القسمُ المقروء
   const docsScrollRef = useRef(null);
-  const loadProjects = useCallback(() => { jget('/engine/projects').then((d) => { if (d?.ok) setProjects(d.projects || []); }).catch(() => {}); }, []);
-  const loadDatasets = useCallback(() => { jget('/engine/datasets').then((d) => { if (d?.ok) setMyDatasets(d.datasets || []); }).catch(() => {}); }, []);
-  const loadBalance = useCallback(() => { jget('/engine/balance').then((d) => { if (d?.ok) setBalance(d.balance); }).catch(() => {}); }, []);
+  const loadProjects = useCallback(() => jget('/engine/projects').then((d) => { if (d?.ok) setProjects(d.projects || []); }).catch(() => {}), []);
+  const loadDatasets = useCallback(() => jget('/engine/datasets').then((d) => { if (d?.ok) setMyDatasets(d.datasets || []); }).catch(() => {}), []);
+  const loadBalance = useCallback(() => jget('/engine/balance').then((d) => { if (d?.ok) setBalance(d.balance); }).catch(() => {}), []);
   const loadTemplates = useCallback(() => { jget('/engine/templates').then((d) => { if (d?.ok && d.templates?.length) setTemplates(d.templates); }).catch(() => {}); }, []);
-  useEffect(() => { loadProjects(); loadDatasets(); loadBalance(); loadTemplates(); }, [loadProjects, loadDatasets, loadBalance, loadTemplates]);
+  useEffect(() => {
+    loadTemplates();
+    // إشارةٌ للشاشة الافتتاحيّة (App.jsx): المشاريع والبيانات والرصيد وصلت — تُرسَل حتى عند الفشل كي لا تعلق
+    const ready = () => { window.__pneReady = true; window.dispatchEvent(new Event('pne:ready')); };
+    Promise.allSettled([loadProjects(), loadDatasets(), loadBalance()]).then(ready);
+  }, [loadProjects, loadDatasets, loadBalance, loadTemplates]);
 
   /* فهرسة محركات البحث: عنوانٌ ووصفٌ وبياناتٌ منظّمة خاصّة بصفحة المحرّك، تُستعاد عند المغادرة */
   useEffect(() => {

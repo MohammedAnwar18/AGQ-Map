@@ -128,8 +128,10 @@ function App() {
         const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp');
         const delay = (isCustomInvitePath || isGeoportalPath) ? 0 : 3000;
 
-        // Splash Screen Logic (3 Seconds)
-        const timer = setTimeout(() => {
+        // صفحة المحرّك: لا نُخفي الشاشة الافتتاحيّة قبل أن تصل المشاريع والبيانات المحفوظة
+        // (حدّ أدنى 3 ثوانٍ كالمعتاد، وحدّ أقصى 9 — قبل مهلة الأمان 10 ثوانٍ في index.html)
+        const isEnginePath = window.location.pathname.startsWith('/palnovaa-engine');
+        const hideSplash = () => {
             const splash = document.getElementById('splash-screen');
             if (splash) {
                 if (isCustomInvitePath || isGeoportalPath) {
@@ -143,12 +145,32 @@ function App() {
                     }, 600);
                 }
             }
-        }, delay);
+        };
+        let timer, capTimer, onReady;
+        if (isEnginePath) {
+            const t0 = Date.now();
+            let done = false;
+            const finish = () => {
+                if (done) return; done = true;
+                clearTimeout(capTimer); window.removeEventListener('pne:ready', onReady);
+                timer = setTimeout(hideSplash, Math.max(0, 3000 - (Date.now() - t0)));
+            };
+            onReady = finish;
+            if (window.__pneReady) finish();
+            else {
+                window.addEventListener('pne:ready', onReady);
+                capTimer = setTimeout(finish, 9000);
+            }
+        } else {
+            timer = setTimeout(hideSplash, delay);
+        }
 
         return () => {
             window.removeEventListener('online', handleOnline);
             window.removeEventListener('offline', handleOffline);
             clearTimeout(timer);
+            clearTimeout(capTimer);
+            if (onReady) window.removeEventListener('pne:ready', onReady);
         };
     }, []);
 
