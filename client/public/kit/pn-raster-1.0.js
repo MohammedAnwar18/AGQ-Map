@@ -130,7 +130,7 @@
       bounds: root.L.latLngBounds(this.bounds),
       minNativeZoom: m.minzoom, maxNativeZoom: m.maxzoom, minZoom: 0, maxZoom: o.maxZoom || 22,
       opacity: o.opacity != null ? o.opacity : 0.9, keepBuffer: 4, updateWhenZooming: false,
-      errorTileUrl: BLANK, className: 'pn-raster', pane: o.pane || 'overlayPane', zIndex: o.zIndex || 250,
+      errorTileUrl: BLANK, className: 'pn-raster', pane: o.pane || 'tilePane', zIndex: o.zIndex || 50, // فوق الخريطة الأساس وتحت طبقات التحليل والمتّجهات
       attribution: o.attribution || ''
     });
   };
