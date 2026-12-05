@@ -143,8 +143,8 @@ export default function PalNovaaEnginePage() {
     } catch { showToast('تعذّر الاتصال بالخادم'); }
     setSavingProf(false);
   };
-  /* عدّاد التوكينز — الحساب المجّانيّ: ميزانيّة 110 ألف توكن (تقديريّة، تُضبط لاحقاً) */
-  const FREE_TOKENS = 110000;
+  /* عدّاد التوكينز — الحساب المجّانيّ: الميزانيّة يحدّدها الخادم (free_tokens)، و60 ألفاً قبل وصولها */
+  const FREE_TOKENS = Number(balance?.free_tokens) || 60000;
   const tokMeter = balance ? (() => {
     const pro = balance.plan === 'pro';
     const frac = balance.allowance_usd > 0 ? Math.min(1, (balance.used_usd || 0) / balance.allowance_usd) : 0;
@@ -2968,7 +2968,7 @@ export default function PalNovaaEnginePage() {
             <div className="pnw-media"><img src="/engine-welcome.png" alt="PalNovaa Engine 1.0" /></div>
             <div className="pnw-body">
               <h2 className="pnw-title">تستخدم الآن نموذج <span>PalNovaa Engine 1.0</span></h2>
-              <p className="pnw-sub">ولديك رصيد بناءٍ بقيمة <b>110 ألف توكِن</b> — ابدأ ببناء أوّل تطبيقٍ لك الآن.</p>
+              <p className="pnw-sub">ولديك رصيد بناءٍ بقيمة <b>{Math.round(FREE_TOKENS / 1000)} ألف توكِن</b> — ابدأ ببناء أوّل تطبيقٍ لك الآن.</p>
               <button className="pnw-cta" onClick={closeWelcome}>لنبدأ البناء</button>
             </div>
           </div>

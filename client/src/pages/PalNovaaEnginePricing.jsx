@@ -27,6 +27,7 @@ const PLANS = [
     id: 'free', name: 'Free', tag: 'للتجربة والبداية', price: '0', unit: '',
     cta: 'ابدأ مجاناً', feat: false,
     items: [
+      { ok: true, t: 'رصيد بناء 60 ألف توكن' },
       { ok: true, t: '~10 توليدات في اليوم' },
       { ok: true, t: 'حتى 3 مشاريع محفوظة' },
       { ok: true, t: 'معاينة حيّة + رابط دائم /pe' },

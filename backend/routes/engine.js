@@ -170,7 +170,12 @@ const P_IN = parseFloat(process.env.PALNOVAA_PRICE_IN_U || '2');            // $
 const P_OUT = parseFloat(process.env.PALNOVAA_PRICE_OUT_U || '10');         // $10 / 1M
 const P_CR = parseFloat(process.env.PALNOVAA_PRICE_CACHE_READ_U || '0.1');  // $0.10 / 1M
 const P_CW = parseFloat(process.env.PALNOVAA_PRICE_CACHE_WRITE_U || '2.5'); // $2.50 / 1M
-const FREE_MICRO = Math.round(parseFloat(process.env.PALNOVAA_FREE_USD || '1') * 1e6);
+/* الخطّة المجّانيّة تُعرَّف بالتوكن (مصدرُ الحقيقة الوحيد، تعرضه الواجهة كما هو)، وتُحوَّل
+   إلى حصّةٍ بالدولار بالمعايرة المعتمدة منذ البداية: 110 ألف توكن ≙ ‎$1. التقنينُ نفسه يبقى
+   بالكلفة الفعليّة، فلا يتغيّر شيءٌ في المنطق — الحصّة وحدها. PALNOVAA_FREE_TOKENS للضبط. */
+const FREE_TOKENS = Math.max(1000, parseInt(process.env.PALNOVAA_FREE_TOKENS || '60000', 10) || 60000);
+const MICRO_PER_FREE_TOKEN = 1e6 / 110000;
+const FREE_MICRO = Math.round(FREE_TOKENS * MICRO_PER_FREE_TOKEN);
 const PRO_MICRO = Math.round(parseFloat(process.env.PALNOVAA_PRO_USD || '3') * 1e6);
 const PADDLE_WEBHOOK_SECRET = process.env.PADDLE_WEBHOOK_SECRET || '';
 const GUMROAD_PRODUCT_URL = (process.env.GUMROAD_PRODUCT_URL || '').trim();
@@ -436,7 +441,8 @@ function costMicro(u) { return Math.round((u?.input || 0) * P_IN + (u?.output ||
 const balanceOf = (a) => ({
     plan: a.plan,
     used_usd: +(((a.used_micro || 0) / 1e6).toFixed(4)),
-    allowance_usd: +(((a.allowance_micro || 0) / 1e6).toFixed(2)),
+    allowance_usd: +(((a.allowance_micro || 0) / 1e6).toFixed(4)),
+    free_tokens: FREE_TOKENS,
     remaining_usd: +((Math.max(0, (a.allowance_micro || 0) - (a.used_micro || 0))) / 1e6).toFixed(4)
 });
 async function getAccount(ident) {
@@ -449,6 +455,11 @@ async function getAccount(ident) {
     // BIGINT يعود من pg نصّاً: بلا تحويلٍ صريح تصير «84700» >= «1000000» صحيحةً (مقارنة نصوص) فيُحجب
     // مستخدمٌ لديه رصيد، وتصير الإضافةُ لصقاً («84700»+1234). نطبّع إلى أرقامٍ مرّةً هنا لكلّ المستهلكين.
     a = { ...a, used_micro: Number(a.used_micro) || 0, allowance_micro: Number(a.allowance_micro) || 0 };
+    // حسابٌ مجّانيّ بحصّةٍ قديمة (قبل تعديل الخطّة) → يُزامَن مع الحصّة الحاليّة مرّةً واحدة
+    if (a.plan === 'free' && a.allowance_micro !== FREE_MICRO) {
+        await pool.query(`UPDATE engine_accounts SET allowance_micro=$2, updated_at=now() WHERE ident=$1 AND plan='free'`, [ident, FREE_MICRO]);
+        a = { ...a, allowance_micro: FREE_MICRO };
+    }
     // انتهاء اشتراك Pro → رجوعٌ لحصّة الخطّة المجانيّة
     if (a.plan === 'pro' && a.period_end && new Date(a.period_end).getTime() < Date.now()) {
         await pool.query(`UPDATE engine_accounts SET plan='free', allowance_micro=$2 WHERE ident=$1`, [ident, FREE_MICRO]);
