@@ -5,6 +5,8 @@
    تُحقن ديناميكيّاً في سياق التوليد حسب طلب المستخدم.
    ============================================================================ */
 
+const PN_RASTER = ((process.env.PALNOVAA_KIT_BASE || 'https://palnovaa.com/kit').trim()).replace(/\/+$/, '') + '/pn-raster-1.0.js';
+
 const CDN = {
   chartjs:       'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',
   leafletDraw:   'https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js',
@@ -92,7 +94,7 @@ const SKILLS = {
       '— مهارة: خرائط متقدّمة —',
       `رسم أشكال: ضمّن <link href="${CDN.leafletDrawCSS}" rel="stylesheet"><script src="${CDN.leafletDraw}"></script>. new L.Control.Draw({draw:{polygon:true,polyline:true,rectangle:true,circle:true,marker:true},edit:{featureGroup:drawnItems}}). حساب turf.area + turf.length.`,
       `تجميع العلامات: ضمّن <link href="${CDN.clusterCSS}" rel="stylesheet"><link href="${CDN.clusterDefCSS}" rel="stylesheet"><script src="${CDN.markerCluster}"></script>. var markers=L.markerClusterGroup(); markers.addLayers(pointArray); map.addLayer(markers).`,
-      `خريطة حراريّة: ضمّن <script src="${CDN.leafletHeat}"></script>. L.heatLayer(latlngs,{radius:25,blur:15,maxZoom:17}).addTo(map).`,
+      `خريطة حراريّة «بصريّة» فقط (حين يطلب المستخدم صراحةً تأثيراً حراريّاً للعرض لا تحليلاً): ضمّن <script src="${CDN.leafletHeat}"></script>. L.heatLayer(latlngs,{radius:25,blur:15,maxZoom:17}).addTo(map). أمّا الكثافة/الاستيفاء/المسافة/الملاءمة كتحليل فبمُصيِّرٍ نقطيّ حقيقيّ: PNRaster.surface (مهارة «التحليل النقطيّ»)، لا L.heatLayer.`,
       'أدوات قياس: بوليلاين → turf.length(line,{units:"kilometers"}).toFixed(2)+" كم". بوليغون → (turf.area(poly)/1e6).toFixed(3)+" كم²".',
       'طبقات أساس: var layerControl=L.control.layers({"خرائط Google":googleStreets,"أقمار صناعيّة":googleSat},{"طبقتي":overlay}).addTo(map).',
       'مهمّ — واجهة عنصر الطبقات (L.control.layers): الدوالّ المتاحة فقط هي addBaseLayer(layer,name) و addOverlay(layer,name) و removeLayer(layer). لا توجد دالّة refresh()/update()/reload() — لا تستدعِها أبداً. لتحديث الطبقات: أضِف/أزِل الطبقة من العنصر بهذه الدوالّ، أو اعرض/أخفِ الطبقة بـ map.addLayer/removeLayer مباشرةً. وعموماً لا تستدعِ أيّ دالّة لست متأكّداً من وجودها في Leaflet.',
@@ -315,6 +317,31 @@ const SKILLS = {
       'العرض: أنشئ <canvas> بحجم W×H، املأ ImageData (رماديّ hs للتظليل، تدرّج لونيّ للميل/الاتّجاه)، ثمّ L.imageOverlay(canvas.toDataURL(),bounds,{opacity:0.85}).addTo(map); map.fitBounds(bounds). زرّ لتبديل الطبقة (تظليل/ميل/اتّجاه).',
       `الكنتور: ضمّن <script src="${CDN.d3}"></script>. مع PNRaster: const g=await r.read({maxSize:600}); flat=g.bands[0] (NaN = لا بيانات)، وW=g.width,H=g.height والإحداثيّات من g.bounds [[s,w],[n,e]]. وللخارجيّ: flat=[].concat(...z); const lines=d3.contours().size([W,H]).thresholds(d3.range(min,max,step))(flat). حوّل إحداثيّات الشبكة إلى جغرافيّة: lng=g.xmin+col*g.pixelWidth, lat=g.ymax-row*g.pixelHeight، ثمّ ارسمها L.geoJSON(reprojected,{style:{color:"#E07B39",weight:1}}).addTo(map) مع label للارتفاع.`,
       'دقّة متريّة: إن كان الـDEM بالدرجات (lat/lon) فحجم الخليّة بالأمتار ≈ g.pixelWidth*111320*cos(خط العرض) لنتائج ميلٍ واقعيّة؛ للتظليل البصريّ القيمة التقريبيّة تكفي. أداء: للشبكات الكبيرة احسب مرّةً وخزّن، أو صغّر العيّنة.',
+    ].join('\n'),
+  },
+
+  // مهارة التحليل النقطيّ (Raster) — أسطحٌ حقيقيّة بقيم خلايا بدل «الهيتماب» البصريّ
+  rasterAnalysis: {
+    name: 'التحليل النقطيّ (Raster)',
+    keywords: ['راستر','raster','نقطي','نقطيّ','استيفاء','interpolation','interpolate','idw','kriging','كريغ','سطح','surface','كثافة النواة','kernel density','kde','كثافة','density','hotspot','بؤر','مسافة إقليدية','euclidean','proximity','قرب','بعد عن','المسافة عن','ملاءمة','suitability','تراكب موزون','weighted overlay','إعادة تصنيف','reclass','reclassify','جبر الخرائط','map algebra','raster calculator','خلايا','grid','شبكة خلايا','تحليل مكاني متقدم','خريطة حرارية','حراري','heatmap','heat map','geotiff'],
+    instructions: [
+      '— مهارة: التحليل النقطيّ بمُصيِّرٍ حقيقيّ (PNRaster) —',
+      'قاعدةٌ إلزاميّة: أيّ نتيجة تحليلٍ «سطحيّة» (استيفاء قيم، كثافة، مسافة/قرب، ملاءمة، جبر خرائط، إعادة تصنيف) تُبنى شبكةَ خلايا حقيقيّة بقيمٍ فعليّة عبر PNRaster — لا L.heatLayer ولا دوائر شفّافة ولا تدرّجات وهميّة. L.heatLayer مسموحٌ فقط لتأثيرٍ بصريّ يطلبه المستخدم صراحةً.',
+      `التضمين: <script src="${PN_RASTER}"></script> بعد leaflet.js. كلّ دوالّه غير متزامنة (await) والحساب الثقيل في Web Worker تلقائيّاً.`,
+      'السطح من بيانات متّجهة (GeoJSON FeatureCollection أو [{lat,lng,value}]):',
+      '  const s=await PNRaster.surface(fc,{method:"idw", field:"اسم_الحقل_الرقمي", cellSize:100, power:2, neighbors:12, mask:boundaryGeoJSON, title:"تركيز النترات", unit:"ملغ/لتر", status:"#status"});',
+      '  الطرق: "idw" استيفاء بالمسافة العكسيّة (يحتاج field) · "nearest" أقرب جار · "kde" كثافة نواة رباعيّة (لكلّ كم²؛ radius بالمتر اختياريّ — تلقائيّ إن غاب؛ field اختياريّ كوزن) · "count" عدد النقاط في كلّ خليّة · "distance" مسافة إقليديّة بالمتر إلى نقاط/خطوط/مضلّعات (maxDist اختياريّ).',
+      '  الدقّة: cellSize بالمتر (اختر حسب النطاق: 25–100 م لمدينة، 100–500 م لمحافظة) أو maxSize (عدد الخلايا في أكبر بُعد، الافتراضيّ 400). mask = مضلّع حدود يقصّ السطح عليه (محافظة/بلديّة) — استعمله دائماً إن توفّرت حدود منطقة الدراسة.',
+      'النتيجة s (نفس الواجهة لكلّ تحليل، ومنها نتائج r.analyze على صور GeoTIFF):',
+      '  s.addTo(map); layerControl.addOverlay(s.layer,"اسم الطبقة"); map.fitBounds(s.grid.bounds);',
+      '  s.legend() → عنصر DOM لأسطورةٍ متدرّجة (ضعه في لوحة ثابتة على الخريطة) · s.stats → {min,max,mean,std,count,area_km2,histogram[]} اعرضها في لوحة + مدرّجاً بـChart.js من s.stats.histogram.',
+      '  s.inspect(map) → النقر يُظهر قيمة الخليّة الفعليّة · s.valueAt(latlng) · s.format(v) نصٌّ منسّق بالوحدة.',
+      '  s.setStyle({ramp:"viridis"|"magma"|"density"|"distance"|"suitability"|"rdylgn"|"terrain"|"blues"|"heat", range:[lo,hi], opacity}) يعيد التلوين بلا إعادة حساب — وفّر قائمة تدرّجات + منزلق شفافيّة.',
+      '  تصنيف: const c=s.classify(5,{method:"quantile"|"equal"}) أو s.classify([10,20,40],{labels:["منخفض","متوسّط","مرتفع","مرتفع جداً"],colors:[…]}) → c.addTo(map); c.classes=[{label,color,count,area_km2,pct}] اعرضها جدولاً (المساحة كم² والنسبة %). احذف الطبقة السابقة قبل إضافة الجديدة: s.remove().',
+      '  تصدير: s.toGeoTIFF("اسم") ينزّل GeoTIFF حقيقيّاً (Float32، EPSG:3857) يفتح في QGIS/ArcGIS — أضِف زرّ «تنزيل GeoTIFF» دائماً لنتائج التحليل.',
+      'جبر الخرائط: const d=PNRaster.calc([a,b],(x,y)=>x-y,{title:"الفرق",unit:"م"}) (تُواءَم الشبكات تلقائيّاً على شبكة الأولى؛ لنتائج متطابقة مرّر نفس الشبكة: const g=PNRaster.grid(bounds,{cellSize:100}) ثمّ {grid:g} لكلّ surface).',
+      'الملاءمة (تراكب موزون 0–100): const roads=await PNRaster.surface(roadsFC,{method:"distance",grid:g}); const slope=await dem.analyze("slope"); const suit=PNRaster.overlay([{r:roads,weight:2,invert:true},{r:slope,weight:3,invert:true},{r:pop,weight:1}],{title:"ملاءمة الموقع"}); suit.addTo(map); ثمّ suit.classify([40,60,80],{labels:["غير ملائم","ضعيف","جيّد","ممتاز"]}). invert:true حين تكون القيمة الأقلّ أفضل.',
+      'الواجهة: اعرض أثناء الحساب حالةً (status) ولا تجمّد الصفحة؛ لوحةُ تحكّمٍ للطريقة/الحقل/حجم الخليّة/نصف القطر مع زرّ «احسب»؛ عند الخطأ (حقلٌ غير رقميّ مثلاً) اعرض رسالة الخطأ لا تفشل بصمت.',
     ].join('\n'),
   },
 

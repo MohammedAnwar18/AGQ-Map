@@ -34,7 +34,7 @@ const LIBS = [
     { name: 'D3', use: /\bd3\.(select|scale\w*|geo\w*|json|csv|line|area|arc|pie|contours|axis\w*)\b/, has: /\bd3(@|\.v\d|\.min|\.js|\/)/ },
     { name: 'JSTS', use: /\bjsts\.\w+/, has: /jsts/ },
     { name: 'PNVector', use: /\bPNVector\.(open|match|slugOf)\b/, has: /pn-vector/ },
-    { name: 'PNRaster', use: /\bPNRaster\.(open|ramps|legend)\b/, has: /pn-raster/ },
+    { name: 'PNRaster', use: /\bPNRaster\.(open|ramps|legend|surface|calc|overlay|grid|palette)\b/, has: /pn-raster/ },
     { name: 'georaster', use: /\b(parseGeoraster\s*\(|new\s+GeoRasterLayer\b)/, has: /georaster/ },
     { name: 'GSAP', use: /\bgsap\.\w+\s*\(/, has: /gsap/ },
     { name: 'Three.js', use: /\bnew\s+THREE\.\w+/, has: /three(\.module)?(\.min)?\.js|\/three[@/]/ },
