@@ -58,6 +58,9 @@ app.get('/health', async (_req, res) => {
 
 app.use('/api/data', require('../routes/data'));
 app.use('/api/route', require('../routes/route'));   // التوجيه ونطاقاتُ الوصول — وسيطُ Valhalla
+// خادمُ الخرائط: بيانات المستخدمين المتّجهة الضخمة (PostGIS ud.*) + OGC API - Features.
+// يضع CORS `*` بنفسه: تطبيقاتٌ على دومينات المستخدمين الخاصّة تجلب منه أيضاً.
+app.use('/api/v', require('../routes/vectorData'));
 
 app.use((req, res) => res.status(404).json({ ok: false, reason: 'مسارٌ غير معروف: ' + req.path }));
 

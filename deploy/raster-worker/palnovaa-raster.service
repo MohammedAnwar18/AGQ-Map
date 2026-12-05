@@ -1,7 +1,7 @@
-# عاملُ الراستر — يحوّل GeoTIFF المرفوع إلى COG + بلاطات (data.palnovaa.com)
+# عاملُ معالجة البيانات الجغرافيّة — GeoTIFF ⇒ COG + بلاطات، ومتّجهٌ ضخم ⇒ PostGIS + بلاطات MVT
 # /etc/systemd/system/palnovaa-raster.service
 [Unit]
-Description=PalNovaa raster worker (GeoTIFF -> COG + XYZ tiles)
+Description=PalNovaa geo worker (GeoTIFF -> COG/tiles, big vectors -> PostGIS/MVT)
 After=network-online.target
 Wants=network-online.target
 
@@ -13,16 +13,18 @@ WorkingDirectory=/opt/palnovaa
 EnvironmentFile=/etc/palnovaa/engine-worker.env
 Environment=RASTER_DIR=/var/lib/palnovaa-rasters
 Environment=RASTER_PUBLIC=https://data.palnovaa.com/rasters
+Environment=VECTOR_DIR=/var/lib/palnovaa-vectors
+Environment=VECTOR_PUBLIC=https://data.palnovaa.com/vectors
 ExecStart=/usr/bin/env node backend/workers/rasterWorker.js
 # الملفّات تُقرأ من Caddy (مستخدم caddy) ⇒ مجلّدٌ وملفّاتٌ مقروءة للجميع
-StateDirectory=palnovaa-rasters
+StateDirectory=palnovaa-rasters palnovaa-vectors
 StateDirectoryMode=0755
 UMask=0022
 Restart=always
 RestartSec=5
 TimeoutStopSec=15
 # GDAL يأخذ المعالجات والذاكرة أثناء المعالجة — حدودٌ تحمي بقيّة الخدمات
-MemoryMax=1600M
+MemoryMax=2200M
 CPUQuota=150%
 Nice=10
 IOSchedulingClass=idle

@@ -181,6 +181,10 @@ const MAX_VERSIONS = 20;
 const MAX_DATASET_BYTES = 6 * 1024 * 1024;                                   // حدّ التخزين المباشر في قاعدة البيانات (رفع JSON)
 const MAX_GEOJSON_BYTES = parseInt(process.env.PALNOVAA_MAX_GEOJSON, 10) || 40 * 1024 * 1024; // حدّ أقصى صارم
 const MAX_GEOTIFF_BYTES = parseInt(process.env.PALNOVAA_MAX_GEOTIFF, 10) || 500 * 1024 * 1024; // GeoTIFF يُخزَّن في R2 فقط
+const MAX_VECTOR_BYTES = parseInt(process.env.PALNOVAA_MAX_VECTOR, 10) || 2 * 1024 * 1024 * 1024; // متّجهٌ ضخم ⇒ خادم الخرائط (data.palnovaa.com)
+const VECTOR_EXTS = ['geojson', 'json', 'geojsonl', 'zip', 'gpkg', 'kml', 'kmz', 'gml', 'fgb', 'csv', 'dxf', 'sqlite'];
+const DATA_API_V = (process.env.PALNOVAA_VECTOR_API || 'https://data.palnovaa.com/api/v').replace(/\/+$/, '');
+const VECTOR_KIT = 'pn-vector-1.0.js';
 const TILE_THRESHOLD_BYTES = parseInt(process.env.PALNOVAA_TILE_THRESHOLD, 10) || 2_500_000;  // أكبر منه → تقطيع تايلز
 
 /* ---- التخزين على Cloudflare R2 ---- */
@@ -499,6 +503,7 @@ const SYSTEM_INSTRUCTION = [
     '• SortableJS 1.15.0 — سحب وإفلات',
     '• esri-leaflet 3.0.12 — استهلاك خدمات ArcGIS REST (MapServer/FeatureServer/ImageServer) على خريطة Leaflet',
     '• Leaflet.VectorGrid 1.3.0 — عرض التايلز المتّجهة (MVT) للبيانات الكبيرة. من jsDelivr فقط: <script src="https://cdn.jsdelivr.net/npm/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.js"></script>',
+    `• PNVector (${KIT_BASE}${VECTOR_KIT}) — عرضُ واستعلامُ البيانات المتّجهة الضخمة المرفوعة إلى خادم خرائط PalNovaa (بلاطات MVT + PostGIS): ملايين العناصر بلا تعليق، فلترة وإحصاءات من الخادم.`,
     `• PNRaster (${KIT_BASE}pn-raster-1.0.js) — عرضُ وتحليلُ صور GeoTIFF المرفوعة إلى مكتبة PalNovaa (بلاطات جاهزة + COG): فوريّ وبلا تعليق. لا تستعمل georaster لصور المكتبة.`,
     '• georaster + georaster-layer-for-leaflet — فقط لملفّات COG خارجيّة (مثل STAC). من jsDelivr: georaster@1.6.0/dist/georaster.browser.bundle.min.js ثمّ georaster-layer-for-leaflet@3.10.0/dist/georaster-layer-for-leaflet.min.js.',
     'استخدم فقط المكتبات التي يحتاجها التطبيق فعلاً — ابدأ بالمكتبات أعلاه من cdnjs.cloudflare.com بإصدارٍ مثبّت (باستثناء Leaflet.VectorGrid و georaster فمن cdn.jsdelivr.net بالروابط أعلاه حرفيّاً).',
@@ -899,9 +904,15 @@ async function analyzeGeoTIFF(url, bytes) {
 
 /* ---- بناء نصّ حقن مصادر البيانات المرفقة في البرومبت ---- */
 function buildDatasetInjection(rows, origin) {
-    let hasArc = false, hasTiles = false, hasRaster = false;
+    let hasArc = false, hasTiles = false, hasRaster = false, hasVector = false;
     const lines = rows.map((d) => {
         const meta0 = d.meta && typeof d.meta === 'object' ? d.meta : (() => { try { return JSON.parse(d.meta || '{}'); } catch { return {}; } })();
+        if (d.kind === 'vector') {
+            hasVector = true;
+            const fl = Array.isArray(meta0.fields) ? meta0.fields.slice(0, 25).map((f) => `${f.name}:${f.kind || '?'}${f.min != null ? `[${+(+f.min).toFixed(2)}..${+(+f.max).toFixed(2)}]` : ''}${f.values && f.values.length ? `{${f.values.slice(0, 5).join('|')}}` : ''}`).join('، ') : '';
+            const gk = { point: 'نقاط', line: 'خطوط', polygon: 'مضلّعات', mixed: 'هندسة مختلطة' }[meta0.geomKind] || 'عناصر';
+            return `• «${d.name}» — بياناتٌ متّجهةٌ ضخمة على خادم الخرائط: ${(d.feature_count || 0).toLocaleString('en')} ${gk} — المعرّف: "${d.slug}"${fl ? ` — الحقول: ${fl}` : ''}. اعرضها عبر PNVector حصراً: const v=await PNVector.open("${d.slug}",{status:"#dataStatus"}); await v.addTo(map,{by:{field:"<حقل مناسب>"}}); ممنوع جلبها كاملةً بـfetch أو L.geoJSON (ملايين العناصر تجمّد المتصفّح) — للقوائم والجداول استعمل v.query({filter,bbox:map.getBounds(),limit:200}) وللأرقام v.stats().`;
+        }
         if (d.kind === 'geotiff') {
             hasRaster = true;
             const dims = meta0.width && meta0.height ? `${meta0.width}×${meta0.height}px` : '';
@@ -937,6 +948,7 @@ function buildDatasetInjection(rows, origin) {
         + (hasArc ? 'لطبقات ArcGIS: استعمل استعلام query?f=geojson&outSR=4326 (يدعم CORS ويعيد الإسقاط) وارسمها بـL.geoJSON، ولا تعتمد على esri featureLayer/export الافتراضيّ. ضمّن Leaflet. اجعل الطبقات ظاهرة فعلاً وكبّر الخريطة على نطاقها. ' : '')
         + (hasTiles ? 'للبيانات المُقسَّمة تايلز: ضمّن Leaflet أوّلاً ثمّ VectorGrid، واستعمل L.vectorGrid.protobuf(قالب_الرابط,{vectorTileLayerStyles:{data:{...}},interactive:true,maxNativeZoom:20}).addTo(map) وbindPopup من خصائص الميزة. ' : '')
         + (hasRaster ? `لصور GeoTIFF: ضمّن <script src="${KIT_BASE}pn-raster-1.0.js"></script> بعد leaflet.js (يحمّل قارئ COG بنفسه عند الحاجة). الواجهة: PNRaster.open(slug,{status}) ⇒ r · r.addTo(map,{opacity}) · r.legend({title,unit}) ⇒ عنصرٌ تضعه في الواجهة · await r.valueAt(latlng) ⇒ [قيمة لكلّ نطاق]|null (للنقر) · await r.analyze(op,opts) حيث op: slope|aspect|hillshade (DEM) · ndvi{nir,red} أو index{a,b} (أرقام النطاقات) · classify{breaks,colors,labels} · threshold{min,max,label,color} · band{band} ⇒ a.addTo(map) و a.stats{min,max,mean,std,area_km2,histogram} و a.classes[{label,count,area_km2}] و a.legend() و a.valueAt(latlng) · await r.stats() · await r.profile(latlngs|LineString) ⇒ [{d,v}] (مقطع طوليّ — ارسمه بـChart.js) · await r.zonal(geojsonPolygon) ⇒ إحصاءات المنطقة. r.meta فيه bands[{min,max,mean}] و legend و bounds. التحليل يقرأ بدقّة الشاشة من نسخٍ مصغّرة (≈1024px) فهو فوريّ؛ أظهر .pn-spinner أثناء await، وأزِل طبقة التحليل السابقة قبل إضافة الجديدة. ` : '')
+        + (hasVector ? `للبيانات المتّجهة الضخمة: ضمّن <script src="${KIT_BASE}${VECTOR_KIT}"></script> بعد leaflet.js (يحمّل VectorGrid بنفسه). الواجهة: PNVector.open(slug,{status}) ⇒ v · await v.addTo(map,{by:{field,type:"category"|"graduated",colors},color,opacity,popup:true|fn(props)⇒html,fit:true}) · v.legend({title}) ⇒ عنصرٌ تضعه في الواجهة · v.setFilter([[field,op,value],...]|null) فلترةٌ فوريّة على الخريطة (ops: = != > >= < <= like in between null notnull) · v.on("click",(props,latlng)=>…) · await v.query({filter,bbox,fields,limit,offset,orderBy,desc}) ⇒ GeoJSON من الخادم (≤5000/طلب، للجداول ونتائج البحث) · await v.stats({field,filter,bbox,groupBy,breaks}) ⇒ {count,area_km2|length_km,field:{min,max,mean,sum},groups:[{key,count,sum}],breaks} (للمؤشّرات والرسوم) · await v.identify(latlng) · v.highlight(feature,{fit:true}) · v.meta {count,geomKind,fields:[{name,kind,min,max,values:[{v,n}]}],bounds} · v.urls.ogc رابط OGC API لفتحها في QGIS/ArcGIS. اربط الفلاتر والبحث بـsetFilter (للخريطة) وstats/query (للأرقام والقوائم) معاً. ` : '')
         + 'اعرض البيانات فعلاً على الخريطة وعالِج فشل الجلب برسالةٍ واضحة وزرّ إعادة.]';
 }
 
@@ -2294,16 +2306,18 @@ router.post('/datasets/presign', optionalAuth, async (req, res) => {
     try {
         if (!R2_ON || !r2Base) return res.json({ ok: false, reason: 'الرفع الكبير يتطلّب تفعيل التخزين السحابيّ (R2).' });
         const b = req.body || {};
-        let kind = (b.kind || '').toString().toLowerCase(); if (!['geojson', 'csv', 'geotiff'].includes(kind)) kind = 'geojson';
+        let kind = (b.kind || '').toString().toLowerCase(); if (!['geojson', 'csv', 'geotiff', 'vector'].includes(kind)) kind = 'geojson';
         const bytes = parseInt(b.bytes, 10) || 0;
         if (bytes <= 0) return res.status(400).json({ ok: false, reason: 'حجمٌ غير صالح' });
-        const cap = kind === 'geotiff' ? MAX_GEOTIFF_BYTES : MAX_GEOJSON_BYTES;
+        const vext = kind === 'vector' ? String(b.ext || '').toLowerCase() : null;
+        if (kind === 'vector' && !VECTOR_EXTS.includes(vext)) return res.status(400).json({ ok: false, reason: 'صيغةٌ غير مدعومة للبيانات الضخمة' });
+        const cap = kind === 'geotiff' ? MAX_GEOTIFF_BYTES : kind === 'vector' ? MAX_VECTOR_BYTES : MAX_GEOJSON_BYTES;
         if (bytes > cap) return res.status(413).json({ ok: false, reason: `الملفّ كبيرٌ جداً (الحدّ ${Math.floor(cap / 1048576)}MB).` });
         await ensureR2Cors();
         const slug = makeSlug();
-        const ext = kind === 'geojson' ? 'geojson' : (kind === 'csv' ? 'csv' : 'tif');
+        const ext = kind === 'vector' ? vext : kind === 'geojson' ? 'geojson' : (kind === 'csv' ? 'csv' : 'tif');
         const key = `data/${slug}.${ext}`;
-        const contentType = kind === 'geojson' ? 'application/geo+json' : (kind === 'csv' ? 'text/csv' : 'image/tiff');
+        const contentType = kind === 'vector' ? 'application/octet-stream' : kind === 'geojson' ? 'application/geo+json' : (kind === 'csv' ? 'text/csv' : 'image/tiff');
         const uploadUrl = await getSignedUrl(r2Client, new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, ContentType: contentType }), { expiresIn: 900 });
         return res.json({ ok: true, slug, key, kind, uploadUrl, contentType, publicUrl: `${r2Base}/${key}` });
     } catch (err) {
@@ -2320,11 +2334,27 @@ router.post('/datasets/finalize', optionalAuth, async (req, res) => {
         const slug = (b.slug || '').toString();
         if (!/^[a-z0-9]{5,12}$/i.test(slug)) return res.status(400).json({ ok: false, reason: 'معرّف غير صالح' });
         const name = (b.name || 'بيانات').toString().slice(0, 160);
-        let kind = (b.kind || '').toString().toLowerCase(); if (!['geojson', 'csv', 'geotiff'].includes(kind)) kind = 'geojson';
-        const ext = kind === 'geojson' ? 'geojson' : (kind === 'csv' ? 'csv' : 'tif');
+        let kind = (b.kind || '').toString().toLowerCase(); if (!['geojson', 'csv', 'geotiff', 'vector'].includes(kind)) kind = 'geojson';
+        if (kind === 'vector' && !VECTOR_EXTS.includes(String(b.ext || '').toLowerCase())) return res.status(400).json({ ok: false, reason: 'صيغةٌ غير مدعومة' });
+        const ext = kind === 'vector' ? String(b.ext).toLowerCase() : kind === 'geojson' ? 'geojson' : (kind === 'csv' ? 'csv' : 'tif');
         const publicUrl = `${r2Base}/data/${slug}.${ext}`;
         const r2Host = (() => { try { return new URL(r2Base).hostname; } catch { return ''; } })();
         if (new URL(publicUrl).hostname !== r2Host) return res.status(400).json({ ok: false, reason: 'مصدرٌ غير متوقّع' });
+
+        // متّجهٌ ضخم: لا نقرؤه هنا إطلاقاً (كانت دالّة Vercel تنفد ذاكرتها) — نسجّله فقط،
+        // وعاملُ data.palnovaa.com يستورده إلى PostGIS ويقطّعه بلاطات (backend/vector)
+        if (kind === 'vector') {
+            const ownerId = ownerOf(req);
+            const meta = { format: ext, bytes: parseInt(b.bytes, 10) || null, big: true, proc: { status: 'queued', at: new Date().toISOString() } };
+            try {
+                const r = await pool.query(
+                    `INSERT INTO engine_datasets (slug, name, kind, content, feature_count, owner_id, meta, url)
+                     VALUES ($1,$2,'vector',NULL,0,$3,$4::jsonb,$5) RETURNING id, slug, name, kind, feature_count, meta, url, created_at`,
+                    [slug, name, ownerId, JSON.stringify(meta), publicUrl]
+                );
+                return res.json({ ok: true, dataset: r.rows[0] });
+            } catch (e) { return res.status(500).json({ ok: false, reason: String(e.message || 'db error') }); }
+        }
 
         // GeoTIFF: ملفٌّ ثنائيّ يبقى في R2، نقرأ ترويسته فقط ونخزّن البيانات الوصفيّة
         if (kind === 'geotiff') {
@@ -2404,6 +2434,10 @@ router.get('/datasets/:slug/data', async (req, res) => {
         res.setHeader('Cache-Control', 'public, max-age=120');
         if (!r.rows.length) return res.status(404).json({ error: 'not found' });
         const d = r.rows[0];
+        if (d.kind === 'vector' || d.kind === 'geotiff') {
+            const api = d.kind === 'vector' ? `${DATA_API_V}/${req.params.slug}/features?limit=1000` : null;
+            return res.status(409).json({ error: 'بياناتٌ ضخمة تُخدَم من خادم الخرائط', use: d.kind === 'vector' ? 'PNVector' : 'PNRaster', api });
+        }
         res.setHeader('Content-Type', d.kind === 'geojson' ? 'application/geo+json; charset=utf-8' : 'text/csv; charset=utf-8');
         let body = d.content || '';
         // الملفّات الكبيرة محتواها في R2 لا في قاعدة البيانات — اجلبه من هناك حتى لا يعود فارغاً

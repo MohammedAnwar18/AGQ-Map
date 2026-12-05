@@ -88,6 +88,12 @@ export const ensurePNRaster = async () => {
   if (!window.PNRaster) await loadScript(PN_RASTER_URL);
   return window.PNRaster;
 };
+export const PN_VECTOR_URL = PN_RASTER_URL.replace('pn-raster-1.0.js', 'pn-vector-1.0.js');
+export const ensurePNVector = async () => {
+  await ensureVectorGrid();
+  if (!window.PNVector) await loadScript(PN_VECTOR_URL);
+  return window.PNVector;
+};
 export const ensureGeoraster = async () => {
   await ensureProj4();
   if (!window.parseGeoraster) await loadScript(MAPLIBS.georaster);

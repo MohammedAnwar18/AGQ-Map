@@ -10,7 +10,7 @@ import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
 import {
-  APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensurePNRaster, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, STATIC_MODE, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
+  APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensurePNRaster, ensurePNVector, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, STATIC_MODE, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
 } from './engine/kit';
 import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
@@ -250,7 +250,7 @@ export default function PalNovaaEnginePage() {
   const loadTemplates = useCallback(() => { jget('/engine/templates').then((d) => { if (d?.ok && d.templates?.length) setTemplates(d.templates); }).catch(() => {}); }, []);
   // صورُ راستر قيد التجهيز على الخادم: نحدّث المكتبة حتى تجهز (ثوانٍ عادةً)
   useEffect(() => {
-    const pending = myDatasets.some((d) => d.kind === 'geotiff' && (!d.meta?.proc || ['queued', 'running'].includes(d.meta.proc.status)));
+    const pending = myDatasets.some((d) => (d.kind === 'geotiff' || d.kind === 'vector') && (!d.meta?.proc || ['queued', 'running'].includes(d.meta.proc.status)));
     if (!pending) return undefined;
     const t = setTimeout(loadDatasets, 4000);
     return () => clearTimeout(t);
@@ -403,12 +403,27 @@ export default function PalNovaaEnginePage() {
   };
 
   const SAFE_INLINE_BYTES = 4 * 1024 * 1024;   // تحت حدّ جسم طلب Vercel (~4.5MB)
-  const uploadLargeFile = async (file, name, kind) => {
-    const pre = await jpost('/engine/datasets/presign', { name, kind, bytes: file.size });
+  // رفعٌ مباشر إلى R2 (لا يمرّ بـVercel) مع نسبة تقدّمٍ للملفّات الكبيرة
+  const uploadLargeFile = async (file, name, kind, ext) => {
+    const pre = await jpost('/engine/datasets/presign', { name, kind, ext, bytes: file.size });
     if (!pre?.ok) return pre;
-    const put = await fetch(pre.uploadUrl, { method: 'PUT', headers: { 'Content-Type': pre.contentType }, body: file });
-    if (!put.ok) return { ok: false, reason: `فشل الرفع إلى التخزين (${put.status})` };
-    return jpost('/engine/datasets/finalize', { slug: pre.slug, name, kind });
+    const big = file.size > 20 * 1024 * 1024;
+    const status = await new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      let lastPct = -1;
+      xhr.open('PUT', pre.uploadUrl);
+      xhr.setRequestHeader('Content-Type', pre.contentType);
+      xhr.upload.onprogress = (e) => {
+        if (!big || !e.lengthComputable) return;
+        const pct = Math.floor((e.loaded / e.total) * 100);
+        if (pct >= lastPct + 5) { lastPct = pct; showToast(`جارٍ رفع «${name}» — ${pct}% من ${fmtBytes(file.size)}`); }
+      };
+      xhr.onload = () => resolve(xhr.status);
+      xhr.onerror = () => resolve(0);
+      xhr.send(file);
+    });
+    if (status < 200 || status >= 300) return { ok: false, reason: status ? `فشل الرفع إلى التخزين (${status})` : 'انقطع الاتّصال أثناء الرفع — أعد المحاولة.' };
+    return jpost('/engine/datasets/finalize', { slug: pre.slug, name, kind, ext, bytes: file.size });
   };
   // رفع محتوى نصّيّ (GeoJSON/CSV): مباشر إن كبُر وإلّا JSON
   const uploadText = async (name, kind, content) => {
@@ -529,6 +544,19 @@ export default function PalNovaaEnginePage() {
     const ext = (f.name.toLowerCase().match(/\.([a-z0-9]+)$/) || [, ''])[1];
     const name = f.name.replace(/\.[^.]+$/, '');
     try {
+      // بياناتٌ متّجهةٌ ضخمة ⇒ خادم الخرائط: تُرفع كما هي وتُعالَج على data.palnovaa.com
+      // (لا تحويل في المتصفّح ولا قراءة على Vercel — كلاهما كان ينهار مع الملفّات الكبيرة)
+      const BIG_VECTOR = 15 * 1024 * 1024;
+      const SERVER_EXTS = ['geojson', 'json', 'geojsonl', 'zip', 'gpkg', 'kml', 'kmz', 'gml', 'fgb', 'csv', 'dxf', 'sqlite'];
+      if (f.size > BIG_VECTOR && ext === 'shp') { showToast('ملفّ shp وحده لا يكفي — اضغطه ZIP مع dbf و shx و prj ثمّ ارفعه'); return; }
+      if (f.size > BIG_VECTOR && ext === 'gdb') { showToast('اضغط مجلّد .gdb في ملفّ ZIP ثمّ ارفعه'); return; }
+      if (f.size > BIG_VECTOR && SERVER_EXTS.includes(ext)) {
+        if (f.size > 2 * 1024 * 1024 * 1024) { showToast('الملفّ أكبر من 2GB — قسّمه أو تواصل معنا'); return; }
+        showToast(`جارٍ رفع «${name}» (${fmtBytes(f.size)}) إلى خادم الخرائط…`);
+        const ds = addDatasetResult(await uploadLargeFile(f, name, 'vector', ext));
+        showToast(`رُفعت «${ds.name}» — تُجهَّز الآن على خادم الخرائط (قاعدة مكانيّة + بلاطات)، وتظهر جاهزةً في المكتبة خلال دقائق`);
+        return;
+      }
       if (/^(tif|tiff|geotiff)$/.test(ext)) {
         if (f.size > 500 * 1024 * 1024) { showToast('الملفّ كبيرٌ جداً (الحدّ 500MB)'); return; }
         showToast('جارٍ رفع صورة GeoTIFF…');
@@ -1170,6 +1198,17 @@ export default function PalNovaaEnginePage() {
   const buildLayer = async (d) => {
     const origin = window.location.origin;
     const col = LAYER_COLOR(d);
+    if (d.kind === 'vector') {
+      // خادم الخرائط: بلاطات MVT جاهزة + نقرٌ يعرض الخصائص (ملايين العناصر بلا تعليق)
+      const PNV = await ensurePNVector();
+      const v = await PNV.open(d.slug, { timeout: 60 * 60 * 1000 });
+      const L = window.L;
+      const holder = L.layerGroup();
+      holder.__fitBounds = L.latLngBounds(v.bounds);
+      holder.on('add', () => { v.addTo(mapRef.current, { color: col, fit: false }).then((lyr) => { if (holder.__dead) { mapRef.current && mapRef.current.removeLayer(lyr); return; } holder.addLayer(lyr); }).catch(() => {}); });
+      holder.on('remove', () => { holder.__dead = true; holder.clearLayers(); v.clearHighlight(); });
+      return holder;
+    }
     if (d.kind === 'geotiff') {
       // بلاطاتٌ جاهزة من عامل الراستر — لا قراءةَ للملفّ الخام في المتصفّح (كان سبب التعليق)
       const PNR = await ensurePNRaster();
@@ -1387,9 +1426,9 @@ export default function PalNovaaEnginePage() {
     if (!/<\/html\s*>/i.test(h)) h += '\n</html>';
     setLiveDoc(h);
   }, [streamCode, busy]);
-  const dsLabel = (k) => (k === 'arcgis' ? 'ESRI' : k === 'geotiff' ? 'TIF' : (k || 'DATA').toUpperCase());
-  const dsIcon = (k) => (k === 'arcgis' ? 'GIS' : k === 'geotiff' ? 'TIF' : (k || 'D').slice(0, 4).toUpperCase());
-  const LAYER_COLOR = (d) => ({ geojson: '#E07B39', csv: '#F0954F', arcgis: '#5B9BD5', geotiff: '#7BC67E' }[d.kind] || '#E07B39');
+  const dsLabel = (k) => (k === 'arcgis' ? 'ESRI' : k === 'geotiff' ? 'TIF' : k === 'vector' ? 'SERVER' : (k || 'DATA').toUpperCase());
+  const dsIcon = (k) => (k === 'arcgis' ? 'GIS' : k === 'geotiff' ? 'TIF' : k === 'vector' ? 'SRV' : (k || 'D').slice(0, 4).toUpperCase());
+  const LAYER_COLOR = (d) => ({ geojson: '#E07B39', csv: '#F0954F', arcgis: '#5B9BD5', geotiff: '#7BC67E', vector: '#E07B39' }[d.kind] || '#E07B39');
   const EXP_CRS_OPTS = [
     { v: 'EPSG:4326', n: 'WGS 84 — طول/عرض (°)' },
     { v: 'EPSG:28191', n: 'شبكة فلسطين 1923 · Grid (م)' },
@@ -1400,6 +1439,13 @@ export default function PalNovaaEnginePage() {
 
   const dsMeta = (d) => {
     if (d.kind === 'arcgis') return `ArcGIS · ${d.feature_count} طبقة`;
+    if (d.kind === 'vector') {
+      const m = d.meta || {}; const st = m.proc && m.proc.status;
+      const gk = { point: 'نقاط', line: 'خطوط', polygon: 'مضلّعات', mixed: 'مختلطة' }[m.geomKind] || '';
+      if (st === 'error') return `${(m.format || '').toUpperCase()} · تعذّرت المعالجة: ${String(m.proc.error || '').slice(0, 60)}`;
+      if (st !== 'ready') return `${(m.format || '').toUpperCase()} · ${fmtBytes(m.bytes)} · يُجهَّز على خادم الخرائط…`;
+      return `خادم الخرائط · ${(d.feature_count || 0).toLocaleString('ar')}${gk ? ` ${gk}` : ''}`;
+    }
     if (d.kind === 'geotiff') {
       const m = d.meta || {}; const st = m.proc && m.proc.status;
       const tail = st === 'error' ? ' · تعذّرت المعالجة' : (!st || st === 'queued' || st === 'running') ? ' · يُجهَّز…' : '';
@@ -1818,13 +1864,18 @@ export default function PalNovaaEnginePage() {
                         <b>{d.name}</b>
                       </span>
                       <span className="dl-fmt-c">{(d.kind || '').toUpperCase()}</span>
-                      <span>{d.kind === 'geotiff' ? 'راستر' : 'متّجه'}</span>
+                      <span>{d.kind === 'geotiff' ? 'راستر' : d.kind === 'vector' ? 'متّجه · خادم' : 'متّجه'}</span>
                       <span><button className="dl-link" onClick={() => openExplorer(d)}>يُعرَض</button></span>
                       <span className="dl-size">{fmtBytes(d.meta && d.meta.bytes)}</span>
                       <span className="dl-when">{sinceTxt(d.created_at)}</span>
                       <span className="dl-acts">
                         <button title="إرفاقها بالمشروع" onClick={() => { attachDataset(d); setView('home'); }}>{Ico.plus}</button>
-                        <button title="تنزيل" onClick={() => window.open(`${API}/engine/datasets/${d.slug}/data`, '_blank', 'noopener')}>
+                        {d.kind === 'vector' && d.meta?.proc?.status === 'ready' && (
+                          <button title="رابط OGC API — افتحها في QGIS أو ArcGIS Pro" onClick={() => { navigator.clipboard?.writeText(d.meta.proc.ogc).then(() => showToast('نُسخ رابط OGC API — في QGIS: Layer ← Add Layer ← WFS / OGC API - Features ← New ← الصقه')).catch(() => {}); }}>
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+                          </button>
+                        )}
+                        <button title="تنزيل" onClick={() => window.open((d.kind === 'vector' || d.kind === 'geotiff') && d.url ? d.url : `${API}/engine/datasets/${d.slug}/data`, '_blank', 'noopener')}>
                           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></svg>
                         </button>
                         <button className="danger" title="حذف" onClick={() => removeDataset(d)}>{Ico.trash}</button>
