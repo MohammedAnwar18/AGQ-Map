@@ -52,8 +52,9 @@
     var p = [];
     for (var k in o) {
       var v = o[k]; if (v == null || v === '') continue;
-      if (k === 'filter' || (typeof v === 'object' && !Array.isArray(v))) v = JSON.stringify(v);
-      else if (k === 'bbox' && v.getWest) v = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()].join(',');
+      if (k === 'bbox' && v.getWest) v = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()].join(',');   // L.LatLngBounds
+      else if (k === 'bbox' && Array.isArray(v) && Array.isArray(v[0])) v = [v[0][1], v[0][0], v[1][1], v[1][0]].join(',');   // [[s,w],[n,e]]
+      else if (k === 'filter' || (typeof v === 'object' && !Array.isArray(v))) v = JSON.stringify(v);
       else if (Array.isArray(v)) v = k === 'bbox' ? v.join(',') : (k === 'fields' ? v.join(',') : JSON.stringify(v));
       p.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
     }

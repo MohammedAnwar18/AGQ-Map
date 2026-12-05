@@ -197,6 +197,9 @@ async function processVector({ slug, url, name, format, log = () => {} }) {
         const tiles = path.join(outDir, 'tiles');
         const tc = ['-q', '-P', '-e', tiles, '-l', 'data', '-zg', '--extend-zooms-if-still-dropping', '--no-tile-compression', '--force',
             '-t', work, '-n', String(name || slug).slice(0, 80), '--maximum-tile-bytes=750000'];
+        // -zg قد يقف عند 14 فتتمدّد البلاطات عند التكبير وتصير ضبابيّة (VectorGrid يكبّر الصورة لا الهندسة)
+        // ⇒ حدٌّ أدنى للتكبير الأقصى: 16 للمضلّعات والخطوط (مستوى المبنى)، 15 للنقاط
+        tc.push(`--smallest-maximum-zoom-guess=${geomKind === 'point' ? 15 : 16}`);
         if (geomKind === 'point') tc.push('-r1', '--drop-densest-as-needed'); else if (geomKind === 'line') tc.push('--drop-smallest-as-needed', '--coalesce-smallest-as-needed'); else tc.push('--drop-densest-as-needed', '--coalesce-densest-as-needed');
         await run('tippecanoe', [...tc, seq], { timeout: 3 * 60 * 60 * 1000 });
         await fsp.unlink(seq).catch(() => {});
