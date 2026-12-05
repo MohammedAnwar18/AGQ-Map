@@ -2613,6 +2613,77 @@ router.post('/webhook', async (req, res) => {
 
 /* ============================ إدارة الدفع (للأدمن) ============================ */
 // GET /api/engine/admin/payments — قائمة المشتركين ومن دفع + تفاصيله والمبالغ
+/* ============================ تطبيقات المستخدمين (للأدمن) ============================
+   قائمةٌ بكلّ المشاريع مع صاحبها — للقراءة فقط. فتحُ المشروع نفسه يمرّ على
+   GET /projects/:slug العامّ، والكتابة تبقى محكومةً بـ canEdit (الأدمن لا يعدّل
+   مشروعَ غيره؛ يستطيع نسخه إلى حسابه عبر fork). */
+// GET /api/engine/admin/projects?q=&owner=<id|guest>&offset=&limit=
+router.get('/admin/projects', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        await ensureTable();
+        const q = (req.query.q || '').toString().trim().slice(0, 120);
+        const owner = (req.query.owner || '').toString().trim();
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 40));
+        const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+        const where = [], vals = [];
+        if (q) {
+            vals.push(`%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`);
+            const n = vals.length;
+            where.push(`(p.title ILIKE $${n} OR p.summary ILIKE $${n} OR p.slug ILIKE $${n} OR u.username ILIKE $${n} OR u.full_name ILIKE $${n} OR u.email ILIKE $${n})`);
+        }
+        if (owner === 'guest') where.push('p.owner_id IS NULL');
+        else if (/^\d+$/.test(owner)) { vals.push(parseInt(owner, 10)); where.push(`p.owner_id = $${vals.length}`); }
+        const W = where.length ? 'WHERE ' + where.join(' AND ') : '';
+        const FROM = 'FROM engine_projects p LEFT JOIN users u ON u.id = p.owner_id';
+
+        const list = await pool.query(
+            `SELECT p.slug, p.title, p.summary, p.created_at, p.updated_at, p.public_url, p.forked_from, p.owner_id,
+                    COALESCE(p.tok_in,0) AS tok_in, COALESCE(p.tok_out,0) AS tok_out,
+                    octet_length(p.html) + COALESCE(octet_length(p.files::text),0) AS bytes,
+                    CASE WHEN p.files IS NULL THEN 1 ELSE (SELECT count(*) FROM jsonb_object_keys(p.files)) END AS file_count,
+                    u.username, u.full_name, u.email, u.profile_picture
+             ${FROM} ${W} ORDER BY p.updated_at DESC NULLS LAST, p.id DESC
+             LIMIT ${limit} OFFSET ${offset}`, vals);
+        const cnt = await pool.query(`SELECT count(*)::int AS n ${FROM} ${W}`, vals);
+
+        const out = {
+            ok: true, total: cnt.rows[0].n, offset, limit,
+            projects: list.rows.map((r) => ({
+                slug: r.slug, title: r.title, summary: r.summary || '',
+                created_at: r.created_at, updated_at: r.updated_at,
+                public_url: r.public_url || '', forked_from: r.forked_from || null,
+                bytes: Number(r.bytes) || 0, files: Number(r.file_count) || 1,
+                tokens: (Number(r.tok_in) || 0) + (Number(r.tok_out) || 0),
+                owner: r.owner_id ? { id: r.owner_id, name: r.full_name || r.username || `#${r.owner_id}`,
+                    username: r.username || null, email: r.email || null, avatar: r.profile_picture || null } : null,
+            })),
+        };
+        // الإحصاءاتُ وقائمةُ أصحاب المشاريع مع الصفحة الأولى فقط
+        if (offset === 0) {
+            const st = await pool.query(
+                `SELECT count(*)::int AS projects, count(DISTINCT owner_id)::int AS users,
+                        count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS week,
+                        count(*) FILTER (WHERE updated_at > now() - interval '1 day')::int AS today
+                 FROM engine_projects`);
+            const ow = await pool.query(
+                `SELECT p.owner_id, count(*)::int AS n, max(p.updated_at) AS last,
+                        u.username, u.full_name, u.email, u.profile_picture
+                 FROM engine_projects p LEFT JOIN users u ON u.id = p.owner_id
+                 GROUP BY p.owner_id, u.username, u.full_name, u.email, u.profile_picture
+                 ORDER BY n DESC, last DESC NULLS LAST LIMIT 300`);
+            out.stats = st.rows[0];
+            out.owners = ow.rows.map((r) => ({
+                id: r.owner_id || 'guest', n: r.n, last: r.last,
+                name: r.owner_id ? (r.full_name || r.username || `#${r.owner_id}`) : 'زوّار بلا حساب',
+                email: r.email || null, avatar: r.profile_picture || null,
+            }));
+        }
+        return res.json(out);
+    } catch (err) {
+        return res.status(500).json({ ok: false, reason: String(err.message || 'db error'), projects: [] });
+    }
+});
+
 router.get('/admin/payments', authenticateToken, isAdmin, async (req, res) => {
     try {
         await ensureTable();

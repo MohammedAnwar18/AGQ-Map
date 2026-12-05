@@ -15,6 +15,8 @@ import {
 import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 
+const ADMIN_RO = 'عرضٌ إداريّ للقراءة فقط — انسخه إلى حسابك لتعديله';
+
 export default function PalNovaaEnginePage() {
   const navigate = useNavigate();
   const { user, updateUser, logout } = useAuth();
@@ -38,6 +40,13 @@ export default function PalNovaaEnginePage() {
   const [myDatasets, setMyDatasets] = useState([]); // المتاحة
   /* مركز المستندات */
   const isAdmin = user?.role === 'admin';
+  /* عرضٌ إداريّ لتطبيقات المستخدمين: adminView = صاحب المشروع المفتوح للقراءة فقط.
+     المرجعُ يحرس الحفظَ التلقائيّ والتعديلَ من سباقات الحالة — لا كتابة على مشروع غيرك. */
+  const [adminView, setAdminView] = useState(null);
+  const adminRef = useRef(null);
+  const [adm, setAdm] = useState({ list: [], total: 0, stats: null, owners: [], loading: false, err: '' });
+  const [admQ, setAdmQ] = useState('');
+  const [admOwner, setAdmOwner] = useState('');
   const [mode, setMode] = useState(MODES[0]);
   const [staticReq, setStaticReq] = useState(null);   // { prompt, datasets } — يفتح استوديو الخرائط الثابتة
   const [crs, setCrs] = useState(CRS[0]);
@@ -379,7 +388,7 @@ export default function PalNovaaEnginePage() {
 
   /* autosave: بعد ضبط slug، كلّ تغيير كود يُحفَظ ويُنشَر وتُسجَّل نسخة */
   useEffect(() => {
-    if (!slug || !html) return;
+    if (!slug || !html || adminRef.current) return;   // العرضُ الإداريّ للقراءة فقط
     const t = setTimeout(() => {
       jput(`/engine/projects/${slug}`, { html, title, summary, thread: serializeThread(messagesRef.current), files: files || undefined })
         .then((d) => { if (d?.public_url) setPublicUrl(d.public_url); setDirty(false); }).catch(() => {});
@@ -879,10 +888,11 @@ export default function PalNovaaEnginePage() {
     if (!prompt.trim()) return;
     // «خريطة ثابتة»: مُخرَجٌ للطباعة — يُخطّطها الذكاءُ ويرسمها الاستوديو بدقّة، لا تطبيقَ ويب
     if (mode === STATIC_MODE) { setStaticReq({ prompt: prompt.trim(), datasets: [...datasets], key: Date.now() }); setPrompt(''); return; }
+    if (adminRef.current) leaveAdmin();   // بناءٌ جديد من الرئيسيّة لا يُكتَب فوق مشروع مستخدمٍ آخر
     resetHeal(); runBuild(prompt, false); setPrompt('');
   };
-  const sendEdit = () => { if (prompt2.trim() && html) { resetHeal(); runBuild(prompt2, true); setPrompt2(''); } };
-  const autoFix = () => { resetHeal(); const msg = iframeErr; setIframeErr(''); runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء.`, true); };
+  const sendEdit = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } if (prompt2.trim() && html) { resetHeal(); runBuild(prompt2, true); setPrompt2(''); } };
+  const autoFix = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } resetHeal(); const msg = iframeErr; setIframeErr(''); runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء.`, true); };
 
   /* تنزيل المشروع HTML / فتحه بتبويبٍ مستقلّ (يعمل حتى قبل النشر) */
   const downloadHtml = () => {
@@ -900,6 +910,7 @@ export default function PalNovaaEnginePage() {
 
   const persist = async () => {
     if (!html) return null;
+    if (adminRef.current) { showToast(ADMIN_RO); return null; }
     let res;
     if (slug) res = await jput(`/engine/projects/${slug}`, { html, title, summary, thread: serializeThread(messagesRef.current), files: files || undefined });
     else res = await jpost('/engine/projects', { title, summary, html, thread: serializeThread(messagesRef.current), files: files || undefined });
@@ -924,7 +935,8 @@ export default function PalNovaaEnginePage() {
   const openLive = () => { if (slug) window.open(appLink(slug), '_blank'); };
 
   /* إعادة تسمية المشروع (تُحفظ تلقائياً إن كان منشوراً) */
-  const beginRename = () => { setNameDraft((title && title !== 'محادثة جديدة') ? title : ''); setRenaming(true); };
+  const beginRename = () => {
+    if (adminRef.current) { showToast(ADMIN_RO); return; } setNameDraft((title && title !== 'محادثة جديدة') ? title : ''); setRenaming(true); };
   const commitRename = async () => {
     const n = nameDraft.trim().slice(0, 60);
     setRenaming(false);
@@ -942,9 +954,11 @@ export default function PalNovaaEnginePage() {
     setView('home'); setMessages([]); setHtml(''); setFiles(null); setTitle('محادثة جديدة'); setSummary('');
     setSlug(null); setPublicUrl(''); setDirty(false); setPrompt(''); setPrompt2(''); setMenu(null);
     setDatasets([]); setAttached([]); setIframeErr(''); setTplSearch(''); resetHeal();
+    adminRef.current = null; setAdminView(null);
   };
-  const openProject = async (p) => {
+  const openProject = async (p, asAdmin = null) => {
     setMenu(null); setDrawer(false);
+    adminRef.current = asAdmin; setAdminView(asAdmin);
     // فتحٌ متفائل: التبديل والاسم والمعاينة (بمؤشّر تحميل) فوراً، ثمّ يُملأ المحتوى عند وصوله — إحساسٌ فوريّ
     setView('workspace'); setTab('app');
     setSlug(p.slug); setTitle(p.title || 'مشروع'); setHtml(''); setFiles(null); setSummary('');
@@ -961,6 +975,43 @@ export default function PalNovaaEnginePage() {
       } else setMessages([{ id: `e${p.slug}`, role: 'err', text: 'تعذّر فتح المشروع — حدّث الصفحة وحاول ثانيةً.' }]);
     } catch { setMessages([{ id: `e${p.slug}`, role: 'err', text: 'تعذّر الاتصال بالخادم.' }]); }
   };
+  /* ---- الإدارة: تطبيقات المستخدمين ---- */
+  const loadAdmin = async (more = false, q = admQ, owner = admOwner) => {
+    setAdm((a) => ({ ...a, loading: true, err: '' }));
+    const off = more ? adm.list.length : 0;
+    const qs = new URLSearchParams({ offset: String(off), limit: '40' });
+    if (q.trim()) qs.set('q', q.trim()); if (owner) qs.set('owner', String(owner));
+    try {
+      const d = await jget(`/engine/admin/projects?${qs}`);
+      if (!d?.ok) { setAdm((a) => ({ ...a, loading: false, err: d?.reason || 'تعذّر التحميل' })); return; }
+      setAdm((a) => ({
+        list: more ? [...a.list, ...d.projects] : d.projects, total: d.total,
+        stats: d.stats || a.stats, owners: d.owners || a.owners, loading: false, err: '',
+      }));
+    } catch { setAdm((a) => ({ ...a, loading: false, err: 'تعذّر الاتصال بالخادم' })); }
+  };
+  /* بحثٌ مؤجَّل: يُرسَل بعد توقّف الكتابة لا مع كلّ حرف */
+  const admFirst = useRef(true);
+  useEffect(() => {
+    if (admFirst.current) { admFirst.current = false; return; }
+    if (view !== 'admin') return;
+    const t = setTimeout(() => loadAdmin(false, admQ, admOwner), 350);
+    return () => clearTimeout(t);
+  }, [admQ]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openAdminList = () => { setDrawer(false); setView('admin'); loadAdmin(false); };
+  const openAdminProject = (p) => openProject(p, p.owner || { id: 'guest', name: 'زائر بلا حساب' });
+  const leaveAdmin = () => {
+    adminRef.current = null; setAdminView(null);
+    setSlug(null); setHtml(''); setFiles(null); setPublicUrl(''); setMessages([]); setTitle('محادثة جديدة'); setSummary('');
+  };
+  const backToAdmin = () => { leaveAdmin(); setView('admin'); };
+  const forkAsAdmin = async () => {
+    if (!slug) return; showToast('جارٍ النسخ إلى حسابك…');
+    const d = await jpost(`/engine/projects/${slug}/fork`, {});
+    if (d?.ok) { showToast('نُسخ إلى مشاريعك — يمكنك تعديله الآن'); loadProjects(); openProject({ slug: d.project.slug, title: d.project.title }); }
+    else showToast('تعذّر النسخ');
+  };
+
   const deleteProject = async (p, e) => {
     e.stopPropagation();
     if (!window.confirm(`حذف «${p.title}»؟`)) return;
@@ -977,6 +1028,7 @@ export default function PalNovaaEnginePage() {
 
   const loadVersions = async () => { if (!slug) { setVersions([]); return; } const d = await jget(`/engine/projects/${slug}/versions`); setVersions(d?.ok ? d.versions : []); };
   const restoreVersion = async (vid) => {
+    if (adminRef.current) { setMenu(null); showToast(ADMIN_RO); return; }
     setMenu(null); showToast('جارٍ الاسترجاع…');
     const d = await jpost(`/engine/projects/${slug}/restore`, { versionId: vid });
     if (d?.ok) {
@@ -1590,8 +1642,8 @@ export default function PalNovaaEnginePage() {
   };
 
   /* الصفحاتُ ذاتُ الوجه الفاتح، وعناوينُها في شريط الفتات. */
-  const LIGHT_VIEWS = new Set(['home', 'data', 'settings', 'docs']);
-  const PAGE_TITLES = { data: 'مكتبة البيانات', settings: 'الإعدادات', docs: 'المستندات' };
+  const LIGHT_VIEWS = new Set(['home', 'data', 'settings', 'docs', 'admin']);
+  const PAGE_TITLES = { data: 'مكتبة البيانات', settings: 'الإعدادات', docs: 'المستندات', admin: 'تطبيقات المستخدمين' };
 
   /* أيقوناتُ اللوح الجانبيّ — مسارات lucide الأصليّة بمقاس 16 وسماكة 2
      وأطرافٍ مستديرة، كما في المرجع تماماً. منفصلةٌ عن Ico المشتركة عمداً. */
@@ -1615,6 +1667,7 @@ export default function PalNovaaEnginePage() {
       palette: w(<><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" /></>),
       logout: w(<><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" x2="9" y1="12" y2="12" /></>),
       save: w(<><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" /><path d="M7 3v4a1 1 0 0 0 1 1h7" /></>),
+      shield: w(<><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></>),
       gear: w(<><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>),
     };
   })();
@@ -1659,7 +1712,11 @@ export default function PalNovaaEnginePage() {
 
             <div className="nav-sec">السعر</div>
             <a onClick={() => navigate('/palnovaa-engine/pricing')}>{NAVI.dollar}<span>الأسعار والترقية</span></a>
-            {user?.role === 'admin' && <a onClick={() => navigate('/palnovaa-engine/payments')}>{NAVI.card}<span>إدارة الدفع</span></a>}
+            {isAdmin && (<>
+              <div className="nav-sec">الإدارة</div>
+              <a className={view === 'admin' || adminView ? 'active' : ''} onClick={openAdminList}>{NAVI.shield}<span>تطبيقات المستخدمين</span><span className="count">{adm.stats?.projects || ''}</span></a>
+              <a onClick={() => navigate('/palnovaa-engine/payments')}>{NAVI.card}<span>إدارة الدفع</span></a>
+            </>)}
 
             <div className="nav-sec">المرجع</div>
             <a className={view === 'docs' ? 'active' : ''} onClick={() => { setDrawer(false); setView('docs'); }}>{NAVI.book}<span>المستندات</span></a>
@@ -1701,9 +1758,13 @@ export default function PalNovaaEnginePage() {
             )}
             {(view === 'home' || view === 'workspace') && (<>
             <div className="crumbs">
-              <span className="crumb-home" onClick={() => { if (view !== 'home') setView('home'); }}>مساحة العمل</span>
+              {adminView && view === 'workspace'
+                ? <span className="crumb-home" onClick={backToAdmin}>تطبيقات المستخدمين</span>
+                : <span className="crumb-home" onClick={() => { if (view !== 'home') setView('home'); }}>مساحة العمل</span>}
               <span className="sep">/</span>
-              {(renaming
+              {(adminView && view === 'workspace')
+                ? <b className="crumb-flat" title={title}>{title}</b>
+                : (renaming
                     ? <input className="crumb-rename" autoFocus value={nameDraft} placeholder="اسم المشروع…"
                         onChange={(e) => setNameDraft(e.target.value)} onBlur={commitRename}
                         onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRenaming(false); }} />
@@ -1712,7 +1773,21 @@ export default function PalNovaaEnginePage() {
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
                       </button>)}
             </div>
-            <span className={`status-pill ${allChips.length ? 'on' : ''}`}><i /><span>{allChips.length ? `${allChips.length} مرفق` : 'لا مصدر بيانات'}</span></span>
+            {adminView && view === 'workspace' ? (
+              <span className="adm-owner" title={adminView.email || ''}>
+                <span className="adm-av">{adminView.avatar ? <img src={getImageUrl(adminView.avatar)} alt="" /> : (adminView.name || '?').trim().charAt(0)}</span>
+                <span className="adm-who"><small>عرضٌ إداريّ · قراءة فقط</small><b>{adminView.name}</b></span>
+              </span>
+            ) : <span className={`status-pill ${allChips.length ? 'on' : ''}`}><i /><span>{allChips.length ? `${allChips.length} مرفق` : 'لا مصدر بيانات'}</span></span>}
+            {adminView && view === 'workspace' ? (
+              <div className="top-actions">
+                <button className="icon-btn only-desk" title="النُّسَخ (عرض فقط)" data-menu-anchor onClick={(e) => openMenu('versions', e)} disabled={!slug}>{Ico.history}</button>
+                <button className="icon-btn" title="فتح التطبيق المنشور في تبويبٍ جديد" onClick={openLive} disabled={!slug}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+                </button>
+                <button className="btn primary" onClick={forkAsAdmin} disabled={!slug || !html}>{Ico.fork}<span>نسخ إلى حسابي</span></button>
+              </div>
+            ) : (
             <div className="top-actions">
               {DESKTOP && (
                 <button className="icon-btn" title="سطح المكتب — حفظ على الجهاز ومعالجة محلّيّة" onClick={() => setDesk('projects')}>
@@ -1728,6 +1803,7 @@ export default function PalNovaaEnginePage() {
               <button className="btn" onClick={onShare} disabled={!html}>{Ico.share}<span>حفظ</span></button>
               <button className="btn primary" onClick={onDeploy} disabled={!html || busy}>{Ico.rocket}<span>{slug && !dirty ? 'منشور' : 'نشر التطبيق'}</span></button>
             </div>
+            )}
             </>)}
           </header>
 
@@ -1894,6 +1970,95 @@ export default function PalNovaaEnginePage() {
                     </div>
                   ))}
                   {myDatasets.length === 0 && <div className="dl-empty">لا طبقاتٍ بعد — أفلِت ملفّاً في المساحة أعلاه، أو اضغط «رفع ملفّات».</div>}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ===== الإدارة: تطبيقات المستخدمين ===== */}
+          {view === 'admin' && isAdmin && (
+            <section className="admpage">
+              <div className="adm-inner">
+                <div className="adm-head">
+                  <div>
+                    <div className="hm-eyebrow">الإدارة</div>
+                    <h1 className="dl-title">تطبيقات المستخدمين</h1>
+                    <p className="dl-sub">كلّ ما بناه المستخدمون في المحرّك. افتح أيّ تطبيق لترى محادثته ومعاينته وكوده — للقراءة فقط.</p>
+                  </div>
+                  <button className="adm-refresh" title="تحديث" onClick={() => loadAdmin(false)} disabled={adm.loading}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={adm.loading ? 'spin' : ''}><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><path d="M21 3v5h-5" /></svg>
+                  </button>
+                </div>
+
+                <div className="adm-stats">
+                  <div><span>التطبيقات</span><b>{nfmt(adm.stats?.projects)}</b></div>
+                  <div><span>المستخدمون</span><b>{nfmt(adm.stats?.users)}</b></div>
+                  <div><span>جديدة هذا الأسبوع</span><b>{nfmt(adm.stats?.week)}</b></div>
+                  <div><span>عُدّلت اليوم</span><b>{nfmt(adm.stats?.today)}</b></div>
+                </div>
+
+                <div className="adm-tools">
+                  <label className="adm-search">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                    <input value={admQ} placeholder="ابحث باسم التطبيق أو المستخدم أو البريد…" onChange={(e) => setAdmQ(e.target.value)} />
+                    {admQ && <button title="مسح" onClick={() => setAdmQ('')}>×</button>}
+                  </label>
+                  <select className="adm-owner-sel" value={admOwner} onChange={(e) => { setAdmOwner(e.target.value); loadAdmin(false, admQ, e.target.value); }}>
+                    <option value="">كلّ المستخدمين</option>
+                    {adm.owners.map((o) => <option key={o.id} value={o.id}>{o.name} ({o.n})</option>)}
+                  </select>
+                </div>
+
+                <div className="adm-body">
+                  <aside className="adm-users">
+                    <button className={`adm-u ${!admOwner ? 'on' : ''}`} onClick={() => { setAdmOwner(''); loadAdmin(false, admQ, ''); }}>
+                      <span className="adm-av all">{NAVI.user}</span><span className="adm-u-txt"><b>كلّ المستخدمين</b><small>{nfmt(adm.stats?.projects)} تطبيق</small></span>
+                    </button>
+                    {adm.owners.map((o) => (
+                      <button key={o.id} className={`adm-u ${String(admOwner) === String(o.id) ? 'on' : ''}`} title={o.email || ''}
+                        onClick={() => { setAdmOwner(String(o.id)); loadAdmin(false, admQ, String(o.id)); }}>
+                        <span className="adm-av">{o.avatar ? <img src={getImageUrl(o.avatar)} alt="" /> : (o.name || '?').trim().charAt(0)}</span>
+                        <span className="adm-u-txt"><b>{o.name}</b><small>{o.email || sinceTxt(o.last)}</small></span>
+                        <span className="adm-u-n">{o.n}</span>
+                      </button>
+                    ))}
+                  </aside>
+
+                  <div className="adm-list">
+                    <div className="adm-count">{adm.loading && !adm.list.length ? 'جارٍ التحميل…' : `${nfmt(adm.total)} تطبيق${admQ.trim() ? ` · بحث: «${admQ.trim()}»` : ''}`}</div>
+                    {adm.err && <div className="adm-err">{adm.err}</div>}
+                    {adm.list.map((p) => (
+                      <article className="adm-card" key={p.slug} onClick={() => openAdminProject(p)}>
+                        <div className="adm-card-main">
+                          <div className="adm-card-top">
+                            <b className="adm-title" title={p.title}>{p.title}</b>
+                            {p.files > 1 && <span className="adm-tag">{p.files} ملفّات</span>}
+                            {p.forked_from && <span className="adm-tag">نسخة</span>}
+                          </div>
+                          {p.summary && <p className="adm-sum">{p.summary}</p>}
+                          <div className="adm-meta">
+                            <span className="adm-by">
+                              <span className="adm-av sm">{p.owner?.avatar ? <img src={getImageUrl(p.owner.avatar)} alt="" /> : (p.owner?.name || 'ز').trim().charAt(0)}</span>
+                              <span>{p.owner ? p.owner.name : 'زائر بلا حساب'}</span>
+                            </span>
+                            <span>{sinceTxt(p.updated_at)}</span>
+                            <span>{fmtBytes(p.bytes)}</span>
+                            {p.tokens > 0 && <span>{nfmt(p.tokens)} توكن</span>}
+                          </div>
+                        </div>
+                        <div className="adm-card-acts" onClick={(e) => e.stopPropagation()}>
+                          <button className="adm-open" onClick={() => openAdminProject(p)}>{Ico.eye}<span>فتح</span></button>
+                          <button className="adm-ext" title="التطبيق المنشور" onClick={() => window.open(appLink(p.slug), '_blank', 'noopener')}>
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                    {!adm.loading && !adm.err && adm.list.length === 0 && <div className="dl-empty">لا تطبيقاتٍ تطابق البحث.</div>}
+                    {adm.list.length < adm.total && (
+                      <button className="adm-more" onClick={() => loadAdmin(true)} disabled={adm.loading}>{adm.loading ? 'جارٍ التحميل…' : `عرض المزيد (${nfmt(adm.total - adm.list.length)})`}</button>
+                    )}
+                  </div>
                 </div>
               </div>
             </section>
@@ -2145,6 +2310,16 @@ export default function PalNovaaEnginePage() {
                   );
                 })}
               </div>
+              {adminView ? (
+              <div className="chat-composer">
+                <div className="adm-ro">
+                  <span className="adm-ro-ic">{NAVI.shield}</span>
+                  <span className="adm-ro-txt"><b>تطبيق {adminView.name}</b><small>قراءة فقط — لا يُحفَظ أيّ تغيير</small></span>
+                  <button className="adm-ro-btn" onClick={backToAdmin}>القائمة</button>
+                  <button className="adm-ro-btn pri" onClick={forkAsAdmin} disabled={!html}>{Ico.fork}<span>نسخ إلى حسابي</span></button>
+                </div>
+              </div>
+              ) : (
               <div className="chat-composer">
                 <div className="composer">
                   <textarea ref={chatTaRef} value={prompt2} maxLength={4000} placeholder={narrow ? 'اطلب تعديلاً… مثلاً: غيّر الألوان' : 'اطلب تعديلاً: أضِف مخطّطاً، غيّر الألوان، أضِف جدولاً، صدّر PDF…'}
@@ -2156,6 +2331,7 @@ export default function PalNovaaEnginePage() {
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
             <div className="preview">
@@ -2174,7 +2350,7 @@ export default function PalNovaaEnginePage() {
                 )}
                 <div className={`url ${slug ? 'live' : ''}`}><i /><span>{urlText}</span></div>
                 <button className="icon-btn" title="تنزيل HTML" onClick={downloadHtml} disabled={!html}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></svg></button>
-                <button className="btn pv-domain" title="اربط تطبيقك بدومينٍ خاصّ — ابحث، اشترِ، واربط" onClick={() => setModal('domain')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg><span>دومين</span></button>
+                {!adminView && <button className="btn pv-domain" title="اربط تطبيقك بدومينٍ خاصّ — ابحث، اشترِ، واربط" onClick={() => setModal('domain')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg><span>دومين</span></button>}
                 <button className="btn pv-live" title="فتح الرابط الدائم للتطبيق المنشور" onClick={openLive} disabled={!slug}>{Ico.ext}<span>الفتح الدائم</span></button>
               </div>
               <div className="pv-body">
@@ -2434,7 +2610,7 @@ export default function PalNovaaEnginePage() {
             {DESKTOP && <button className="menu-item" onClick={() => { setMenu(null); setDesk('projects'); }}><span className="mi-ic">PC</span><span><b>سطح المكتب</b><small>حفظٌ على الجهاز ومعالجةٌ محلّيّة</small></span></button>}
           </>)}
           {menu.name === 'versions' && (<>
-            <h6>النُّسَخ (تراجع)</h6>
+            <h6>{adminView ? 'النُّسَخ (عرض فقط)' : 'النُّسَخ (تراجع)'}</h6>
             {versions.length === 0 && <div style={{ padding: '8px 10px', color: 'var(--faint)', fontSize: 12.5 }}>لا نُسَخ محفوظة بعد — تُسجَّل مع كلّ تعديل.</div>}
             {versions.map((v) => (
               <button className="menu-item" key={v.id} onClick={() => restoreVersion(v.id)}><span className="mi-ic">{Ico.history}</span><span><b>{v.title || 'نسخة'}</b><small>{v.label || 'تلقائيّ'} · {new Date(v.created_at).toLocaleString('ar')}{v.file_count > 0 ? ` · ${v.file_count} ملفّات` : ''}</small></span></button>
