@@ -81,6 +81,13 @@ export const fmtArea = (m2) => (m2 >= 1_000_000 ? (m2 / 1_000_000).toFixed(3) + 
 export const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(3) + ' كم' : m.toFixed(1) + ' م');
 export const ensureEsri = async () => { await ensureLeaflet(); if (!window.L.esri) await loadScript(MAPLIBS.esri); };
 export const ensureVectorGrid = async () => { await ensureLeaflet(); if (!window.L.vectorGrid) await loadScript(MAPLIBS.vectorgrid); };
+/* عارضُ الراستر الموحّد (نفسُه في التطبيقات المنشورة): بلاطاتٌ جاهزة + COG للتحليل */
+export const PN_RASTER_URL = (/^https?:/.test(window.location.protocol) ? '' : 'https://palnovaa.com') + '/kit/pn-raster-1.0.js';
+export const ensurePNRaster = async () => {
+  await ensureLeaflet();
+  if (!window.PNRaster) await loadScript(PN_RASTER_URL);
+  return window.PNRaster;
+};
 export const ensureGeoraster = async () => {
   await ensureProj4();
   if (!window.parseGeoraster) await loadScript(MAPLIBS.georaster);

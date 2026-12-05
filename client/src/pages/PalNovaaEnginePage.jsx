@@ -10,7 +10,7 @@ import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
 import {
-  APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensureGeoraster, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, STATIC_MODE, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
+  APPS_BASE, appLink, API, KEY_LS, KEY_THINK_LS, KEY_CODE_LS, authHeaders, jpost, jput, jget, jdel, MAPLIBS, ESRI_IMAGERY, GOOGLE_SAT, GOOGLE_SAT_SUBS, loadScript, loadCss, PROJ_DEFS, ensureProj4, ensureLeaflet, ensureGeoman, geoDist, lineLen, ringArea, fmtArea, fmtLen, ensureEsri, ensureVectorGrid, ensurePNRaster, SHP_URL, SQLJS_BASE, ensureShp, ensureSqlJs, ensureGdal, wkbToGeoJSON, gpkgGeom, dxfToGeoJSON, makeArcgisImageLayer, SRC, MODES, STATIC_MODE, CRS, STEPS, STAGES, SICONS, TPL, Ico, TICONS, escapeHtml, mdToHtml, splitProjectFiles, FileIcon, HLJS_CSS, HLJS_JS, ensureHljs, injectCatcher, serializeThread
 } from './engine/kit';
 import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
@@ -248,6 +248,13 @@ export default function PalNovaaEnginePage() {
   const loadDatasets = useCallback(() => jget('/engine/datasets').then((d) => { if (d?.ok) setMyDatasets(d.datasets || []); }).catch(() => {}), []);
   const loadBalance = useCallback(() => jget('/engine/balance').then((d) => { if (d?.ok) setBalance(d.balance); }).catch(() => {}), []);
   const loadTemplates = useCallback(() => { jget('/engine/templates').then((d) => { if (d?.ok && d.templates?.length) setTemplates(d.templates); }).catch(() => {}); }, []);
+  // صورُ راستر قيد التجهيز على الخادم: نحدّث المكتبة حتى تجهز (ثوانٍ عادةً)
+  useEffect(() => {
+    const pending = myDatasets.some((d) => d.kind === 'geotiff' && (!d.meta?.proc || ['queued', 'running'].includes(d.meta.proc.status)));
+    if (!pending) return undefined;
+    const t = setTimeout(loadDatasets, 4000);
+    return () => clearTimeout(t);
+  }, [myDatasets, loadDatasets]);
   useEffect(() => {
     loadTemplates();
     // إشارةٌ للشاشة الافتتاحيّة (App.jsx): المشاريع والبيانات والرصيد وصلت — تُرسَل حتى عند الفشل كي لا تعلق
@@ -1164,9 +1171,26 @@ export default function PalNovaaEnginePage() {
     const origin = window.location.origin;
     const col = LAYER_COLOR(d);
     if (d.kind === 'geotiff') {
-      await ensureGeoraster();
-      const georaster = await window.parseGeoraster(d.url);
-      return new window.GeoRasterLayer({ georaster, opacity: 0.85, resolution: 256 });
+      // بلاطاتٌ جاهزة من عامل الراستر — لا قراءةَ للملفّ الخام في المتصفّح (كان سبب التعليق)
+      const PNR = await ensurePNRaster();
+      const L = window.L;
+      const r = await PNR.open(d.slug, { timeout: 5 * 60 * 1000 });
+      const layer = r.layer({ opacity: 0.9 });
+      layer.__fitBounds = L.latLngBounds(r.bounds);
+      const box = L.latLngBounds(r.bounds);
+      const fmtV = (x) => (Math.abs(x) >= 100 ? Math.round(x).toLocaleString('ar') : (+x.toFixed(3)).toLocaleString('ar'));
+      const onClick = async (e) => {
+        if (!box.contains(e.latlng)) return;
+        try {
+          const v = await r.valueAt(e.latlng);
+          if (!v) return;
+          const rows = v.map((x, i) => `<tr><th>${v.length > 1 ? 'نطاق ' + (i + 1) : 'القيمة'}</th><td dir="ltr">${x == null || x !== x ? '—' : fmtV(x)}</td></tr>`).join('');
+          L.popup().setLatLng(e.latlng).setContent(`<div class="pp"><b>${escapeHtml(d.name)}</b><table>${rows}</table></div>`).openOn(mapRef.current);
+        } catch { /* */ }
+      };
+      layer.on('add', () => mapRef.current && mapRef.current.on('click', onClick));
+      layer.on('remove', () => mapRef.current && mapRef.current.off('click', onClick));
+      return layer;
     }
     if (d.kind === 'arcgis') {
       await ensureLeaflet(); await ensureProj4();
@@ -1376,7 +1400,11 @@ export default function PalNovaaEnginePage() {
 
   const dsMeta = (d) => {
     if (d.kind === 'arcgis') return `ArcGIS · ${d.feature_count} طبقة`;
-    if (d.kind === 'geotiff') { const m = d.meta || {}; return `GeoTIFF · ${m.width || '?'}×${m.height || '?'} · ${m.bands || '?'} نطاق`; }
+    if (d.kind === 'geotiff') {
+      const m = d.meta || {}; const st = m.proc && m.proc.status;
+      const tail = st === 'error' ? ' · تعذّرت المعالجة' : (!st || st === 'queued' || st === 'running') ? ' · يُجهَّز…' : '';
+      return `GeoTIFF · ${m.width || '?'}×${m.height || '?'} · ${m.bands || '?'} نطاق${tail}`;
+    }
     const gt = d.meta && d.meta.geometryTypes ? Object.keys(d.meta.geometryTypes)[0]?.replace(/^Multi/, '') : null;
     const tiled = d.meta && d.meta.tiled ? ' · تايلز' : '';
     return `${(d.kind || '').toUpperCase()} · ${d.feature_count}${gt ? ` · ${gt}` : ''}${tiled}`;

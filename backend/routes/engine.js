@@ -499,7 +499,8 @@ const SYSTEM_INSTRUCTION = [
     '• SortableJS 1.15.0 — سحب وإفلات',
     '• esri-leaflet 3.0.12 — استهلاك خدمات ArcGIS REST (MapServer/FeatureServer/ImageServer) على خريطة Leaflet',
     '• Leaflet.VectorGrid 1.3.0 — عرض التايلز المتّجهة (MVT) للبيانات الكبيرة. من jsDelivr فقط: <script src="https://cdn.jsdelivr.net/npm/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.js"></script>',
-    '• georaster + georaster-layer-for-leaflet — عرض صور GeoTIFF النقطيّة على Leaflet. من jsDelivr: georaster@1.6.0/dist/georaster.browser.bundle.min.js ثمّ georaster-layer-for-leaflet@3.10.0/dist/georaster-layer-for-leaflet.min.js. تعرض حسب التكبير وتدعم COG بطلبات النطاق.',
+    `• PNRaster (${KIT_BASE}pn-raster-1.0.js) — عرضُ وتحليلُ صور GeoTIFF المرفوعة إلى مكتبة PalNovaa (بلاطات جاهزة + COG): فوريّ وبلا تعليق. لا تستعمل georaster لصور المكتبة.`,
+    '• georaster + georaster-layer-for-leaflet — فقط لملفّات COG خارجيّة (مثل STAC). من jsDelivr: georaster@1.6.0/dist/georaster.browser.bundle.min.js ثمّ georaster-layer-for-leaflet@3.10.0/dist/georaster-layer-for-leaflet.min.js.',
     'استخدم فقط المكتبات التي يحتاجها التطبيق فعلاً — ابدأ بالمكتبات أعلاه من cdnjs.cloudflare.com بإصدارٍ مثبّت (باستثناء Leaflet.VectorGrid و georaster فمن cdn.jsdelivr.net بالروابط أعلاه حرفيّاً).',
     'مكتبات إضافيّة عند الحاجة: إن لزمت قدرةٌ لا تغطّيها المكتبات أعلاه، يمكنك استيراد أيّ حزمة npm متوافقةٍ مع المتصفّح كـES Module من esm.sh بإصدارٍ مثبّت داخل <script type="module">، مثال: import confetti from "https://esm.sh/canvas-confetti@1.9.3"; استعمل esm.sh فقط للحزم المتوافقة مع المتصفّح (لا حزم Node)، ثبّت الإصدار دائماً، وعالِج فشل التحميل بلطفٍ ببديلٍ بسيط. فضّل مكتبات cdnjs أوّلاً لأنّها أثبت.',
     '',
@@ -905,7 +906,7 @@ function buildDatasetInjection(rows, origin) {
             hasRaster = true;
             const dims = meta0.width && meta0.height ? `${meta0.width}×${meta0.height}px` : '';
             const epsg = meta0.epsg ? `EPSG:${meta0.epsg}` : 'إسناد غير معروف';
-            return `• «${d.name}» — صورة GeoTIFF نقطيّة (${dims}، ${meta0.bands || '?'} نطاق، ${epsg}) — الرابط: ${d.url || ''}. اعرضها عبر georaster + georaster-layer-for-leaflet: parseGeoraster("${d.url || ''}").then(g=>{const layer=new GeoRasterLayer({georaster:g,opacity:0.9,resolution:256});layer.addTo(map);map.fitBounds(layer.getBounds());}). المكتبة تعرض حسب التكبير (تبليط فعليّ) وتعيد الإسقاط${meta0.epsg && meta0.epsg !== 4326 ? ' (تحتاج proj4 للإسناد غير 4326)' : ''}. لا تجلب الملفّ بـfetch كامل.`;
+            return `• «${d.name}» — صورة GeoTIFF نقطيّة (${dims}، ${meta0.bands || '?'} نطاق، ${epsg}) — المعرّف: "${d.slug}". تُعالَج على خوادمنا إلى بلاطاتٍ جاهزة + COG، فاعرضها وحلّلها عبر PNRaster حصراً: const r=await PNRaster.open("${d.slug}",{status:"#rasterStatus"}); r.addTo(map); (يكبّر على نطاقها). ممنوع fetch للملفّ الخام أو georaster — يجمّد المتصفّح.`;
         }
         if (d.kind === 'arcgis') {
             hasArc = true;
@@ -935,7 +936,7 @@ function buildDatasetInjection(rows, origin) {
         + '\nملاحظة: روابط الرفع والتايلز تدعم CORS. '
         + (hasArc ? 'لطبقات ArcGIS: استعمل استعلام query?f=geojson&outSR=4326 (يدعم CORS ويعيد الإسقاط) وارسمها بـL.geoJSON، ولا تعتمد على esri featureLayer/export الافتراضيّ. ضمّن Leaflet. اجعل الطبقات ظاهرة فعلاً وكبّر الخريطة على نطاقها. ' : '')
         + (hasTiles ? 'للبيانات المُقسَّمة تايلز: ضمّن Leaflet أوّلاً ثمّ VectorGrid، واستعمل L.vectorGrid.protobuf(قالب_الرابط,{vectorTileLayerStyles:{data:{...}},interactive:true,maxNativeZoom:20}).addTo(map) وbindPopup من خصائص الميزة. ' : '')
-        + (hasRaster ? 'لصور GeoTIFF: ضمّن <script src="https://cdn.jsdelivr.net/npm/georaster@1.6.0/dist/georaster.browser.bundle.min.js"></script> ثمّ <script src="https://cdn.jsdelivr.net/npm/georaster-layer-for-leaflet@3.10.0/dist/georaster-layer-for-leaflet.min.js"></script> بعد leaflet.js، و(للإسناد غير 4326) proj4 من cdnjs. ' : '')
+        + (hasRaster ? `لصور GeoTIFF: ضمّن <script src="${KIT_BASE}pn-raster-1.0.js"></script> بعد leaflet.js (يحمّل قارئ COG بنفسه عند الحاجة). الواجهة: PNRaster.open(slug,{status}) ⇒ r · r.addTo(map,{opacity}) · r.legend({title,unit}) ⇒ عنصرٌ تضعه في الواجهة · await r.valueAt(latlng) ⇒ [قيمة لكلّ نطاق]|null (للنقر) · await r.analyze(op,opts) حيث op: slope|aspect|hillshade (DEM) · ndvi{nir,red} أو index{a,b} (أرقام النطاقات) · classify{breaks,colors,labels} · threshold{min,max,label,color} · band{band} ⇒ a.addTo(map) و a.stats{min,max,mean,std,area_km2,histogram} و a.classes[{label,count,area_km2}] و a.legend() و a.valueAt(latlng) · await r.stats() · await r.profile(latlngs|LineString) ⇒ [{d,v}] (مقطع طوليّ — ارسمه بـChart.js) · await r.zonal(geojsonPolygon) ⇒ إحصاءات المنطقة. r.meta فيه bands[{min,max,mean}] و legend و bounds. التحليل يقرأ بدقّة الشاشة من نسخٍ مصغّرة (≈1024px) فهو فوريّ؛ أظهر .pn-spinner أثناء await، وأزِل طبقة التحليل السابقة قبل إضافة الجديدة. ` : '')
         + 'اعرض البيانات فعلاً على الخريطة وعالِج فشل الجلب برسالةٍ واضحة وزرّ إعادة.]';
 }
 
@@ -2330,6 +2331,8 @@ router.post('/datasets/finalize', optionalAuth, async (req, res) => {
             let meta;
             try { meta = await analyzeGeoTIFF(publicUrl, parseInt(b.bytes, 10) || null); }
             catch (e) { return res.status(400).json({ ok: false, reason: 'تعذّر قراءة GeoTIFF (تأكّد من صحّة الملفّ): ' + String(e.message || '').slice(0, 50) }); }
+            // عاملُ الراستر على data.palnovaa.com يلتقطه خلال ثوانٍ: COG + بلاطات جاهزة (انظر backend/raster)
+            meta.proc = { status: 'queued', at: new Date().toISOString() };
             const ownerId = ownerOf(req);
             try {
                 const r = await pool.query(
