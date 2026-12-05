@@ -52,6 +52,9 @@ export default function DataHub() {
     const [outFields, setOutFields] = useState(null); // null = كلُّ الحقول
     const [gj, setGj] = useState(null);               // نافذةُ رفع GeoJSON
     const [stats, setStats] = useState(null);        // تمايز حقول الطبقة المحرَّرة
+    /* قصٌّ بحدودٍ من المكتبة: { layer, list:[{id,name,km2}], picks:[id], q, cut } — null = معطَّل */
+    const [clip, setClip] = useState(null);
+    const [clipBusy, setClipBusy] = useState(false);
     const poll = useRef(null);
 
     const toast = (text, kind = 'ok') => { setMsg({ text, kind }); setTimeout(() => setMsg(null), 4500); };
@@ -106,6 +109,7 @@ export default function DataHub() {
             const ranked = strs.map((f) => ({ f, v: score(f) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
             const nf = ranked.length ? ranked[0].f : null;
             const svc = String(node.name || '').split('/').pop();
+            setClip(null);
             setForm({
                 // نُثبّت رابط الخدمة الآن. قراءتُه لاحقاً من node كانت تُرسل رابطاً
                 // خاطئاً إن تصفّح المستخدم لمكانٍ آخر قبل الضغط على «رحّل».
@@ -123,15 +127,54 @@ export default function DataHub() {
     useEffect(() => {
         if (!sel?.url) { setPreCount(null); return undefined; }
         let dead = false;
+        setPreCount(null);
+        const clipOn = clip && clip.layer && clip.picks.length;
         const t = setTimeout(async () => {
             try {
-                const { data } = await api.get('/data/feature-count',
-                    { params: { url: sel.url, where: form?.where || '1=1' }, timeout: 90000 });
+                const { data } = await api.get('/data/feature-count', {
+                    params: { url: sel.url, where: form?.where || '1=1',
+                        ...(clipOn ? { clipLayer: clip.layer, clipIds: clip.picks.join(',') } : {}) },
+                    timeout: 120000 });
                 if (!dead) setPreCount(data?.ok ? data.count : null);
             } catch { if (!dead) setPreCount(null); }
         }, 500);
         return () => { dead = true; clearTimeout(t); };
-    }, [sel?.url, form?.where]);
+    }, [sel?.url, form?.where, clip?.layer, clip?.picks?.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    /* ───── القصُّ بحدودٍ من المكتبة ───── */
+    const polyLayers = layers.filter((l) => /polygon/i.test(l.geometry_type || ''));
+    const openClipLayer = async (slug) => {
+        if (!slug) { setClip((c) => ({ ...(c || {}), layer: '', list: [], picks: [], q: '' })); return; }
+        setClipBusy(true);
+        try {
+            const { data } = await api.get(`/data/layers/${slug}/names`, { timeout: 60000 });
+            if (!data.ok) throw new Error(data.reason);
+            setClip((c) => ({ cut: c ? c.cut : true, q: '', layer: slug, layerName: data.layer.name_ar, list: data.features, picks: [] }));
+            if (!data.features.length) toast('طبقةُ الحدود بلا معالم', 'err');
+        } catch (e) { toast(err(e), 'err'); }
+        setClipBusy(false);
+    };
+    /* الاسمُ والمعرّفُ يتبعان الحدودَ المختارة — طبقةٌ جديدةٌ في المكتبة لا دمجٌ في الأصل */
+    const applyClipNaming = (picks, list, layerName) => {
+        setForm((f) => {
+            if (!f) return f;
+            const baseSlug = f._baseSlug || f.slug, baseName = f._baseName || f.name_ar;
+            if (!picks.length) return { ...f, slug: baseSlug, name_ar: baseName, _baseSlug: baseSlug, _baseName: baseName };
+            const names = list.filter((x) => picks.includes(x.id)).map((x) => x.name);
+            const label = names.length <= 3 ? names.join('، ') : `${names.length} مناطق من ${layerName || 'الحدود'}`;
+            const tail = picks.length === 1 ? `_in${picks[0]}` : `_in${picks.length}x${Math.min(...picks)}`;
+            return { ...f, _baseSlug: baseSlug, _baseName: baseName,
+                slug: (baseSlug + tail).slice(0, 60), name_ar: `${baseName} — ${label}` };
+        });
+    };
+    const toggleClipPick = (id) => {
+        setClip((c) => {
+            const picks = c.picks.includes(id) ? c.picks.filter((x) => x !== id) : [...c.picks, id];
+            applyClipNaming(picks, c.list, c.layerName);
+            return { ...c, picks };
+        });
+    };
+    const clipOff = () => { if (clip?.picks?.length) applyClipNaming([], [], ''); setClip(null); };
 
     /* ───── منتقي الفلتر ───── */
     const loadFieldValues = async (fieldName) => {
@@ -188,11 +231,12 @@ export default function DataHub() {
                 minzoom: Number(form.minzoom) || 10,
                 ...(form.maxFeatures ? { maxFeatures: Number(form.maxFeatures) } : {}),
                 ...(outFields && outFields.length ? { outFields } : {}),
+                ...(clip && clip.layer && clip.picks.length ? { clip: { layer: clip.layer, ids: clip.picks, cut: clip.cut } } : {}),
             };
             const { data } = await api.post('/data/migrate', body);
             if (!data.ok) throw new Error(data.reason);
             toast(`أُضيفت المهمّة #${data.job.id} — يلتقطها العامل خلال ثوانٍ`);
-            setSel(null); setForm(null);
+            setSel(null); setForm(null); setClip(null);
             loadJobs();
         } catch (e) { toast(err(e), 'err'); }
         setBusy('');
@@ -445,6 +489,73 @@ export default function DataHub() {
                                     <small>فعّلها للتجمّعات والمحافظات — تصير قاطعاً مكانيّاً، فيصحّ «المساجد في بيتا»</small>
                                 </span>
                             </label>
+
+                            {/* ═══ القصُّ بحدودٍ من المكتبة: «داخل محافظة نابلس فقط» ═══ */}
+                            <div className={`dh-clip ${clip ? 'on' : ''}`}>
+                                <label className="dh-clip-h">
+                                    <input type="checkbox" checked={!!clip}
+                                        onChange={(e) => (e.target.checked ? setClip({ layer: '', list: [], picks: [], q: '', cut: true }) : clipOff())} />
+                                    <span>
+                                        <b>ترحيلٌ داخل حدودٍ من المكتبة</b>
+                                        <small>اختر طبقةَ حدودٍ (محافظات، بلديّات…) ثمّ منطقةً منها — يُرحَّل ما داخلها فقط ويُحفظ طبقةً جديدةً في المكتبة</small>
+                                    </span>
+                                </label>
+                                {clip && (
+                                    <div className="dh-clip-b">
+                                        <div className="dh-f">
+                                            <label>طبقةُ الحدود</label>
+                                            <select value={clip.layer} onChange={(e) => openClipLayer(e.target.value)} disabled={clipBusy}>
+                                                <option value="">— اختر طبقةً من المكتبة —</option>
+                                                {polyLayers.map((l) => (
+                                                    <option key={l.slug} value={l.slug}>{l.is_boundary ? '◆ ' : ''}{l.name_ar} · {fmt(l.feature_count)}</option>
+                                                ))}
+                                            </select>
+                                            {!polyLayers.length && <small className="dh-note">لا طبقاتِ مضلّعاتٍ في المكتبة بعد — رحّل طبقةَ المحافظات أوّلاً.</small>}
+                                        </div>
+                                        {clipBusy && <div className="dh-fv-wait"><span className="dh-spin" /> يقرأ معالمَ الطبقة…</div>}
+                                        {clip.layer && !clipBusy && (
+                                            <div className="dh-fv">
+                                                <div className="dh-fv-h">
+                                                    <b>{clip.list.length} منطقة</b>
+                                                    {clip.picks.length > 0 && <span className="dh-clip-sel">اخترتَ {clip.picks.length}</span>}
+                                                    {clip.picks.length > 0 && (
+                                                        <button className="dh-fv-clr" onClick={() => { applyClipNaming([], [], ''); setClip({ ...clip, picks: [] }); }}>مسح</button>
+                                                    )}
+                                                </div>
+                                                {clip.list.length > 8 && (
+                                                    <input className="dh-fv-q" value={clip.q} onChange={(e) => setClip({ ...clip, q: e.target.value })} placeholder="ابحث عن منطقة…" />
+                                                )}
+                                                <div className="dh-fv-list">
+                                                    {clip.list.filter((x) => !clip.q.trim() || x.name.includes(clip.q.trim())).slice(0, 400).map((x) => (
+                                                        <label className={`dh-fv-row ${clip.picks.includes(x.id) ? 'on' : ''}`} key={x.id}>
+                                                            <input type="checkbox" checked={clip.picks.includes(x.id)} onChange={() => toggleClipPick(x.id)} />
+                                                            <span>{x.name}</span>
+                                                            {x.km2 != null && <code>{fmt(x.km2)} كم²</code>}
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+                                        {clip.picks.length > 0 && (<>
+                                            <div className="dh-clip-mode">
+                                                <button className={clip.cut ? 'on' : ''} onClick={() => setClip({ ...clip, cut: true })}>
+                                                    <b>قصٌّ عند الحدّ</b><small>الخطوط والمضلّعات العابرة تُقطَع على الحدود</small>
+                                                </button>
+                                                <button className={!clip.cut ? 'on' : ''} onClick={() => setClip({ ...clip, cut: false })}>
+                                                    <b>المعالم كاملة</b><small>كلُّ معلمٍ يقاطع الحدود يُرحَّل بهندسته الأصليّة</small>
+                                                </button>
+                                            </div>
+                                            <div className={`dh-pre ${preCount != null ? 'on' : ''}`}>
+                                                {preCount == null ? <span className="dh-pre-w">يحسب ما داخل الحدود…</span> : (<>
+                                                    <b>≈ {fmt(preCount)}</b><span>معلماً داخل الحدود</span>
+                                                    {sel?.count != null && <em>بدل {fmt(sel.count)} · {Math.max(0.1, Math.round((preCount / Math.max(1, sel.count)) * 1000) / 10)}%</em>}
+                                                </>)}
+                                            </div>
+                                            <small className="dh-note">تُحفظ باسم «{form.name_ar}» ومعرّف <code dir="ltr">{form.slug}</code> — يمكنك تعديلهما أعلاه.</small>
+                                        </>)}
+                                    </div>
+                                )}
+                            </div>
 
                             <details className="dh-adv">
                                 <summary>خياراتٌ متقدّمة</summary>

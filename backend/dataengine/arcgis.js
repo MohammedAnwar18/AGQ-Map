@@ -10,13 +10,16 @@ const UA = 'PalNovaaDataEngine/1.0';
    failFastOnServerError لا يُعاد طلبُه: هو حتميٌّ غالباً (هندسةٌ معطوبةٌ في
    المصدر)، وإعادتُه ثلاثاً تُهدر نحو عشر ثوانٍ بلا فائدة. أمّا أعطالُ الشبكة
    والمهلة فتُعاد كما كانت. */
-async function getJSON(url, { timeoutMs = 90000, retries = 2, failFastOnServerError = false } = {}) {
+async function getJSON(url, { timeoutMs = 90000, retries = 2, failFastOnServerError = false, form = null } = {}) {
     let lastErr;
     for (let attempt = 0; attempt <= retries; attempt++) {
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), timeoutMs);
         try {
-            const r = await fetch(url, { signal: ac.signal, headers: { 'User-Agent': UA, Accept: 'application/json' } });
+            /* form ⇒ POST: مضلّعُ تصفيةٍ مكانيّة (محافظةٌ مثلاً) أطولُ من أن يحمله رابط */
+            const r = await fetch(url, form
+                ? { method: 'POST', body: form, signal: ac.signal, headers: { 'User-Agent': UA, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' } }
+                : { signal: ac.signal, headers: { 'User-Agent': UA, Accept: 'application/json' } });
             clearTimeout(timer);
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const j = await r.json();
@@ -37,6 +40,15 @@ async function getJSON(url, { timeoutMs = 90000, retries = 2, failFastOnServerEr
 }
 
 const clean = (u) => String(u || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
+
+/* استعلام /query: GET كما كان، وPOST حين يحمل مضلّعاً أو يطول الرابط */
+const spatialParams = (geometry) => (geometry
+    ? { geometry, geometryType: 'esriGeometryPolygon', inSR: '4326', spatialRel: 'esriSpatialRelIntersects' } : {});
+function query(base, params, opts) {
+    const qs = new URLSearchParams(params).toString();
+    if (params.geometry || qs.length > 1800) return getJSON(`${base}/query`, { ...(opts || {}), form: qs });
+    return getJSON(`${base}/query?${qs}`, opts);
+}
 
 /* ---- اكتشاف: دليلُ خدماتٍ أو خدمةٌ مفردة ---- */
 async function discover(rawUrl) {
@@ -100,16 +112,14 @@ async function describeLayer(serviceUrl, layerId) {
 
 /* ---- السحب المُرقَّم: يُسلّم دفعاتٍ عبر onBatch بدل تجميع كلّ شيءٍ في الذاكرة ----
    نرقّم بـresultOffset ما أمكن؛ وإن لم يدعمه الخادم نرقّم بمعرّفات الكائنات. */
-async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFeatures = Infinity, outFields = null, onSkip = null } = {}) {
+async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFeatures = Infinity, outFields = null, onSkip = null, geometry = null } = {}) {
     const base = clean(layerUrl);
-    const w = encodeURIComponent(where || '1=1');
+    const sp = spatialParams(geometry);   // تصفيةٌ مكانيّة بحدودٍ من المكتبة (إن وُجدت)
     /* حقولٌ منتقاةٌ تُقلّل حجمَ النقل كثيراً على الطبقات الضخمة. نُبقي معرّف
        الكائن دائماً وإلّا اضطرب الترقيم بين الصفحات. و* حين لا يُحدَّد شيء. */
-    const of = Array.isArray(outFields) && outFields.length
-        ? encodeURIComponent([...new Set(outFields)].join(','))
-        : '*';
-    const pageUrl = (offset, count) => `${base}/query?where=${w}&outFields=${of}&outSR=4326&f=geojson`
-        + `&returnGeometry=true&returnZ=false&returnM=false&resultOffset=${offset}&resultRecordCount=${count}`;
+    const of = Array.isArray(outFields) && outFields.length ? [...new Set(outFields)].join(',') : '*';
+    const pageQuery = (offset, count, opts) => query(base, { where: where || '1=1', outFields: of, outSR: '4326', f: 'geojson',
+        returnGeometry: 'true', returnZ: 'false', returnM: 'false', resultOffset: String(offset), resultRecordCount: String(count), ...sp }, opts);
 
     /* معلمٌ واحدٌ بهندسةٍ معطوبةٍ في المصدر يجعل ArcGIS يرفض الصفحةَ كلَّها
        بـ«Failed to execute query.» — فيسقط الترحيلُ بأكمله لأجل قطعةٍ واحدة.
@@ -124,14 +134,14 @@ async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFea
     async function getRange(offset, count) {
         let j;
         try {
-            j = await getJSON(pageUrl(offset, count), { failFastOnServerError: true });
+            j = await pageQuery(offset, count, { failFastOnServerError: true });
         } catch (e) {
             if (!e.arcgis) throw e;
             if (count <= 1) {
                 let oid = null;
                 try {
-                    const a = await getJSON(`${base}/query?where=${w}&outFields=*&returnGeometry=false`
-                        + `&resultOffset=${offset}&resultRecordCount=1&f=json`, { retries: 1 });
+                    const a = await query(base, { where: where || '1=1', outFields: '*', returnGeometry: 'false',
+                        resultOffset: String(offset), resultRecordCount: '1', f: 'json', ...sp }, { retries: 1 });
                     const attrs = a.features && a.features[0] && a.features[0].attributes;
                     if (attrs) oid = attrs.OBJECTID ?? attrs.objectid ?? attrs.FID ?? null;
                 } catch { /* المعرّفُ ترفٌ للتقرير */ }
@@ -230,11 +240,9 @@ async function fieldValues(layerUrl, field, { limit = 500, sample = 4000 } = {})
 }
 
 /* عددُ المعالم المطابقة لفلترٍ — ليرى المستخدمُ كم سيُرحَّل قبل أن يبدأ */
-async function countWhere(layerUrl, where) {
+async function countWhere(layerUrl, where, geometry = null) {
     const u = clean(layerUrl).replace(/\/query.*$/i, '');
-    const j = await getJSON(
-        `${u}/query?where=${encodeURIComponent(where || '1=1')}&returnCountOnly=true&f=json`,
-        { timeoutMs: 90000 });
+    const j = await query(u, { where: where || '1=1', returnCountOnly: 'true', f: 'json', ...spatialParams(geometry) }, { timeoutMs: 90000 });
     if (j && j.error) throw new Error(j.error.message || 'خطأٌ من الخادم');
     const c = j.count != null ? j.count : (j.properties && j.properties.count);
     if (c == null) throw new Error('الخادمُ لا يدعم عدَّ النتائج');

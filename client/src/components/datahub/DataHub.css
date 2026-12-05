@@ -224,3 +224,24 @@
 .dh-up{cursor:pointer;display:inline-flex;align-items:center}
 .dh-gj-sum{margin:-4px 0 14px;font-size:12.5px;color:var(--muted,#858C96)}
 .dh-gj-sum b{font-size:17px;color:var(--accent-2,#F0954F);font-variant-numeric:tabular-nums}
+
+/* ═══ القصُّ بحدودٍ من المكتبة ═══ */
+.dh-clip{margin-bottom:12px;border:1px solid var(--line2);border-radius:10px;background:var(--surface);transition:border-color .18s,box-shadow .18s}
+.dh-clip.on{border-color:rgba(224,123,57,.55);box-shadow:0 0 0 3px rgba(224,123,57,.08)}
+.dh-clip-h{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;cursor:pointer}
+.dh-clip-h input{margin-top:2px;width:15px;height:15px;accent-color:var(--accent);flex:none}
+.dh-clip-h b{display:block;font-size:12.5px;font-weight:600}
+.dh-clip-h small{display:block;margin-top:3px;color:var(--faint);font-size:11px;line-height:1.6}
+.dh-clip-b{padding:0 12px 12px;display:flex;flex-direction:column;gap:10px}
+.dh-clip-b > .dh-f{margin:0}
+.dh-clip-sel{font-size:11.5px;color:var(--accent);background:rgba(224,123,57,.12);border-radius:99px;padding:1px 8px}
+.dh-clip-mode{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dh-clip-mode button{display:flex;flex-direction:column;gap:3px;text-align:start;padding:9px 11px;border:1px solid var(--line2);
+  border-radius:9px;background:var(--panel);color:var(--text2);font-family:inherit;cursor:pointer;transition:.16s}
+.dh-clip-mode button b{font-size:12.5px;color:var(--text)}
+.dh-clip-mode button small{font-size:11px;color:var(--faint);line-height:1.5}
+.dh-clip-mode button.on{border-color:var(--accent);background:rgba(224,123,57,.1)}
+.dh-clip-mode button.on b{color:var(--accent)}
+.dh-clip .dh-pre{margin:0}
+.dh-clip .dh-note code{font-size:11px;color:var(--text2)}
+@media (max-width:560px){.dh-clip-mode{grid-template-columns:1fr}}

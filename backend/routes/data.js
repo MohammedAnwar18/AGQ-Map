@@ -642,6 +642,7 @@ router.get('/resolve', async (req, res) => {
    الاكتشاف خفيفٌ فيبقى هنا؛ أمّا السحب فيُنفّذه العامل المستقلّ
    (backend/dataengine/worker.js) لأنّه قد يمتدّ دقائق — ودوالّ Vercel لا تصلح له. */
 const arc = require('../dataengine/arcgis');
+const clipper = require('../dataengine/clip');
 const jobs = require('../dataengine/migrate');
 
 // GET /api/data/discover?url=...  — تصفّح دليل خدماتٍ أو خدمةٍ مفردة
@@ -668,9 +669,32 @@ router.get('/feature-count', authenticateToken, isAdmin, async (req, res) => {
     try {
         const url = (req.query.url || '').toString().trim();
         if (!url) return bad(res, 400, 'أرسِل url');
-        const count = await arc.countWhere(url, (req.query.where || '1=1').toString());
-        return res.json({ ok: true, count });
+        /* مع حدودٍ من المكتبة: العدُّ داخل المضلّع (الموسَّع قليلاً — فهو حدٌّ أعلى دقيق تقريباً) */
+        let clip = null;
+        if (req.query.clipLayer) {
+            await ensureSchema();
+            clip = await clipper.resolveClip({ layer: String(req.query.clipLayer), ids: String(req.query.clipIds || '').split(',') });
+        }
+        const count = await arc.countWhere(url, (req.query.where || '1=1').toString(), clip && clip.esri);
+        return res.json({ ok: true, count, clipped: !!clip, approx: !!clip });
     } catch (e) { return bad(res, 502, String(e.message || e)); }
+});
+
+/* معالمُ طبقةٍ من المكتبة بأسمائها — ليختار الأدمن منها حدودَ القصّ (محافظة/بلديّة…) */
+router.get('/layers/:slug/names', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        await ensureSchema();
+        const lr = await pool.query('SELECT id, name_ar, geometry_type, name_field, feature_count FROM geo_layers WHERE slug = $1', [req.params.slug]);
+        if (!lr.rows.length) return bad(res, 404, 'الطبقة غير موجودة');
+        const L = lr.rows[0];
+        if (!/polygon/i.test(L.geometry_type || '')) return bad(res, 400, `«${L.name_ar}» ليست طبقةَ مضلّعات`);
+        const r = await pool.query(
+            `SELECT id, COALESCE(NULLIF(name, ''), 'معلم #' || id) AS name,
+                    round((ST_Area(geom::geography) / 1e6)::numeric, 1)::float AS km2
+             FROM geo_features WHERE layer_id = $1 ORDER BY name NULLS LAST, id LIMIT 3000`, [L.id]);
+        return res.json({ ok: true, layer: { slug: req.params.slug, name_ar: L.name_ar, name_field: L.name_field, count: L.feature_count },
+            features: r.rows.map((x) => ({ id: Number(x.id), name: x.name, km2: x.km2 })) });
+    } catch (e) { return bad(res, 500, String(e.message || e)); }
 });
 
 /* قيمُ حقلٍ في خدمةٍ خارجيّة — ليبني المستخدمُ الفلترَ بالاختيار لا بالكتابة */
@@ -782,6 +806,11 @@ router.post('/migrate', authenticateToken, isAdmin, async (req, res) => {
             maxFeatures: Number.isFinite(b.maxFeatures) ? b.maxFeatures : undefined,
             outFields: Array.isArray(b.outFields) && b.outFields.length ? b.outFields.slice(0, 80) : null,
         };
+        /* قصٌّ بحدودٍ من المكتبة: نتحقّق الآن (طبقةٌ مضلّعة ومعالمُ موجودة) كي لا يفشل العاملُ لاحقاً */
+        if (b.clip && b.clip.layer) {
+            const c = await clipper.resolveClip(b.clip);
+            source.clip = { layer: c.layerSlug, ids: c.ids, names: c.names, cut: b.clip.cut !== false };
+        }
         const r = await pool.query(
             `INSERT INTO geo_jobs (layer_slug, source, created_by) VALUES ($1,$2::jsonb,$3)
              RETURNING id, layer_slug, status, created_at`,

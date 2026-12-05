@@ -5,6 +5,7 @@
    ============================================================================ */
 const pool = require('../config/database');
 const { describeLayer, fetchFeatures, countWhere } = require('./arcgis');
+const { resolveClip, prepareClip, keepInside } = require('./clip');
 
 let schemaReady = null;
 function ensureJobs() {
@@ -30,9 +31,10 @@ function ensureJobs() {
     return schemaReady;
 }
 
-/* إدراجٌ دفعيّ بـunnest — أسرع بمراتب من صفٍّ صفّ.
+/* إدراجٌ دفعيّ بـunnest — أسرع بمراتب من صفٍّ صفّ. cut ⇒ قصٌّ عند الحدود المؤقّتة
+   (_clip_w من prepareClip) — يُبنى في النصّ شرطيّاً: الجدولُ المؤقّت لا يوجد خارج مهمّة قصّ.
    الهندسة غير الصالحة لا تُسقِط الدفعة كلّها: نتجاهلها بـON CONFLICT-free filter. */
-async function insertBatch(client, layerId, nameField, features) {
+async function insertBatch(client, layerId, nameField, features, { cut = false } = {}) {
     const names = [], props = [], geoms = [];
     for (const f of features) {
         if (!f || !f.geometry) continue;
@@ -45,9 +47,12 @@ async function insertBatch(client, layerId, nameField, features) {
 
     const r = await client.query(
         `INSERT INTO geo_features (layer_id, name, props, geom)
-         SELECT $1, t.n, t.p::jsonb, ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON(t.g), 4326))
-         FROM unnest($2::text[], $3::text[], $4::text[]) AS t(n, p, g)
-         WHERE t.g IS NOT NULL`,
+         SELECT $1, s.n, s.p::jsonb, s.g FROM (
+             SELECT t.n, t.p, ${cut ? 'pg_temp.pn_cut(x.g, (SELECT g FROM _clip_w))' : 'x.g'} AS g
+             FROM unnest($2::text[], $3::text[], $4::text[]) AS t(n, p, gj)
+             CROSS JOIN LATERAL (SELECT ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON(t.gj), 4326)) AS g) x
+             WHERE t.gj IS NOT NULL) s
+         WHERE s.g IS NOT NULL AND NOT ST_IsEmpty(s.g)`,
         [layerId, names, props, geoms]);
     return r.rowCount || 0;
 }
@@ -79,9 +84,15 @@ async function runJob(jobId, { onProgress } = {}) {
            كان يأخذ عددَ الطبقة كلِّها، فتظهر مهمّةٌ مفلترةٌ «2,000 من 474,148»
            وكأنّها تعطّلت. نسأل الخادمَ بالفلتر نفسِه، وإن أبى نعود للكلّ. */
         const hasWhere = src.where && src.where.trim() && src.where.trim() !== '1=1';
+        /* قصٌّ بحدودٍ من المكتبة: مضلّعٌ يُرسَل للمصدر + حكمٌ دقيقٌ في PostGIS */
+        let clip = null;
+        if (src.clip && src.clip.layer) {
+            await mark({ message: 'جارٍ تجهيز حدود القصّ من المكتبة…' });
+            clip = await resolveClip(src.clip);
+        }
         let planned = desc.count ?? null;
-        if (hasWhere) {
-            try { planned = await countWhere(`${src.serviceUrl}/${src.layerId}`, src.where); }
+        if (hasWhere || clip) {
+            try { planned = await countWhere(`${src.serviceUrl}/${src.layerId}`, src.where || '1=1', clip && clip.esri); }
             catch (e) { /* العدُّ ترفٌ لا شرط: نمضي بعدد الطبقة كلِّها */ }
         }
         if (Number.isFinite(src.maxFeatures) && planned != null) planned = Math.min(planned, src.maxFeatures);
@@ -95,7 +106,9 @@ async function runJob(jobId, { onProgress } = {}) {
              رام الله حتّى لو نجح.)
            • بلا مرشّح ⇒ مزامنةٌ كاملة: استبدالُ المحتوى كلِّه كما كان.
            ‎src.replace=true‎ يفرض الاستبدالَ ولو وُجد مرشّح. */
-        const merge = hasWhere && !src.replace;
+        const filterKey = [hasWhere ? src.where.trim() : null,
+            clip ? `حدود ${clip.layerName}: ${clip.names.join('، ')}` : null].filter(Boolean).join(' ∩ ');
+        const merge = !!filterKey && !src.replace;
         const oidKey = String(desc.objectIdField || 'OBJECTID').replace(/[^A-Za-z0-9_]/g, '') || 'OBJECTID';
 
         /* معاملةٌ واحدةٌ للترحيل كلِّه. من دونها كان الحذفُ يُودَع فوراً، فإن
@@ -107,8 +120,9 @@ async function runJob(jobId, { onProgress } = {}) {
 
         const prevSrc = (await client.query('SELECT source FROM geo_layers WHERE slug = $1', [job.layer_slug])).rows[0]?.source || {};
         const wheres = merge
-            ? [...new Set([...(Array.isArray(prevSrc.wheres) ? prevSrc.wheres : []), src.where.trim()])]
-            : (hasWhere ? [src.where.trim()] : []);
+            ? [...new Set([...(Array.isArray(prevSrc.wheres) ? prevSrc.wheres : []), filterKey])]
+            : (filterKey ? [filterKey] : []);
+        if (clip) await prepareClip(client, clip.ids);
 
         // الطبقة في الكتالوج: تُنشأ أو تُحدَّث
         const lr = await client.query(
@@ -123,7 +137,8 @@ async function runJob(jobId, { onProgress } = {}) {
                minzoom=EXCLUDED.minzoom, status='building', updated_at=now()
              RETURNING id`,
             [job.layer_slug, src.name_ar || desc.name, desc.name, src.category || null,
-             desc.geometryType, JSON.stringify(desc.fields), JSON.stringify({ ...src, resolvedUrl: desc.url, wheres }),
+             desc.geometryType, JSON.stringify(desc.fields), JSON.stringify({ ...src, resolvedUrl: desc.url, wheres,
+                 ...(clip ? { clip: { layer: clip.layerSlug, ids: clip.ids, names: clip.names, cut: !!src.clip.cut } } : {}) }),
              src.license || null, !!src.is_boundary, src.name_field || null,
              Number.isFinite(src.minzoom) ? src.minzoom : 10]);
         const layerId = lr.rows[0].id;
@@ -131,7 +146,7 @@ async function runJob(jobId, { onProgress } = {}) {
         // استبدالٌ كامل (بلا مرشّح) — داخل المعاملة، فلا يُودَع إلّا بنجاح الترحيل
         if (!merge) await client.query('DELETE FROM geo_features WHERE layer_id = $1', [layerId]);
 
-        let done = 0, batches = 0;
+        let done = 0, batches = 0, fetched = 0;
         /* معالمُ رفض الخادمُ تسليمَها (هندسةٌ معطوبةٌ في المصدر) — تُتخطّى
            ويُذكر عددُها ومعرّفاتُها في رسالة الختام، فلا يختفي شيءٌ بصمت. */
         const skipped = [];
@@ -143,12 +158,22 @@ async function runJob(jobId, { onProgress } = {}) {
             where: src.where || '1=1',
             pageSize: Math.min(desc.maxRecordCount || 2000, 2000),
             maxFeatures: src.maxFeatures || Infinity,
+            geometry: clip ? clip.esri : null,
             /* نضمّ معرّفَ الكائن وحقلَ الاسم قسراً: بدون الأوّل يضطرب الترقيم،
                وبدون الثاني تُرحَّل الطبقةُ بلا أسماءٍ فينكسر البحثُ والفهرسة. */
             outFields: src.outFields
                 ? [...new Set([desc.objectIdField, src.name_field, ...src.outFields].filter(Boolean))]
                 : null,
         })) {
+            fetched += page.length;
+            /* المصدرُ أرسل ما يقاطع مضلّعاً موسَّعاً — نُبقي ما داخل الحدود الدقيقة فقط،
+               قبل حذف الدمج: معلمٌ لجارٍ على الحافّة يجب ألّا يُحذف ثمّ لا يُعاد. */
+            if (clip) page = await keepInside(client, page);
+            if (!page.length) {
+                const st0 = await pool.query('SELECT status FROM geo_jobs WHERE id = $1', [jobId]);
+                if (st0.rows[0]?.status === 'canceled') throw new Error('أُلغيت المهمّة');
+                continue;
+            }
             if (merge) {
                 /* اسمُ الحقل حرفيٌّ لا وسيط: بوسيطٍ (props->>$2) لا يستطيع Postgres
                    استعمالَ فهرس geo_features_oid_idx. وoidKey مُنقّى أعلاه. */
@@ -160,10 +185,12 @@ async function runJob(jobId, { onProgress } = {}) {
                         [layerId, ids]);
                 }
             }
-            done += await insertBatch(client, layerId, src.name_field, page);
+            done += await insertBatch(client, layerId, src.name_field, page, { cut: !!(clip && src.clip.cut) });
             batches++;
             if (batches % 3 === 0 || done === page.length) {
-                await mark({ done, message: `أُدرِج ${done.toLocaleString('en')} معلماً…` });
+                await mark({ done, message: clip
+                    ? `أُدرِج ${done.toLocaleString('en')} معلماً داخل الحدود (من ${fetched.toLocaleString('en')} مجلوب)…`
+                    : `أُدرِج ${done.toLocaleString('en')} معلماً…` });
                 if (onProgress) onProgress({ done, total: planned });
             }
             /* فحصُ إلغاء — عمداً عبر pool لا عبر client.
@@ -189,6 +216,7 @@ async function runJob(jobId, { onProgress } = {}) {
         let msg = merge
             ? `اكتمل: أُضيف ${done.toLocaleString('en')} · مجموعُ الطبقة ${Number(fc).toLocaleString('en')} معلم`
             : `اكتمل: ${Number(fc).toLocaleString('en')} معلم`;
+        if (clip) msg += ` · داخل ${clip.names.length > 3 ? clip.names.length + ' مناطق' : clip.names.join('، ')} (${clip.layerName})${src.clip.cut ? ' مع قصّ الهندسة عند الحدّ' : ''}`;
         if (skipped.length) {
             const ids = skipped.map((x) => x.objectId).filter((x) => x != null);
             msg += ` · تُخطّي ${skipped.length} معلماً هندستُه معطوبةٌ في المصدر`
