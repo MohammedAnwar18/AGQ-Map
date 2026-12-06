@@ -252,7 +252,7 @@ router.get('/query', async (req, res) => {
 
         const t0 = Date.now();
         const r = await pool.query(
-            `SELECT f.id, f.name, f.props, ST_AsGeoJSON(f.geom)::json AS geometry
+            `SELECT f.id, f.name, f.props, CASE WHEN f.geom IS NULL OR ST_IsEmpty(f.geom) THEN NULL ELSE ST_AsGeoJSON(f.geom)::json END AS geometry
              FROM geo_features f WHERE ${where.join(' AND ')} LIMIT $${vals.length}`, vals);
 
         res.set('Access-Control-Allow-Origin', '*');

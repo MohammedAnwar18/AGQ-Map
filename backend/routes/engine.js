@@ -592,12 +592,23 @@ const SYSTEM_INSTRUCTION = [
    التركيز عند النقر فيرسم Chrome حولها إطاراً أسود بحجم مستطيلها المحيط — يبدو كمربّعٍ فوق
    الحدود. نُزيله بقاعدة CSS واحدة (لا يمسّ شيئاً آخر)، فقط في التطبيقات التي تستعمل خرائط. */
 const MAP_FOCUS_FIX = '<style data-pn="map-focus">.leaflet-interactive:focus,.leaflet-container path:focus,.leaflet-container svg:focus,.leaflet-marker-icon:focus,.maplibregl-canvas:focus,.mapboxgl-canvas:focus{outline:none!important}</style>';
+/* حارسُ «الخريطة بلا ارتفاع»: أشهرُ عطلٍ في المولَّد — حاويةٌ بـ height:100% داخل flex تُحسَب 0px،
+   فتبدو الخريطة فارغة ويرمي fitBounds «Invalid LatLng» فيظهر للمستخدم «تعذّر تحميل البيانات».
+   يعمل في <head> قبل سكربت التطبيق (مستمعُه على DOMContentLoaded يُسجَّل أوّلاً): كلُّ حاويةِ خريطةٍ
+   ظاهرةٍ عرضُها > 100 وارتفاعُها < 40 تُعطى المساحة المتاحة من أعلى إلى أسفل. لا يمسّ خريطةً سليمة
+   ولا خريطةً في تبويبٍ مخفيّ (offsetParent=null). */
+const MAP_SIZE_GUARD = '<script data-pn="map-size">(function(){function fix(){try{var q=document.querySelectorAll(\'#map,[id$="-map"],[id^="map-"],[id$="Map"],.map,[data-map]\');for(var i=0;i<q.length;i++){var m=q[i];if(!m.offsetParent||m.clientWidth<100||m.clientHeight>=40)continue;var ch=[],e=m.parentElement;while(e&&e!==document.body&&e.clientHeight<40){ch.unshift(e);e=e.parentElement}for(var j=0;j<ch.length;j++){var a=ch[j];a.style.height="auto";if(a.clientHeight<40){var p=a.parentElement;a.style.minHeight=Math.max(p&&p.clientHeight||0,360)+"px"}}if(m.clientHeight<40){var pp=m.parentElement;m.style.height=Math.max(pp&&pp.clientHeight||0,360)+"px"}}}catch(_){}}document.addEventListener("DOMContentLoaded",fix);addEventListener("load",function(){var b=document.querySelectorAll(".leaflet-container,.maplibregl-map,.mapboxgl-map");for(var i=0;i<b.length;i++)if(b[i].offsetParent&&b[i].clientHeight<40){fix();dispatchEvent(new Event("resize"));break}})})();</script>';
+function injectHead(html, tag) {
+    if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, tag + '</head>');
+    if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, (m) => m + tag);
+    return tag + html;
+}
 function polishHtml(html) {
     if (typeof html !== 'string' || !html) return html;
-    if (html.includes('data-pn="map-focus"') || !/leaflet|maplibre|mapbox/i.test(html)) return html;
-    if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, MAP_FOCUS_FIX + '</head>');
-    if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, (m) => m + MAP_FOCUS_FIX);
-    return MAP_FOCUS_FIX + html;
+    if (!/leaflet|maplibre|mapbox/i.test(html)) return html;
+    if (!html.includes('data-pn="map-focus"')) html = injectHead(html, MAP_FOCUS_FIX);
+    if (!html.includes('data-pn="map-size"')) html = injectHead(html, MAP_SIZE_GUARD);
+    return html;
 }
 function polishOut(out) {
     if (!out) return out;

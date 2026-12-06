@@ -121,7 +121,9 @@ function toFC(rows, cols, withGeom) {
 }
 function geomExpr(q0) {
     const simp = Number(q0.simplify);
-    return Number.isFinite(simp) && simp > 0 ? `ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, ${Math.min(0.1, simp)}), 7)::json` : 'ST_AsGeoJSON(geom, 7)::json';
+    const gj = Number.isFinite(simp) && simp > 0 ? `ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, ${Math.min(0.1, simp)}), 7)::json` : 'ST_AsGeoJSON(geom, 7)::json';
+    // هندسةٌ فارغة (POINT EMPTY من المصدر) ← null وفق GeoJSON؛ وإلّا خرجت coordinates:[] فأسقطت Leaflet
+    return `CASE WHEN geom IS NULL OR ST_IsEmpty(geom) THEN NULL ELSE ${gj} END`;
 }
 
 /* ---------- العناصر ---------- */
@@ -239,7 +241,7 @@ router.get('/:slug/ogc/collections/data/items', withInfo(async (req, res, info) 
     const limit = Math.max(1, Math.min(MAX_LIMIT, parseInt(req.query.limit, 10) || 1000));
     const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
     const cols = selectCols(info);
-    const r = await q(`SELECT fid${cols.length ? ', ' + cols.map((c) => qi(c.name)).join(', ') : ''}, ST_AsGeoJSON(geom, 7)::json AS __g FROM ${info.table} ${where} ORDER BY fid LIMIT ${limit + 1} OFFSET ${offset}`, params);
+    const r = await q(`SELECT fid${cols.length ? ', ' + cols.map((c) => qi(c.name)).join(', ') : ''}, CASE WHEN geom IS NULL OR ST_IsEmpty(geom) THEN NULL ELSE ST_AsGeoJSON(geom, 7)::json END AS __g FROM ${info.table} ${where} ORDER BY fid LIMIT ${limit + 1} OFFSET ${offset}`, params);
     const more = r.rows.length > limit;
     const rows = more ? r.rows.slice(0, limit) : r.rows;
     const b = `${ogcBase(req)}/collections/data/items`;
@@ -252,7 +254,7 @@ router.get('/:slug/ogc/collections/data/items/:fid', withInfo(async (req, res, i
     const fid = parseInt(req.params.fid, 10);
     if (!Number.isFinite(fid)) return res.status(400).json({ ok: false });
     const cols = selectCols(info);
-    const r = await q(`SELECT fid${cols.length ? ', ' + cols.map((c) => qi(c.name)).join(', ') : ''}, ST_AsGeoJSON(geom, 7)::json AS __g FROM ${info.table} WHERE fid=$1`, [fid]);
+    const r = await q(`SELECT fid${cols.length ? ', ' + cols.map((c) => qi(c.name)).join(', ') : ''}, CASE WHEN geom IS NULL OR ST_IsEmpty(geom) THEN NULL ELSE ST_AsGeoJSON(geom, 7)::json END AS __g FROM ${info.table} WHERE fid=$1`, [fid]);
     if (!r.rows.length) return res.status(404).json({ ok: false });
     res.type('application/geo+json').json(toFC(r.rows, cols, true)[0]);
 }));
