@@ -21,8 +21,17 @@ async function getJSON(url, { timeoutMs = 90000, retries = 2, failFastOnServerEr
                 ? { method: 'POST', body: form, signal: ac.signal, headers: { 'User-Agent': UA, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' } }
                 : { signal: ac.signal, headers: { 'User-Agent': UA, Accept: 'application/json' } });
             clearTimeout(timer);
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            const j = await r.json();
+            if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.transient = r.status >= 500 || r.status === 429; throw e; }
+            /* بعضُ الخوادم (Web Adaptor/IIS) تُعيد تحت الضغط صفحةَ خطأ HTML بحالة 200 —
+               كانت تظهر «Unexpected token '<'» وتُسقط مهمّةً عند 11,813 من 22,640.
+               نُعلّمها عابرةً: تُعاد بتمهّلٍ أطول، وإن تكرّرت نصّف fetchFeatures الصفحة. */
+            const txt = await r.text();
+            let j;
+            try { j = JSON.parse(txt); } catch {
+                const e = new Error(`الخادم أعاد صفحة HTML بدل JSON (HTTP ${r.status}) — غالباً ضغطٌ مؤقّت على المصدر`);
+                e.html = true; e.transient = true;
+                throw e;
+            }
             if (j && j.error) {
                 const e = new Error(j.error.message || 'خطأ من خادم ArcGIS');
                 e.arcgis = true;
@@ -33,7 +42,7 @@ async function getJSON(url, { timeoutMs = 90000, retries = 2, failFastOnServerEr
             clearTimeout(timer);
             lastErr = e;
             if (e.arcgis && failFastOnServerError) break;
-            if (attempt < retries) await new Promise((s) => setTimeout(s, 1500 * (attempt + 1)));
+            if (attempt < retries) await new Promise((s) => setTimeout(s, (e.transient ? 4000 : 1500) * (attempt + 1)));
         }
     }
     throw lastErr;
@@ -134,9 +143,12 @@ async function* fetchFeatures(layerUrl, { where = '1=1', pageSize = 2000, maxFea
     async function getRange(offset, count) {
         let j;
         try {
-            j = await pageQuery(offset, count, { failFastOnServerError: true });
+            j = await pageQuery(offset, count, { failFastOnServerError: true, retries: 4 });
         } catch (e) {
-            if (!e.arcgis) throw e;
+            /* صفحةٌ ثقيلةٌ يختنق بها الخادم (HTML/5xx بعد كلّ المحاولات) ← نُنصّفها أيضاً؛
+               لا نتخطّى معلماً بسببها، فالعطلُ في الحمل لا في المعلم. */
+            const choke = e.transient && count > 50;
+            if (!e.arcgis && !choke) throw e;
             if (count <= 1) {
                 let oid = null;
                 try {
