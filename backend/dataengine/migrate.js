@@ -150,7 +150,7 @@ async function runJob(jobId, { onProgress } = {}) {
         /* معالمُ رفض الخادمُ تسليمَها (هندسةٌ معطوبةٌ في المصدر) — تُتخطّى
            ويُذكر عددُها ومعرّفاتُها في رسالة الختام، فلا يختفي شيءٌ بصمت. */
         const skipped = [];
-        for await (const page of fetchFeatures(desc.url, {
+        for await (let page of fetchFeatures(desc.url, {
             onSkip: (s) => {
                 skipped.push(s);
                 console.warn(`⚠️  مهمّة #${jobId}: تُخطّي معلمٌ رفضه المصدر (OBJECTID ${s.objectId ?? '؟'}): ${s.reason}`);
