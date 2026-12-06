@@ -2772,13 +2772,13 @@ router.get('/desktop/download', async (req, res) => {
 });
 
 /* ============================ الدفع المحلّيّ (Reflect / iBuraq) ============================
-   المشترك يحوّل 15₪ إلى رقم PalNovaa عبر Reflect أو iBuraq، ثمّ يرسل طلباً فيه بريدُ حسابه والرقمُ
+   المشترك يحوّل 25₪ إلى رقم PalNovaa عبر Reflect أو iBuraq، ثمّ يرسل طلباً فيه بريدُ حسابه والرقمُ
    الذي حوّل منه. الأدمن يطابق التحويلَ الواصل مع الطلب من «إدارة الدفع» ويوافق ← تُفعَّل Pro فوراً.
    المشترك لا يرى إلّا «قيد المعالجة» ثمّ «فُعِّلت» — لا شيء في واجهته يقول إنّ التفعيل يدويّ. */
 const PAY = {
     to: process.env.PALNOVAA_PAY_PHONE || '0595723393',
-    ils: Number(process.env.PALNOVAA_PRO_ILS || 15),
-    usd: Number(process.env.PALNOVAA_PRO_USD_PRICE || 5),
+    ils: Number(process.env.PALNOVAA_PRO_ILS || 25),
+    usd: Number(process.env.PALNOVAA_PRO_USD_PRICE || 7),
     days: 30,
     contact: process.env.PALNOVAA_CONTACT_EMAIL || 'palnovaa.contact@gmail.com',
     methods: { reflect: 'Reflect', iburaq: 'iBuraq' },

@@ -5,15 +5,25 @@ import './PalNovaaEngine.css';
 
 /* ============================================================================
    PalNovaa Engine — صفحة الأسعار  (/palnovaa-engine/pricing)
-   الاشتراك بالدفع المحلّيّ: يحوّل المشترك 15₪ عبر Reflect أو iBuraq إلى رقم PalNovaa،
+   الاشتراك بالدفع المحلّيّ: يحوّل المشترك 25₪ عبر Reflect أو iBuraq إلى رقم PalNovaa،
    ثمّ يرسل بريدَه والرقمَ الذي حوّل منه. يظهر له «قيد المعالجة»، وحين يُطابَق التحويل
    تُفعَّل Pro على حسابه تلقائياً (تراقبها الصفحة وتحوّله للمحرّك).
    بياناتُ التحويل (الرقم، السعر، الطرق) تأتي من الخادم: GET /engine/pay/info.
    ============================================================================ */
 
 const API = import.meta.env.VITE_API_URL || '/api';
-const FALLBACK = { to: '0595723393', ils: 15, usd: 5, days: 30, contact: 'palnovaa.contact@gmail.com', methods: [{ id: 'reflect', name: 'Reflect' }, { id: 'iburaq', name: 'iBuraq' }] };
+const FALLBACK = { to: '0595723393', ils: 25, usd: 7, days: 30, contact: 'palnovaa.contact@gmail.com', methods: [{ id: 'reflect', name: 'Reflect' }, { id: 'iburaq', name: 'iBuraq' }] };
 const METHOD_HINT = { reflect: 'من تطبيق Reflect: تحويل ← إلى رقم هاتف', iburaq: 'من تطبيق بنكك: الدفع الفوريّ iBuraq ← إلى رقم هاتف' };
+const METHOD_META = {
+  reflect: { sub: 'محفظة Reflect', mark: 'R', color: '#7C5CFF', steps: ['افتح تطبيق Reflect', 'اختر «تحويل» ثمّ «إلى رقم هاتف»'] },
+  iburaq: { sub: 'الدفع الفوريّ من بنكك', mark: 'iB', color: '#1FA37A', steps: ['افتح تطبيق بنكك', 'اختر الدفع الفوريّ iBuraq ثمّ «إلى رقم هاتف»'] },
+};
+const FAQ = [
+  ['كيف أدفع؟', 'بتحويلٍ عاديّ من تطبيق Reflect أو من تطبيق بنكك عبر الدفع الفوريّ iBuraq إلى رقم PalNovaa — بلا بطاقة ائتمان ولا حسابٍ خارجيّ.'],
+  ['متى تتفعّل Pro؟', 'بعد إرسال تأكيد التحويل نطابقه ونفعّل Pro على حسابك، ويصلك تأكيدٌ على بريدك وتتحوّل الصفحة تلقائياً.'],
+  ['هل يتجدّد الاشتراك تلقائياً؟', 'لا خصمَ تلقائيّ أبداً. الاشتراك 30 يوماً، وتجدّده بتحويلٍ جديد متى شئت — وأيّامك المتبقّية تُضاف فوق المدّة الجديدة.'],
+  ['ماذا يحدث عند انتهاء المدّة؟', 'يعود حسابك للخطّة المجّانيّة ومشاريعُك وروابطُها الدائمة تبقى كما هي.'],
+];
 
 const Check = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3DB37E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>;
 const Dash = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A616B" strokeWidth="2.2" strokeLinecap="round"><path d="M5 12h14" /></svg>;
@@ -37,7 +47,7 @@ const PLANS = [
     ],
   },
   {
-    id: 'pro', name: 'Pro', tag: 'للمحترفين والعمل الجادّ', price: '5', unit: '/ شهر',
+    id: 'pro', name: 'Pro', tag: 'للمحترفين والعمل الجادّ', price: '25', unit: '/ شهر',
     feat: true, badge: 'الأكثر شيوعاً',
     items: [
       { ok: true, t: '~100 توليدة في اليوم' },
@@ -65,6 +75,8 @@ export default function PalNovaaEnginePricing() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState(false);   // تعديلُ طلبٍ معلّقٍ دون أن تتغيّر حالتُه
+  const [step, setStep] = useState(1);             // نافذة الدفع: ١ التحويل · ٢ التأكيد
+  const [faq, setFaq] = useState(0);
   const contoursRef = useRef(null);
   const toastTimer = useRef(null);
   const loggedIn = !!localStorage.getItem('token');
@@ -133,11 +145,12 @@ export default function PalNovaaEnginePricing() {
     });
     setErr('');
     setEditing(false);
+    setStep(pending ? 2 : 1);
     setOpen(true);
   };
 
-  const copy = (text) => {
-    const done = () => showToast('نُسخ الرقم');
+  const copy = (text, what = 'الرقم') => {
+    const done = () => showToast(`نُسخ ${what}`);
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => {});
     else { try { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); done(); } catch { /* */ } }
   };
@@ -186,7 +199,7 @@ export default function PalNovaaEnginePricing() {
             <div className="pricing-inner">
               <div className="peyebrow"><span>خطط محرّك بالنوفا</span></div>
               <h1>ابنِ تطبيقات GIS بلا حدود</h1>
-              <p className="sub">ابدأ مجاناً، ثمّ ارتقِ إلى Pro حين تجدّ. ادفع محلّيّاً بسهولة عبر Reflect أو iBuraq.</p>
+              <p className="sub">ابدأ مجاناً، ثمّ ارتقِ إلى Pro حين تجدّ. ادفع محلّيّاً بتحويلٍ بسيط عبر Reflect أو iBuraq — بلا بطاقة ائتمان.</p>
 
               <div className="plans">
                 {PLANS.map((p) => (
@@ -195,9 +208,11 @@ export default function PalNovaaEnginePricing() {
                     <h3>{p.name}</h3>
                     <div className="ptag">{p.tag}</div>
                     <div className="price">
-                      <b>${p.id === 'pro' ? info.usd : p.price}</b><small>{p.unit}</small>
+                      <b>{p.id === 'pro' ? info.ils : p.price}<i>₪</i></b><small>{p.id === 'pro' ? '/ شهر' : 'للأبد'}</small>
                     </div>
-                    {p.id === 'pro' ? <div className="pils">= {info.ils}₪ شهريّاً عبر Reflect أو iBuraq</div> : <div className="pils">&nbsp;</div>}
+                    {p.id === 'pro'
+                      ? <div className="pils">≈ ${info.usd} · {info.days} يوماً · بلا تجديدٍ تلقائيّ</div>
+                      : <div className="pils">بلا بطاقة ولا التزام</div>}
                     <div className="pline" />
                     <ul>
                       {p.items.map((it, i) => (<li key={i}>{it.ok ? Check : Dash}<span style={{ color: it.ok ? 'var(--text-2)' : 'var(--faint)' }}>{it.t}</span></li>))}
@@ -220,8 +235,29 @@ export default function PalNovaaEnginePricing() {
                 ))}
               </div>
 
+              <div className="phow">
+                <div className="phow-head">
+                  <h2>كيف تدفع؟</h2>
+                  <div className="phow-pay">{info.methods.map((m) => (<span key={m.id} style={{ '--mc': METHOD_META[m.id]?.color }}><i>{METHOD_META[m.id]?.mark}</i>{m.name}</span>))}</div>
+                </div>
+                <ol className="phow-steps">
+                  <li><b>1</b><div><strong>حوّل {info.ils}₪</strong><span>من Reflect أو تطبيق بنكك إلى الرقم <bdi dir="ltr">{info.to}</bdi></span></div></li>
+                  <li><b>2</b><div><strong>أرسل التأكيد</strong><span>رقمُ الهاتف الذي حوّلت منه وبريدُ حسابك — أقلّ من دقيقة</span></div></li>
+                  <li><b>3</b><div><strong>تتفعّل Pro</strong><span>على حسابك لمدّة {info.days} يوماً، ويصلك تأكيدٌ على بريدك</span></div></li>
+                </ol>
+              </div>
+
+              <div className="pfaq">
+                {FAQ.map(([q, a], i) => (
+                  <div key={q} className={`pfaq-i ${faq === i ? 'on' : ''}`}>
+                    <button type="button" aria-expanded={faq === i} onClick={() => setFaq(faq === i ? -1 : i)}>{q}<span aria-hidden="true">+</span></button>
+                    <p>{a}</p>
+                  </div>
+                ))}
+              </div>
+
               <div className="pfoot">
-                يُدفع اشتراك Pro شهريّاً ({info.ils}₪ ≈ ${info.usd}) ويُجدَّد بتحويلٍ جديد. للاستفسار:{' '}
+                اشتراك Pro ‏{info.ils}₪ لكلّ {info.days} يوماً، ويُجدَّد بتحويلٍ جديد. للاستفسار:{' '}
                 <a href={`mailto:${info.contact}`} dir="ltr" style={{ color: 'var(--text-2)' }}>{info.contact}</a>.
                 {' '}بالاشتراك توافق على{' '}
                 <b style={{ cursor: 'pointer' }} onClick={() => navigate('/terms')}>شروط الخدمة</b>،{' '}
@@ -262,58 +298,86 @@ export default function PalNovaaEnginePricing() {
                   <p className="paym-note">ستتحوّل هذه الصفحة تلقائياً حين يُفعَّل حسابك. أيّ سؤال؟ راسلنا على <a href={`mailto:${info.contact}`} dir="ltr">{info.contact}</a></p>
                 </div>
                 <div className="modal-foot">
-                  <button className="btn" onClick={() => setEditing(true)}>تعديل البيانات</button>
+                  <button className="btn" onClick={() => { setEditing(true); setStep(2); }}>تعديل البيانات</button>
                   <span className="sp" />
                   <button className="btn primary" onClick={() => setOpen(false)}>تمّ</button>
                 </div>
               </>
             ) : (
               <form onSubmit={submit} noValidate>
+                <div className="paym-prog" aria-hidden="true"><i className="on" /><i className={step === 2 ? 'on' : ''} /></div>
                 <div className="modal-body">
                   {req?.status === 'rejected' && (
-                    <div className="paym-err" role="status">لم نتمكّن من مطابقة تحويلك السابق.تأكّد من الرقم الذي حوّلت منه وأعد الإرسال، أو راسلنا.</div>
+                    <div className="paym-err" role="status">لم نتمكّن من مطابقة تحويلك السابق. تأكّد من الرقم الذي حوّلت منه وأعد الإرسال، أو راسلنا.</div>
                   )}
-                  {/* ١. الطريقة */}
-                  <div className="paym-step"><span>1</span>اختر طريقة الدفع</div>
-                  <div className="paym-methods" role="radiogroup">
-                    {info.methods.map((m) => (
-                      <button type="button" key={m.id} role="radio" aria-checked={form.method === m.id}
-                        className={`paym-method ${form.method === m.id ? 'on' : ''}`} onClick={() => setForm((f) => ({ ...f, method: m.id }))}>
-                        <b>{m.name}</b><small>{m.id === 'reflect' ? 'محفظة Reflect' : 'الدفع الفوريّ من البنوك'}</small>
-                      </button>
-                    ))}
-                  </div>
 
-                  {/* ٢. التحويل */}
-                  <div className="paym-step"><span>2</span>حوّل <b>&nbsp;{info.ils}₪&nbsp;</b> إلى الرقم</div>
-                  <div className="paym-to">
-                    <div><b dir="ltr">{info.to}</b><small>{METHOD_HINT[form.method] || ''}</small></div>
-                    <button type="button" className="btn" onClick={() => copy(info.to)}>{CopyIcon}نسخ</button>
-                  </div>
+                  {step === 1 ? (<>
+                    <div className="paym-step"><span>1</span>اختر طريقة الدفع</div>
+                    <div className="paym-methods" role="radiogroup">
+                      {info.methods.map((m) => {
+                        const mm = METHOD_META[m.id] || {};
+                        return (
+                          <button type="button" key={m.id} role="radio" aria-checked={form.method === m.id} style={{ '--mc': mm.color }}
+                            className={`paym-method ${form.method === m.id ? 'on' : ''}`} onClick={() => setForm((f) => ({ ...f, method: m.id }))}>
+                            <i className="paym-mark">{mm.mark}</i>
+                            <span><b>{m.name}</b><small>{mm.sub}</small></span>
+                            <em className="paym-radio" />
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                  {/* ٣. التأكيد */}
-                  <div className="paym-step"><span>3</span>أكّد بياناتك</div>
-                  <div className="field">
-                    <label htmlFor="paym-phone">رقم الهاتف الذي حوّلت منه</label>
-                    <input id="paym-phone" inputMode="tel" autoComplete="tel" placeholder="05XXXXXXXX" value={form.phone}
-                      onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="paym-email">بريد حسابك — يصلك عليه تأكيد التفعيل</label>
-                    <input id="paym-email" type="email" autoComplete="email" placeholder="name@example.com" value={form.email}
-                      onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="paym-ref">رقم العمليّة <span style={{ color: 'var(--faint)' }}>(اختياريّ — يسرّع التفعيل)</span></label>
-                    <input id="paym-ref" placeholder="مثال: 48213977" value={form.reference}
-                      onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
-                  </div>
+                    <div className="paym-step"><span>2</span>حوّل المبلغ</div>
+                    <div className="paym-ticket">
+                      <div className="paym-tk-row">
+                        <div><small>المبلغ</small><b>{info.ils}<i>₪</i></b></div>
+                        <button type="button" className="btn" onClick={() => copy(String(info.ils), 'المبلغ')}>{CopyIcon}نسخ</button>
+                      </div>
+                      <div className="paym-tk-cut" />
+                      <div className="paym-tk-row">
+                        <div><small>إلى الرقم</small><b dir="ltr" className="mono">{info.to}</b></div>
+                        <button type="button" className="btn" onClick={() => copy(info.to)}>{CopyIcon}نسخ</button>
+                      </div>
+                    </div>
+                    <ol className="paym-how">
+                      {(METHOD_META[form.method]?.steps || [METHOD_HINT[form.method] || '']).map((t) => <li key={t}>{t}</li>)}
+                      <li>أدخل الرقم <bdi dir="ltr">{info.to}</bdi> والمبلغ <b>{info.ils}₪</b> وأكّد التحويل</li>
+                    </ol>
+                  </>) : (<>
+                    <div className="paym-recap">
+                      <i className="paym-mark" style={{ '--mc': METHOD_META[form.method]?.color }}>{METHOD_META[form.method]?.mark}</i>
+                      <span>{info.ils}₪ عبر <b>{methodName(form.method)}</b> إلى <bdi dir="ltr">{info.to}</bdi></span>
+                      <button type="button" onClick={() => setStep(1)}>تغيير</button>
+                    </div>
+                    <div className="paym-step"><span>3</span>أكّد بياناتك</div>
+                    <div className="field">
+                      <label htmlFor="paym-phone">رقم الهاتف الذي حوّلت منه</label>
+                      <input id="paym-phone" inputMode="tel" autoComplete="tel" placeholder="05XXXXXXXX" value={form.phone} dir="ltr" autoFocus
+                        onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} required />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="paym-email">بريد حسابك — يصلك عليه تأكيد التفعيل</label>
+                      <input id="paym-email" type="email" autoComplete="email" placeholder="name@example.com" value={form.email} dir="ltr"
+                        onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} required />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="paym-ref">رقم العمليّة <span style={{ color: 'var(--faint)' }}>(اختياريّ — يسرّع التفعيل)</span></label>
+                      <input id="paym-ref" placeholder="مثال: 48213977" value={form.reference} dir="ltr"
+                        onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
+                    </div>
+                  </>)}
                   {err && <div className="paym-err" role="alert">{err}</div>}
                 </div>
                 <div className="modal-foot">
-                  <span className="note">للاستفسار: <a href={`mailto:${info.contact}`} dir="ltr">{info.contact}</a></span>
-                  <span className="sp" />
-                  <button type="submit" className="btn accent" disabled={busy}>{busy ? 'جارٍ الإرسال…' : 'حوّلتُ المبلغ — أرسل الطلب'}</button>
+                  {step === 1 ? (<>
+                    <span className="note">للاستفسار: <a href={`mailto:${info.contact}`} dir="ltr">{info.contact}</a></span>
+                    <span className="sp" />
+                    <button type="button" className="btn accent" onClick={() => { setErr(''); setStep(2); }}>حوّلتُ المبلغ — التالي</button>
+                  </>) : (<>
+                    <button type="button" className="btn" onClick={() => setStep(1)} disabled={busy}>رجوع</button>
+                    <span className="sp" />
+                    <button type="submit" className="btn accent" disabled={busy}>{busy ? 'جارٍ الإرسال…' : 'أرسل التأكيد'}</button>
+                  </>)}
                 </div>
               </form>
             )}

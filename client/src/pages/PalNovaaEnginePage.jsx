@@ -1679,7 +1679,7 @@ export default function PalNovaaEnginePage() {
 
     { id: 'quota', t: 'الحصّةُ والخطط', body: (<>
       <p>الخطّةُ المجّانيّة تمنحك <b>{nfmt(FREE_TOKENS)} رمزٍ</b> لكلّ دورة، وتكفي لبناء عدّة تطبيقاتٍ مرتّبة. ترى ما استُهلك منها في صفحة <b>الإعدادات</b> وفي مؤشّرات مساحة البدء.</p>
-      <p>خطّةُ <b>Pro</b> بـ<b>$5</b> تفتح حصّةً أكبر. التفاصيلُ والترقيةُ في صفحة الأسعار.</p>
+      <p>خطّةُ <b>Pro</b> بـ<b>25₪</b> شهريّاً تفتح حصّةً أكبر. التفاصيلُ والترقيةُ في صفحة الأسعار.</p>
     </>) },
   ];
 
@@ -2264,9 +2264,9 @@ export default function PalNovaaEnginePage() {
                     <div className="msg-ai fade-in" key={m.id}>
                       <div className="ai-av">{Ico.cube}</div>
                       <div className="body">
-                        <p>استنفدتَ حصّتك المجّانيّة لهذه الفترة. للمتابعة اشترك في <b>Pro</b> بـ<b>$5</b> وتفتح حصّةً أكبر، أو أضِف مفتاحك الخاصّ.</p>
+                        <p>استنفدتَ حصّتك المجّانيّة لهذه الفترة. للمتابعة اشترك في <b>Pro</b> بـ<b>25₪</b> شهريّاً وتفتح حصّةً أكبر، أو أضِف مفتاحك الخاصّ.</p>
                         <div className="suggests">
-                          <button className="suggest" style={{ borderColor: 'var(--accent-line)', color: 'var(--accent-2)' }} onClick={() => navigate('/palnovaa-engine/pricing')}>اشترك في Pro — $5</button>
+                          <button className="suggest" style={{ borderColor: 'var(--accent-line)', color: 'var(--accent-2)' }} onClick={() => navigate('/palnovaa-engine/pricing')}>اشترك في Pro — 25₪</button>
                         </div>
                       </div>
                     </div>

@@ -2104,3 +2104,62 @@
   .pne-root .pv-bar .pv-style span{display:none}
 }
 @keyframes styUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+
+/* ============================================================================
+   الأسعار 2 — السعر بالشيكل، «كيف تدفع؟»، أسئلة، ونافذة دفعٍ بخطوتين
+   ============================================================================ */
+.pne-root .plan .price b{display:inline-flex;align-items:flex-start;gap:3px;font-variant-numeric:tabular-nums}
+.pne-root .plan .price b i{font-style:normal;font-size:20px;font-weight:600;margin-top:4px;color:var(--text-2)}
+.pne-root .plan.feat .price b i{color:var(--accent-2)}
+.pne-root .plan .pils{font-size:12.5px;color:var(--muted);margin-top:4px}
+.pne-root .phow{max-width:760px;margin:44px auto 0;border:1px solid var(--line-2);border-radius:var(--r-lg);background:color-mix(in srgb,var(--surface) 88%,transparent);padding:20px 22px}
+.pne-root .phow-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.pne-root .phow h2{font-size:17px;font-weight:600;margin:0}
+.pne-root .phow-pay{display:flex;gap:8px}
+.pne-root .phow-pay span{display:inline-flex;align-items:center;gap:7px;padding:4px 10px 4px 5px;border-radius:999px;border:1px solid var(--line-2);font-size:12.5px;color:var(--text-2);background:var(--panel)}
+.pne-root .phow-pay i,.pne-root .paym-mark{font-style:normal;display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:7px;font-size:10px;font-weight:800;color:#fff;background:var(--mc,#555);letter-spacing:-.3px}
+.pne-root .phow-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px;counter-reset:none}
+.pne-root .phow-steps li{display:flex;gap:11px;align-items:flex-start;padding:12px;border-radius:11px;background:var(--panel);border:1px solid var(--line)}
+.pne-root .phow-steps li>b{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12.5px;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent-2)}
+.pne-root .phow-steps strong{display:block;font-size:13.5px;color:var(--text);margin-bottom:3px}
+.pne-root .phow-steps span{display:block;font-size:12px;line-height:1.65;color:var(--muted)}
+.pne-root .pfaq{max-width:760px;margin:14px auto 0;display:flex;flex-direction:column;gap:8px}
+.pne-root .pfaq-i{border:1px solid var(--line-2);border-radius:11px;background:var(--surface);overflow:hidden}
+.pne-root .pfaq-i button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;font-size:13.5px;font-weight:600;color:var(--text);text-align:start}
+.pne-root .pfaq-i button span{font-size:18px;font-weight:400;color:var(--muted);transition:transform .2s}
+.pne-root .pfaq-i.on button span{transform:rotate(45deg);color:var(--accent-2)}
+.pne-root .pfaq-i p{margin:0;max-height:0;padding:0 16px;font-size:13px;line-height:1.8;color:var(--muted);transition:max-height .25s ease,padding .25s ease}
+.pne-root .pfaq-i.on p{max-height:160px;padding:0 16px 14px}
+@media (max-width:860px){.pne-root .phow-steps{grid-template-columns:1fr}.pne-root .phow{padding:16px}}
+
+/* نافذة الدفع */
+.pne-root .paym-prog{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 20px;margin-top:-2px}
+.pne-root .paym-prog i{height:3px;border-radius:3px;background:var(--line-2);transition:background .25s}
+.pne-root .paym-prog i.on{background:var(--accent)}
+.pne-root .paym-method{flex-direction:row;align-items:center;gap:10px;position:relative}
+.pne-root .paym-method>span{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.pne-root .paym-method .paym-mark{width:32px;height:32px;border-radius:9px;font-size:12px}
+.pne-root .paym-radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--line-2);flex:none;transition:border .15s}
+.pne-root .paym-method.on .paym-radio{border:5px solid var(--accent)}
+.pne-root .paym-ticket{border-radius:12px;border:1px solid var(--accent-line);background:linear-gradient(180deg,rgba(224,123,57,.08),rgba(224,123,57,.02))}
+.pne-root .paym-tk-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+.pne-root .paym-tk-row small{display:block;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.pne-root .paym-tk-row b{display:inline-flex;align-items:flex-start;gap:2px;font-size:24px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;line-height:1.2}
+.pne-root .paym-tk-row b i{font-style:normal;font-size:14px;margin-top:3px;color:var(--accent-2)}
+.pne-root .paym-tk-row b.mono{font-family:var(--mono);font-size:21px;letter-spacing:1.5px}
+.pne-root .paym-tk-row .btn{flex:none;height:32px;gap:6px}
+.pne-root .paym-tk-cut{height:0;border-top:1px dashed var(--accent-line);margin:0 12px}
+.pne-root .paym-how{margin:0;padding:0 18px 0 0;display:flex;flex-direction:column;gap:6px;font-size:12.5px;line-height:1.7;color:var(--text-2)}
+.pne-root .paym-how li::marker{color:var(--accent-2);font-weight:700}
+.pne-root .paym-recap{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line-2);font-size:13px;color:var(--text-2)}
+.pne-root .paym-recap span{flex:1;min-width:0}
+.pne-root .paym-recap b{color:var(--text)}
+.pne-root .paym-recap button{font-size:12px;color:var(--accent-2);padding:4px 8px;border-radius:6px}
+.pne-root .paym-recap button:hover{background:var(--accent-soft)}
+.pne-root .paym .field input[dir="ltr"]{text-align:left}
+.pne-root .paym .field input[dir="ltr"]::placeholder{text-align:left}
+@media (max-width:600px){
+  .pne-root .paym-methods{grid-template-columns:1fr}
+  .pne-root .paym .modal-foot .btn.accent{width:auto;flex:1}
+  .pne-root .paym .modal-foot .note{order:3}
+}
