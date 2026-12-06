@@ -6,6 +6,7 @@ import { getImageUrl } from '../services/api';
 import useEngineBranding from '../hooks/useEngineBranding';
 import './PalNovaaEngine.css';
 import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
+import StyleStudio, { readStyle, applyStyle } from './engine/StyleStudio';
 // استوديو الخرائط الثابتة يُحمَّل عند الطلب فقط (MapLibre + jsPDF ثقيلان)
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
@@ -82,6 +83,10 @@ export default function PalNovaaEnginePage() {
   const [activeFile, setActiveFile] = useState('index.html');
   const [hljsReady, setHljsReady] = useState(false);
   const [pvKey, setPvKey] = useState(0);   // يُجبر المعاينة على التجدّد الفوري مع كلّ تغيير كود
+  const [styleOpen, setStyleOpen] = useState(false);  // لوحة «المظهر» فوق المعاينة
+  const pvFrameRef = useRef(null);                     // إطار المعاينة — لدفع المعاينة الحيّة للمظهر
+  const liveStyleRef = useRef(null);                   // آخر مظهرٍ حيّ (يُعاد دفعه إن أُعيد تحميل الإطار)
+  const autoPubRef = useRef(false);                    // بناءٌ جديد اكتمل ⇒ يُحفظ ويُنشر تلقائياً
   const [device, setDevice] = useState('desktop');  // معاينة متجاوبة: سطح مكتب/لوحيّ/جوّال
   const [drawer, setDrawer] = useState(false);       // الجوّال: القائمة الجانبيّة كدُرجٍ منزلق
   const [mobilePane, setMobilePane] = useState('chat'); // الجوّال: لوحٌ واحد (محادثة | معاينة)
@@ -644,6 +649,8 @@ export default function PalNovaaEnginePage() {
     setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, progress: STEPS.length, state: 'done', stage: null, done: STAGES.map((g) => g.id), usage: d.usage, elapsed: d.elapsed, model: d.model, totalMs: x.startAt ? Date.now() - x.startAt - (x.queueMs || 0) : null } : x)));
     const diffFailed = isEdit && (d.mode === 'files-noop' || (d.mode === 'diff' && !d.applied));
     const isDiff = d.mode === 'diff' || d.mode === 'files-diff';
+    // مشروعٌ لم يُحفظ بعد ⇒ يُحفظ ويُنشر فور ظهور المعاينة (المحفوظُ يتولّاه autosave)
+    if (!diffFailed && !adminRef.current) autoPubRef.current = true;
     setMessages((m) => [...m, {
       id: `n${bId}`, role: 'ai', kind: 'note',
       text: diffFailed
@@ -922,6 +929,24 @@ export default function PalNovaaEnginePage() {
     showToast(res?.reason === 'forbidden' ? 'هذا المشروع ليس لك' : 'تعذّر الحفظ'); return null;
   };
 
+  /* النشرُ التلقائيّ: أوّلُ بناءٍ ناجح يُحفظ ويُنشر برابطٍ دائم فوراً — لا ينتظر ضغطة «نشر».
+     بعد انتهاء البناء (busy=false) كي لا يُحفظ نصفُ تعديل، ومرّةً واحدة لكلّ بناء. */
+  useEffect(() => {
+    if (!autoPubRef.current || !html || busy) return;
+    autoPubRef.current = false;
+    if (slug || adminRef.current) return;
+    persist().then((s) => {
+      if (!s) return;
+      const link = appLink(s);
+      showToast('نُشر تطبيقك تلقائياً — رابطٌ دائم جاهز ✓');
+      setMessages((m) => [...m, { id: `pub${Date.now()}`, role: 'ai', kind: 'note', text: `حُفظ التطبيق ونُشر تلقائياً، ويعمل الآن على رابطٍ دائم: ${link} — وكلّ تعديلٍ لاحق يُنشر عليه مباشرةً. ولتغيير الألوان أو الخطّ افتح «المظهر» فوق المعاينة.` }]);
+    });
+  }, [html, busy, slug]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // لوحةُ «المظهر» تخصّ المشروع المفتوح: تُغلق مع تبديل المشروع أو بدء بناء
+  useEffect(() => { if (styleOpen && (busy || !html)) { setStyleOpen(false); liveStyleRef.current = null; } }, [busy, html]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setStyleOpen(false); liveStyleRef.current = null; }, [slug]);
+
   const onDeploy = async () => { if (!html || busy) return; showToast('جارٍ النشر…'); const s = await persist(); if (s) showToast('تمّ النشر — رابطٌ دائم جاهز'); };
   const onShare = async () => {
     if (!html || busy) return;
@@ -933,6 +958,36 @@ export default function PalNovaaEnginePage() {
     catch { showToast('تمّ الحفظ — ' + link); }
   };
   const openLive = () => { if (slug) window.open(appLink(slug), '_blank'); };
+
+  /* ـــ «المظهر» ـــ معاينةٌ حيّة في الإطار، ثمّ حفظٌ يكتب كتلةَ التجاوز في المستند فينشره autosave */
+  const pushStyle = (p) => {
+    liveStyleRef.current = p;
+    try { pvFrameRef.current?.contentWindow?.postMessage({ __pne: 'style', ...p }, '*'); } catch { /* */ }
+  };
+  const openStyle = () => { if (!html || busy) return; setTab('app'); setMobilePane('preview'); setStyleOpen(true); };
+  const closeStyle = () => {
+    setStyleOpen(false);
+    if (liveStyleRef.current) { liveStyleRef.current = null; setPvKey((k) => k + 1); }  // تجاربُ لم تُحفظ ⇒ الإطار يعود للمحفوظ
+  };
+  const saveStyle = (newHtml, st) => {
+    if (adminRef.current) { showToast(ADMIN_RO); return; }
+    if (!newHtml || newHtml === html) { closeStyle(); return; }
+    if (files && files['index.html']) {
+      const meta = readStyle(html);   // المتغيّراتُ تُقرأ من المستند المجمَّع (فيه CSS الملفّات مُدرَجاً)
+      setFiles((f) => ({ ...f, 'index.html': applyStyle(f['index.html'], st, meta) }));
+    }
+    liveStyleRef.current = null;
+    setHtml(newHtml); setDirty(true);
+    if (!slug) autoPubRef.current = true;     // لم يُنشر بعد ⇒ يُنشر الآن؛ وإلّا فautosave يحفظ وينشر
+    setStyleOpen(false);
+    showToast(slug ? 'حُفظ المظهر ونُشر على الرابط الدائم ✓' : 'حُفظ المظهر ✓');
+  };
+  const styleByAi = (text) => {
+    if (adminRef.current) { showToast(ADMIN_RO); return; }
+    setStyleOpen(false); liveStyleRef.current = null; resetHeal();
+    runBuild(`تعديلُ مظهرٍ فقط: ${text}
+القيود الصارمة: غيّر المظهر وحده — الألوان والخطوط وأحجام النصّ والمسافات والحوافّ والظلال — عبر متغيّرات CSS وقواعد الأنماط. لا تغيّر أيّ منطق JavaScript ولا بنية HTML ولا الوظائف ولا البيانات ولا النصوص ولا مصادر الخرائط. حافظ على تباين WCAG AA (نصّ ≥4.5:1) وعلى اتّجاه RTL والتجاوب مع الجوّال. إن وُجدت كتلة <style id="pn-style"> فهي تخصيصُ المستخدم اليدويّ وتتغلّب على غيرها: لا تحذفها، وإن تعارض طلبُه معها فعدّل قيمها داخلها.`, true);
+  };
 
   /* إعادة تسمية المشروع (تُحفظ تلقائياً إن كان منشوراً) */
   const beginRename = () => {
@@ -2348,6 +2403,12 @@ export default function PalNovaaEnginePage() {
                 {tab === 'code' && html && (
                   <button className="icon-btn" title="نسخ الكود" onClick={copyCode}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></svg></button>
                 )}
+                {html && (
+                  <button className={`btn pv-style ${styleOpen ? 'on' : ''}`} title="تخصيص الألوان والخطّ — يدويّاً أو بالذكاء الاصطناعيّ" onClick={() => (styleOpen ? closeStyle() : openStyle())} disabled={busy}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z" /><circle cx="7.5" cy="11" r="1" fill="currentColor" /><circle cx="10.5" cy="7" r="1" fill="currentColor" /><circle cx="15" cy="7.5" r="1" fill="currentColor" /></svg>
+                    <span>المظهر</span>
+                  </button>
+                )}
                 <div className={`url ${slug ? 'live' : ''}`}><i /><span>{urlText}</span></div>
                 <button className="icon-btn" title="تنزيل HTML" onClick={downloadHtml} disabled={!html}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></svg></button>
                 {!adminView && <button className="btn pv-domain" title="اربط تطبيقك بدومينٍ خاصّ — ابحث، اشترِ، واربط" onClick={() => setModal('domain')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg><span>دومين</span></button>}
@@ -2356,7 +2417,11 @@ export default function PalNovaaEnginePage() {
               <div className="pv-body">
                 <div className={`pane ${tab === 'app' ? 'on' : ''}`}>
                   {!html && !liveDoc && (<div className="pv-empty">{busy ? <div className="ld"><div className="ring" /><span>يكتب PalNovaa تطبيقك مباشرةً… ستظهر المعاينة هنا وهي تُبنى</span></div> : <span>اكتب وصفاً وابدأ البناء لتظهر المعاينة هنا.</span>}</div>)}
-                  {(html || liveDoc) && <div className={`pv-stage dev-${device}`}><iframe key={html ? pvKey : 'live'} className="pv-frame" title="preview" srcDoc={html ? previewDoc : liveDoc} sandbox="allow-scripts allow-popups allow-forms allow-modals" /></div>}
+                  {(html || liveDoc) && <div className={`pv-stage dev-${device}`}><iframe ref={pvFrameRef} key={html ? pvKey : 'live'} className="pv-frame" title="preview" srcDoc={html ? previewDoc : liveDoc} sandbox="allow-scripts allow-popups allow-forms allow-modals"
+                    onLoad={() => { if (styleOpen && liveStyleRef.current) pushStyle(liveStyleRef.current); }} /></div>}
+                  {html && styleOpen && !busy && (
+                    <StyleStudio html={html} readOnly={!!adminView} busy={busy} onPreview={pushStyle} onSave={saveStyle} onAi={styleByAi} onClose={closeStyle} />
+                  )}
                   {html && iframeErr && !busy && (
                     <div style={{ position: 'absolute', left: 14, right: 14, bottom: 14, background: 'rgba(227,100,80,.14)', border: '1px solid rgba(227,100,80,.45)', borderRadius: 10, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, zIndex: 3, backdropFilter: 'blur(4px)' }}>
                       <span style={{ fontSize: 12.5, color: '#f0b3a8', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'ltr' }}>⚠ خطأ تشغيل (تعذّر الإصلاح التلقائيّ): {iframeErr}</span>
