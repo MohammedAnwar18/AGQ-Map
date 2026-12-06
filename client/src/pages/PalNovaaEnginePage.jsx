@@ -1911,9 +1911,7 @@ export default function PalNovaaEnginePage() {
                     <button className="tool chip mono only-desk" data-menu-anchor onClick={(e) => openMenu('mode', e)}><span className="tk">النوع</span><span className="v">{mode}</span></button>
                     <button className="tool chip mono only-desk" data-menu-anchor onClick={(e) => openMenu('crs', e)}><span className="tk">الإسناد</span><span className="v">{crs}</span></button>
                     <button className={`tool chip nasa-tool ${attached.some((k) => k.startsWith('nasa_')) ? 'on' : ''}`} title="بيانات ناسا الحقيقيّة — حرائق، صور أقمار، مناخ" onClick={openNasa}>
-                      {/* علامةُ مصدرٍ نصّيّة — لا شعارُ ناسا الرسميّ (إرشاداتُها تمنعه بلا إذنٍ مكتوب) */}
-                      <i className="nasa-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><defs><radialGradient id="nbg" cx="35%" cy="30%" r="80%"><stop offset="0" stopColor="#2b6fd6" /><stop offset=".6" stopColor="#123a7a" /><stop offset="1" stopColor="#0a1a3a" /></radialGradient></defs><circle cx="12" cy="12" r="12" fill="url(#nbg)" /><circle cx="6.2" cy="7" r=".7" fill="#fff" opacity=".9" /><circle cx="17.5" cy="17.8" r=".55" fill="#fff" opacity=".7" /><circle cx="8" cy="17" r=".45" fill="#fff" opacity=".6" /><circle cx="12" cy="12" r="3.4" fill="#e9f2ff" /><ellipse cx="12" cy="12" rx="9" ry="3.3" fill="none" stroke="#9cc7ff" strokeWidth="1.3" transform="rotate(-28 12 12)" /><circle cx="19.4" cy="8.2" r="1.25" fill="#fff" /></svg></i>
-                      <b className="nasa-word">NASA</b><span>بيانات</span>
+                      <b className="nasa-word">NASA Data</b>
                     </button>
                     <button className="tool chip only-mob" title="خيارات المشروع" onClick={() => setModal('opts')}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>
