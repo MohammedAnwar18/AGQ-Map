@@ -7,6 +7,7 @@ import useEngineBranding from '../hooks/useEngineBranding';
 import './PalNovaaEngine.css';
 import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
 import StyleStudio, { readStyle, applyStyle } from './engine/StyleStudio';
+import NasaModal from './engine/NasaModal';
 // استوديو الخرائط الثابتة يُحمَّل عند الطلب فقط (MapLibre + jsPDF ثقيلان)
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
@@ -409,6 +410,18 @@ export default function PalNovaaEnginePage() {
     if (arrowRef.current) arrowRef.current.style.transform = `rotate(${(fx - 0.5) * 14}deg)`;
   };
 
+  const nasaDaysRef = useRef(3);
+  const attachNasa = (keys, opt) => {
+    nasaDaysRef.current = opt?.days || 3;
+    setAttached((a) => [...a, ...keys.map((k) => 'nasa_' + k).filter((k) => !a.includes(k))]);
+    setModal(null);
+    showToast(`أُرفقت بيانات ناسا (${keys.length}) — اكتب ما تريد بناءه`);
+  };
+  const nasaIdea = (text, keys, opt) => {
+    attachNasa(keys, opt);
+    if (view === 'workspace' && html) setPrompt2(text); else setPrompt(text);
+  };
+  const openNasa = () => { setMenu(null); setModal('nasa'); };
   const addSrc = (k, label) => { setAttached((a) => (a.includes(k) ? a : [...a, k])); showToast(`تمّ إرفاق ${label || SRC[k]?.n || k}`); };
   const rmSrc = (k) => setAttached((a) => a.filter((x) => x !== k));
   const attachDataset = (d) => { setDatasets((a) => (a.find((x) => x.slug === d.slug) ? a : [...a, d])); showToast(`أُرفقت «${d.name}»`); setMenu(null); };
@@ -635,7 +648,10 @@ export default function PalNovaaEnginePage() {
 
   const withContext = (text) => {
     let p = text.trim(); const parts = [];
-    if (attached.length) parts.push('مصادر لاستخدامها (أو محاكاتها ببياناتٍ تجريبيّة واقعيّة): ' + attached.map((k) => SRC[k]?.ctx || k).join('، ') + '.');
+    const realSrc = attached.filter((k) => SRC[k]?.real), hintSrc = attached.filter((k) => !SRC[k]?.real);
+    if (hintSrc.length) parts.push('مصادر لاستخدامها (أو محاكاتها ببياناتٍ تجريبيّة واقعيّة): ' + hintSrc.map((k) => SRC[k]?.ctx || k).join('، ') + '.');
+    // بياناتُ ناسا حقيقيّةٌ دائماً — لا محاكاة: تُجلب من خادمنا كما تشرح مهارةُ «بيانات ناسا»
+    if (realSrc.length) parts.push('بيانات ناسا الحقيقيّة (اجلبها فعليّاً من https://data.palnovaa.com/api/nasa ولا تُحاكِها): ' + realSrc.map((k) => SRC[k].ctx).join('، ') + (nasaDaysRef.current > 1 && realSrc.includes('nasa_firms') ? `، وفترةُ الحرائق الافتراضيّة ${nasaDaysRef.current} أيام` : '') + '.');
     if (mode && mode !== MODES[0]) parts.push('نوع المُخرَج المطلوب: ' + mode + '.');
     if (crs && crs !== CRS[0]) parts.push('نظام الإسناد: ' + crs + '.');
     if (parts.length) p += '\n\n[' + parts.join(' ') + ']';
@@ -1894,6 +1910,10 @@ export default function PalNovaaEnginePage() {
                     {/* «إضافة بيانات» انتقلت إلى القائمة الجانبيّة — بندٌ دائمٌ أوضحُ من زرٍّ داخل المُحرِّر. */}
                     <button className="tool chip mono only-desk" data-menu-anchor onClick={(e) => openMenu('mode', e)}><span className="tk">النوع</span><span className="v">{mode}</span></button>
                     <button className="tool chip mono only-desk" data-menu-anchor onClick={(e) => openMenu('crs', e)}><span className="tk">الإسناد</span><span className="v">{crs}</span></button>
+                    <button className={`tool chip nasa-tool ${attached.some((k) => k.startsWith('nasa_')) ? 'on' : ''}`} title="بيانات ناسا الحقيقيّة — حرائق، صور أقمار، مناخ" onClick={openNasa}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3.2" /><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-28 12 12)" /><circle cx="20.2" cy="7.6" r="1.1" fill="currentColor" /></svg>
+                      <span>بيانات ناسا</span>
+                    </button>
                     <button className="tool chip only-mob" title="خيارات المشروع" onClick={() => setModal('opts')}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>
                       <span>خيارات</span>
@@ -2640,6 +2660,7 @@ export default function PalNovaaEnginePage() {
             {DESKTOP && <button className="menu-item" onClick={() => { setMenu(null); setDesk('local'); }}><span className="mi-ic">PC</span><span><b>معالجةُ ملفٍّ من الجهاز</b><small>ملفّاتٌ ضخمة تُعالَج على جهازك — بلا حدّ حجم</small></span></button>}
             <button className="menu-item" onClick={() => { setMenu(null); fileRef.current?.click(); }}><span className="mi-ic">UP</span><span><b>رفع ملفّ بيانات</b><small>GeoJSON·CSV·Shapefile·GeoPackage·GeoTIFF·AutoCAD DXF</small></span></button>
             <button className="menu-item" onClick={openArcgis}><span className="mi-ic">GIS</span><span><b>خادم ArcGIS REST</b><small>طبقات حيّة من GeoMOLG وغيره</small></span></button>
+            <button className="menu-item mi-nasa" onClick={openNasa}><span className="mi-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3.2" /><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-28 12 12)" /><circle cx="20.2" cy="7.6" r="1.1" fill="currentColor" /></svg></span><span><b>بيانات ناسا <em className="mi-new">جديد</em></b><small>حرائق نشطة · صور أقمار يوميّة · مناخ وطاقة شمسيّة</small></span></button>
             <button className="menu-item" onClick={openHdx}><span className="mi-ic">HDX</span><span><b>بيانات HDX الإنسانيّة</b><small>256 مجموعة فلسطينيّة — بحث وتنزيل وإضافة</small></span></button>
             <button className="menu-item" onClick={() => { setMenu(null); setModal('postgis'); }}><span className="mi-ic">PG</span><span><b>PostgreSQL / PostGIS</b><small>كمصدرٍ لبناء التطبيق</small></span></button>
             {myDatasets.length > 0 && <h6>بياناتي</h6>}
@@ -2655,6 +2676,7 @@ export default function PalNovaaEnginePage() {
             <h6>بياناتي</h6>
             <button className="menu-item" onClick={() => { setMenu(null); fileRef.current?.click(); }}><span className="mi-ic">UP</span><span><b>رفع ملفّ جديد</b><small>geojson·csv·shp·gpkg·tiff·dxf</small></span></button>
             <button className="menu-item" onClick={openArcgis}><span className="mi-ic">GIS</span><span><b>ربط خادم ArcGIS REST</b><small>طبقات حيّة من GeoMOLG وغيره</small></span></button>
+            <button className="menu-item mi-nasa" onClick={openNasa}><span className="mi-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3.2" /><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-28 12 12)" /><circle cx="20.2" cy="7.6" r="1.1" fill="currentColor" /></svg></span><span><b>بيانات ناسا <em className="mi-new">جديد</em></b><small>حرائق نشطة · صور أقمار يوميّة · مناخ وطاقة شمسيّة</small></span></button>
             <button className="menu-item" onClick={openHdx}><span className="mi-ic">HDX</span><span><b>بيانات HDX الإنسانيّة</b><small>بحث وتنزيل وإضافة — 256 مجموعة فلسطينيّة</small></span></button>
             {myDatasets.length > 0 && <button className="menu-item" onClick={() => openExplorer()}><span className="mi-ic">{Ico.mapIco}</span><span><b>معاينة الكلّ على الخريطة</b><small>طبقاتك المحفوظة تُدار من «بياناتك» في الرئيسيّة</small></span></button>}
           </>)}
@@ -2927,6 +2949,9 @@ export default function PalNovaaEnginePage() {
           </div>
         </div>
       )}
+
+      {/* ============ MODAL: NASA ============ */}
+      {modal === 'nasa' && <NasaModal onClose={() => setModal(null)} onAttach={attachNasa} onIdea={nasaIdea} />}
 
       {/* ============ MODAL: HDX ============ */}
       {modal === 'hdx' && (

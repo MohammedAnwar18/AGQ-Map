@@ -236,6 +236,11 @@ export const SRC = {
   tif: { n: 'GeoTIFF', t: 'TIF', ctx: 'بيانات نقطيّة GeoTIFF' },
   wms: { n: 'WMS / WFS', t: 'OGC', ctx: 'خدمة خرائط WMS/WFS' },
   gpkg: { n: 'GeoPackage', t: 'GPKG', ctx: 'ملفّ GeoPackage' },
+  // بياناتُ ناسا الحقيقيّة (real) — تُجلب فعليّاً عبر https://data.palnovaa.com/api/nasa، لا تُحاكى
+  nasa_firms: { n: 'حرائق ناسا', t: 'FIRE', real: true, ctx: 'حرائق نشطة من ناسا FIRMS (GET /api/nasa/firms)' },
+  nasa_gibs: { n: 'صور أقمار ناسا', t: 'SAT', real: true, ctx: 'صور أقمار ناسا اليوميّة GIBS (GET /api/nasa/gibs)' },
+  nasa_power: { n: 'مناخ ناسا', t: 'SUN', real: true, ctx: 'مناخ وإشعاع شمسيّ من ناسا POWER (GET /api/nasa/power)' },
+  nasa_events: { n: 'أحداث ناسا', t: 'EVT', real: true, ctx: 'أحداث طبيعيّة من ناسا EONET (GET /api/nasa/events)' },
 };
 export const MODES = ['تطبيق ويب', 'لوحة مؤشرات', 'أداة تحليل', 'خريطة قصّة', 'خريطة ثابتة'];
 export const STATIC_MODE = 'خريطة ثابتة';   // مُخرَجٌ للطباعة: PDF/PNG/JPG بمقاسات A/B

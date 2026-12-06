@@ -58,6 +58,7 @@ app.get('/health', async (_req, res) => {
 
 app.use('/api/data', require('../routes/data'));
 app.use('/api/route', require('../routes/route'));   // التوجيه ونطاقاتُ الوصول — وسيطُ Valhalla
+app.use('/api/nasa', require('../routes/nasa'));     // بياناتُ ناسا المفتوحة: حرائق FIRMS · مناخ POWER · أحداث EONET · صور GIBS
 // خادمُ الخرائط: بيانات المستخدمين المتّجهة الضخمة (PostGIS ud.*) + OGC API - Features.
 // يضع CORS `*` بنفسه: تطبيقاتٌ على دومينات المستخدمين الخاصّة تجلب منه أيضاً.
 app.use('/api/v', require('../routes/vectorData'));

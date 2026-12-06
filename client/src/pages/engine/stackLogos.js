@@ -1,6 +1,6 @@
 /* شعاراتُ شريط التقنيات في صفحة دخول المحرّك — أحاديّةُ اللون (currentColor).
    الأجزاءُ البيضاء في الأصل صارت «قَطعاً» بصنف cf/cs يُلوَّن بلون خلفيّة الشريط (--mq-cut).
-   مولَّدٌ آليّاً من ملفّات SVG الأصليّة؛ لا تعدّله يدويّاً. */
+   مولَّدٌ آليّاً من ملفّات SVG الأصليّة؛ لا تعدّله يدويّاً — عدا «nasa»: علامةٌ نصّيّةٌ لا شعارُ ناسا (إرشاداتُها تمنع الشعار بلا إذن). */
 export const STACK_LOGOS = [
  {
   "id": "claude",
@@ -55,6 +55,12 @@ export const STACK_LOGOS = [
   "kind": "icon",
   "name": "Google Maps",
   "svg": "<svg viewBox=\"0 0 92.3 132.3\" fill=\"currentColor\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M60.2 2.2C55.8.8 51 0 46.1 0 32 0 19.3 6.4 10.8 16.5l21.8 18.3L60.2 2.2z\"/><path fill=\"currentColor\" d=\"M10.8 16.5C4.1 24.5 0 34.9 0 46.1c0 8.7 1.7 15.7 4.6 22l28-33.3-21.8-18.3z\"/><path fill=\"currentColor\" d=\"M46.2 28.5c9.8 0 17.7 7.9 17.7 17.7 0 4.3-1.6 8.3-4.2 11.4 0 0 13.9-16.6 27.5-32.7-5.6-10.8-15.3-19-27-22.7L32.6 34.8c3.3-3.8 8.1-6.3 13.6-6.3\"/><path fill=\"currentColor\" d=\"M46.2 63.8c-9.8 0-17.7-7.9-17.7-17.7 0-4.3 1.5-8.3 4.1-11.3l-28 33.3c4.8 10.6 12.8 19.2 21 29.9l34.1-40.5c-3.3 3.9-8.1 6.3-13.5 6.3\"/><path fill=\"currentColor\" d=\"M59.1 109.2c15.4-24.1 33.3-35 33.3-63 0-7.7-1.9-14.9-5.2-21.3L25.6 98c2.6 3.4 5.3 7.3 7.9 11.3 9.4 14.5 6.8 23.1 12.8 23.1s3.4-8.7 12.8-23.2\"/></svg>"
+ },
+ {
+  "id": "nasa",
+  "kind": "word",
+  "name": "NASA Earth Data (FIRMS · GIBS · POWER)",
+  "svg": "<svg viewBox=\"0 0 318 64\" fill=\"currentColor\" aria-hidden=\"true\" focusable=\"false\"><text x=\"0\" y=\"50\" font-family=\"'Segoe UI',Arial,Helvetica,sans-serif\" font-size=\"54\" font-weight=\"800\" letter-spacing=\"3\">NASA</text><rect x=\"176\" y=\"10\" width=\"2.5\" height=\"44\" rx=\"1.2\"/><text x=\"192\" y=\"29\" font-family=\"'Segoe UI',Arial,Helvetica,sans-serif\" font-size=\"19\" font-weight=\"600\" letter-spacing=\"4\">EARTH</text><text x=\"192\" y=\"53\" font-family=\"'Segoe UI',Arial,Helvetica,sans-serif\" font-size=\"19\" font-weight=\"600\" letter-spacing=\"4\">DATA</text></svg>"
  },
  {
   "id": "gemini",
