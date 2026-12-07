@@ -30,7 +30,7 @@
   --gp-sans:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",sans-serif;
   --gp-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 
-  --gp-head-h:56px; --gp-foot-h:34px; --gp-side-w:308px;
+  --gp-head-h:56px; --gp-foot-h:34px; --gp-side-w:clamp(300px,23vw,380px);
 }
 
 *,*::before,*::after{box-sizing:border-box}
@@ -42,7 +42,7 @@ a{color:inherit;text-decoration:none}
 .mono{font-family:var(--gp-mono);direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
 
 /* ───────────────────────── الهيكل ───────────────────────── */
-.gp{height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.gp{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 .gp-head{height:var(--gp-head-h);flex:none;display:flex;align-items:center;gap:14px;
   padding-inline:14px;background:var(--gp-surface);border-block-end:1px solid var(--gp-line);
   position:relative;z-index:600}
