@@ -4,6 +4,7 @@ const http = require('http');
 const dns = require('dns').promises;
 const net = require('net');
 const crypto = require('crypto');
+const vm = require('vm');
 const pool = require('../config/database');
 const { optionalAuth, authenticateToken, isAdmin } = require('../middleware/auth');
 const { resolveLibrary, buildLibraryInjection } = require('../dataengine/library');
@@ -793,6 +794,17 @@ function polishFiles(files) {
     }
     return files;
 }
+/* مشروعٌ موسّع عاد بمستندٍ واحدٍ كامل (بلا علامات ملفّات): كان يُحفظ html وحده وتبقى الملفّات القديمة
+   فيُنشر القديمُ المكسور على الرابط بينما المعاينةُ سليمة (2ux9y27). المستندُ المُجمَّع مكتفٍ بذاته ⇒
+   يصبح index.html، وتبقى ملفّاتُ الخادم والبيانات كما هي. */
+function syncExpanded(out, curFiles, editingExpanded) {
+    if (!out || !editingExpanded || (out.files && typeof out.files === 'object') || !out.html) return out;
+    const keep = {};
+    for (const [k, v] of Object.entries(curFiles || {})) if (!/\.(html?|css|m?js)$/i.test(k) || /^server\//i.test(k)) keep[k] = v;
+    out.files = { ...keep, 'index.html': out.html };
+    out.mode = out.mode === 'full' ? 'files-full' : out.mode;
+    return out;
+}
 function polishOut(out) {
     if (!out) return out;
     out.html = polishHtml(out.html);
@@ -900,17 +912,20 @@ function applyMultiFileEdits(text, currentFiles, fallbackPrompt) {
     const sections = splitFileSections(text);
     if (!sections.length) return null;
     const files = { ...(currentFiles || {}) };
-    let applied = 0, touched = 0;
+    let applied = 0, touched = 0, skipped = 0, repaired = 0;
     for (const sec of sections) {
         const blocks = parseSearchReplace(sec.body);
         if (blocks.length) {
-            let content = files[sec.path] != null ? String(files[sec.path]) : '';
-            let local = 0;
-            for (const b of blocks) { const r = applyOneEdit(content, b.search, b.replace); if (r !== null) { content = r; local++; } }
-            if (local) { files[sec.path] = content; applied += local; touched++; }
+            const content = files[sec.path] != null ? String(files[sec.path]) : '';
+            const sr = applyBlocksSafely(sec.path, content, blocks);
+            skipped += sr.skipped; repaired += sr.repaired;
+            if (sr.applied) { files[sec.path] = sr.content; applied += sr.applied; touched++; }
         } else {
             const body = stripFence(sec.body);
-            if (body.trim()) { files[sec.path] = body; applied++; touched++; }   // ملفٌّ جديد أو مُستبدَل كاملاً
+            if (!body.trim()) continue;
+            // ملفٌّ كاملٌ جديد يكسر ملفّاً كان سليماً (ناتجٌ مقطوع) ⇒ نُبقي السليم ونُبلغ
+            if (files[sec.path] != null && codeOk(sec.path, files[sec.path]) && !codeOk(sec.path, body)) { skipped++; continue; }
+            files[sec.path] = body; applied++; touched++;   // ملفٌّ جديد أو مُستبدَل كاملاً
         }
     }
     if (!touched || !files['index.html']) {
@@ -918,7 +933,7 @@ function applyMultiFileEdits(text, currentFiles, fallbackPrompt) {
         return { html, files: currentFiles || {}, ...metaTitle(html, fallbackPrompt), mode: 'files-noop', applied: 0 };
     }
     const html = assembleProject(files);
-    return { html, files, ...metaTitle(html, fallbackPrompt), mode: 'files-diff', applied, fileCount: Object.keys(files).length };
+    return { html, files, ...metaTitle(html, fallbackPrompt), mode: 'files-diff', applied, skipped, repaired, fileCount: Object.keys(files).length };
 }
 /* ---- كتلة «الكود الحاليّ» عند التعديل — مصمَّمةٌ للتخزين المؤقّت ----
    ترتيب الطلب دائماً: [التعليمات الثابتة] ← [الكود الحاليّ] ← [طلب المستخدم + المهارات + الحقن].
@@ -966,16 +981,84 @@ function applyOneEdit(html, search, replace) {
     }
     return null;
 }
+/* ---- تطبيقٌ آمن للفروقات: لا يُنشر كودٌ مكسور الصياغة أبداً ----
+   كلُّ كتلةٍ تُطبَّق ثمّ يُترجَم الملفّ (vm.Script يترجم ولا يشغّل — بلا توكِنز). إن كسرت كتلةٌ ملفّاً
+   كان سليماً: (1) نجرّب «إصلاح الذيل» — أشهرُ عطل: يعيد النموذج كتابة ما بعد المقطع حتى آخر الملفّ في
+   REPLACE بينما يطابق SEARCH أسطراً قليلة، فيبقى الأصلُ القديم مكرّراً بعده (2ux9y27). نبحث عن آخر سطرٍ
+   في REPLACE لاحقاً في الملفّ ونستبدل حتى هناك، ونقبل أوّل مرشّحٍ يُترجَم سليماً. (2) وإلّا نتراجع عن
+   الكتلة وحدها ونُبلغ أنّها لم تُطبَّق — بقيّة التعديل يمضي والتطبيق يبقى يعمل. */
+function jsSyntaxOk(code) { try { new vm.Script(String(code)); return true; } catch { return false; } }
+function htmlScriptsOk(html) {
+    const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi; let m;
+    while ((m = re.exec(String(html)))) {
+        const at = m[1] || '';
+        if (/\bsrc\s*=/i.test(at) || !m[2].trim()) continue;
+        if (/\btype\s*=\s*["']?(module|importmap|application\/(ld\+)?json|text\/(template|html|plain|x-|babel))/i.test(at)) continue;
+        if (!jsSyntaxOk(m[2])) return false;
+    }
+    return true;
+}
+function codeOk(path, content) {
+    if (/\.js$/i.test(path)) return jsSyntaxOk(content);
+    if (/\.html?$/i.test(path)) return htmlScriptsOk(content);
+    return true;
+}
+function locateSearch(content, search) {
+    const i = content.indexOf(search);
+    if (i >= 0) return { i, len: search.length };
+    if (search.length < 4000) {
+        const esc = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+        try { const m = new RegExp(esc).exec(content); if (m) return { i: m.index, len: m[0].length }; } catch { /* */ }
+    }
+    return null;
+}
+function tailRepairs(content, search, replace) {
+    const loc = locateSearch(content, search); if (!loc) return [];
+    // مرساةٌ من سطرين (آخر سطرين غير فارغين في REPLACE) كي لا يطابق «}» وحده أيّ موضع
+    const lines = String(replace).split('\n').map((l) => l.trim()).filter(Boolean);
+    const last = lines[lines.length - 1], prev = lines[lines.length - 2];
+    if (!last || (!prev && last.length < 6)) return [];
+    const after = loc.i + loc.len, cands = [];
+    const expect = Math.max(0, String(replace).length - loc.len);   // ما يُفترض أنّ REPLACE غطّاه بعد المقطع
+    let k = after;
+    while (cands.length < 40) {
+        const j = content.indexOf(last, k); if (j < 0) break;
+        k = j + last.length;
+        const eol = content.indexOf('\n', j); const end = eol < 0 ? content.length : eol;
+        if (content.slice(content.lastIndexOf('\n', j - 1) + 1, end).trim() !== last) continue;
+        if (prev) {
+            const before = content.slice(after, content.lastIndexOf('\n', j - 1)).split('\n').map((l) => l.trim()).filter(Boolean);
+            if (before[before.length - 1] !== prev) continue;
+        }
+        cands.push({ end, d: Math.abs((end - after) - expect) });
+    }
+    return cands.sort((x, y) => x.d - y.d).slice(0, 12).map((c) => content.slice(0, loc.i) + replace + content.slice(c.end));
+}
+function applyBlocksSafely(path, content, blocks) {
+    let cur = String(content), ok = codeOk(path, cur);
+    const st = { applied: 0, skipped: 0, repaired: 0 };
+    for (const b of blocks) {
+        const r = applyOneEdit(cur, b.search, b.replace);
+        if (r === null) { st.skipped++; continue; }
+        if (!ok) { cur = r; st.applied++; ok = codeOk(path, cur); continue; }   // كان مكسوراً قبلنا: لا نحكم، وقد يكون هذا إصلاحه
+        if (codeOk(path, r)) { cur = r; st.applied++; continue; }
+        const fix = tailRepairs(cur, b.search, b.replace).find((c) => codeOk(path, c));
+        if (fix) { cur = fix; st.applied++; st.repaired++; continue; }
+        st.skipped++;                                                            // نتراجع عن هذه الكتلة وحدها
+    }
+    return { content: cur, ...st };
+}
+
 // يقرّر تلقائياً: كتل فروقات → يطبّقها على الكود الحاليّ؛ وإلّا مستندٌ كامل كالمعتاد
 function applyEdits(text, currentHtml, fallbackPrompt) {
     const blocks = parseSearchReplace(text);
     if (blocks.length && currentHtml) {
-        let html = currentHtml, applied = 0;
-        for (const b of blocks) { const r = applyOneEdit(html, b.search, b.replace); if (r !== null) { html = r; applied++; } }
+        const sr = applyBlocksSafely('index.html', currentHtml, blocks);
+        const html = sr.content, applied = sr.applied;
         if (applied > 0) {
             const meta = extractMeta(html);
             const cur = extractMeta(currentHtml);
-            return { html, title: meta.title || cur.title || (fallbackPrompt || '').slice(0, 60), summary: meta.summary || cur.summary || '', mode: 'diff', applied, total: blocks.length };
+            return { html, title: meta.title || cur.title || (fallbackPrompt || '').slice(0, 60), summary: meta.summary || cur.summary || '', mode: 'diff', applied, skipped: sr.skipped, repaired: sr.repaired, total: blocks.length };
         }
         // أخرج النموذج كتل فروقاتٍ لكنّها لم تُطابِق الكود حرفيّاً: لا تُخرّب التطبيق —
         // أبقِه كما هو بدل استبداله بمخرجٍ ناقص (المستخدم يُعيد الصياغة).
@@ -1747,6 +1830,7 @@ async function runBuildPipeline(b, ctx, send) {
         const out = expanded
           ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
           : (curHtml ? applyEdits(text, curHtml, prompt) : parseGenerated(text, prompt));
+        syncExpanded(out, b.files, editingExpanded);
         if (!out.html || out.html.length < 60) {
             await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
                 mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
@@ -1762,6 +1846,12 @@ async function runBuildPipeline(b, ctx, send) {
         send({ type: 'stage', id: 'review' });
         let review = null;
         const changed = !(out.mode === 'diff' && !out.applied);
+        if (expanded && out.html && changed) {
+            // الموسّع لا يمرّ بالمراجِع (يعدّل html لا الملفّات) — لكنّ الفحص الحتميّ يُسجَّل ويُبلَّغ دائماً
+            const obsX = agent.inspectHtml(out.html, auditHtml);
+            if (obsX.errors.length) send({ type: 'review', fixed: [], rounds: 0, applied: 0, skipped: true,
+                before: { errors: obsX.errors.length, warnings: obsX.warnings.length }, after: { errors: obsX.errors.length, warnings: obsX.warnings.length } });
+        }
         if (!expanded && out.html && changed) {
             const obs0 = agent.inspectHtml(out.html, auditHtml);
             const want = REVIEW_MODE === 'all'
@@ -1799,7 +1889,7 @@ async function runBuildPipeline(b, ctx, send) {
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
             message: `editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
-        send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, files: out.files || null });
+        send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null });
         return;
     } catch (err) {
         let m = String(err.message || 'error');
@@ -2034,6 +2124,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
             const out = expanded
                 ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
                 : (curHtml ? applyEdits(text, curHtml, prompt) : parseGenerated(text, prompt));
+            syncExpanded(out, b.files, editingExpanded);
             if (!out.html || out.html.length < 60) { lastErr = 'no_html'; continue; }
             polishOut(out);
             let balance = null;

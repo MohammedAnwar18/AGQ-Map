@@ -378,7 +378,7 @@ export default function PalNovaaEnginePage() {
     st.tries += 1; st.lastErr = iframeErr;
     const msg = iframeErr; setIframeErr('');
     showToast('رصدتُ خطأً وأُصلحه تلقائياً…');
-    runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء.`, true);
+    runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ بأقلّ تعديلٍ دقيقٍ ممكن (حدِّد الموضع المكسور في الملفّ المعنيّ وأصلحه)، وأبقِ بقيّة التطبيق كما هو.`, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [iframeErr, busy]);
 
@@ -691,7 +691,9 @@ export default function PalNovaaEnginePage() {
 
   const finishSuccess = (d, isEdit, bId) => {
     setHtml(d.html); if (d.title) setTitle(d.title); if (d.summary) setSummary(d.summary);
-    if (d.files && typeof d.files === 'object') setFiles(d.files); else if (!isEdit) setFiles(null);
+    if (d.files && typeof d.files === 'object') setFiles(d.files);
+    else if (!isEdit) setFiles(null);
+    else if (d.html) setFiles((f) => (f && typeof f === 'object' ? { ...f, 'index.html': d.html } : f));
     setDirty(true); if (d.balance) setBalance(d.balance); setTab('app'); setMobilePane('preview');
     setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, progress: STEPS.length, state: 'done', stage: null, done: STAGES.map((g) => g.id), usage: d.usage, elapsed: d.elapsed, model: d.model, totalMs: x.startAt ? Date.now() - x.startAt - (x.queueMs || 0) : null } : x)));
     const diffFailed = isEdit && (d.mode === 'files-noop' || (d.mode === 'diff' && !d.applied));
@@ -702,7 +704,9 @@ export default function PalNovaaEnginePage() {
       id: `n${bId}`, role: 'ai', kind: 'note',
       text: diffFailed
         ? 'لم أتمكّن من تحديد موضع التعديل بدقّة فأبقيتُ التطبيق كما هو دون أيّ تغيير. أعِد صياغة الطلب بوضوحٍ أكبر (مثلاً: اذكر اسم الزرّ أو الجزء أو نصّ رسالة الخطأ).'
-        : (isEdit ? (isDiff ? `طبّقتُ التعديل بدقّةٍ وسرعة (${d.applied} تغيير موضعيّ) دون المساس ببقيّة الكود.` : 'طبّقتُ التعديل وحدّثت المعاينة.') : (d.summary || 'التطبيق جاهزٌ للمعاينة.')),
+        : (isEdit ? (isDiff ? `طبّقتُ التعديل بدقّةٍ وسرعة (${d.applied} تغيير موضعيّ) دون المساس ببقيّة الكود.`
+            + (d.skipped ? ` تجاوزتُ ${d.skipped} جزءاً كان سيكسر التطبيق أو لم يطابق الكود، فبقي التطبيق يعمل — إن نقص شيءٌ مما طلبت فاذكره مرّةً أخرى.` : '')
+            : 'طبّقتُ التعديل وحدّثت المعاينة.') : (d.summary || 'التطبيق جاهزٌ للمعاينة.')),
     }]);
     showToast(diffFailed ? 'لم يُطبَّق التعديل — أعِد الصياغة' : (isEdit ? (isDiff ? 'تعديلٌ فوريّ ✓' : 'تمّ التعديل ✓') : 'تمّ البناء ✓ — المعاينة جاهزة'));
   };
@@ -949,7 +953,7 @@ export default function PalNovaaEnginePage() {
     resetHeal(); runBuild(prompt, false); setPrompt(''); setBrand(null); setBrandOpen(false);
   };
   const sendEdit = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } if (prompt2.trim() && html) { resetHeal(); runBuild(prompt2, true); setPrompt2(''); } };
-  const autoFix = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } resetHeal(); const msg = iframeErr; setIframeErr(''); runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء.`, true); };
+  const autoFix = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } resetHeal(); const msg = iframeErr; setIframeErr(''); runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ بأقلّ تعديلٍ دقيقٍ ممكن (حدِّد الموضع المكسور في الملفّ المعنيّ وأصلحه)، وأبقِ بقيّة التطبيق كما هو.`, true); };
 
   /* تنزيل المشروع HTML / فتحه بتبويبٍ مستقلّ (يعمل حتى قبل النشر) */
   const downloadHtml = () => {

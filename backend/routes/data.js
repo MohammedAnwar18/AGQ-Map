@@ -205,8 +205,9 @@ router.get('/query', async (req, res) => {
             if (!p.rows.length) return bad(res, 404, `لم أجد منطقةً باسم «${req.query.place}»`);
             areaId = p.rows[0].id; clippedBy = p.rows[0].name;
         }
+        let areaParam = 0;
         if (areaId) {
-            vals.push(areaId);
+            vals.push(areaId); areaParam = vals.length;
             // ST_Intersects على الفهرس: الهندستان في 4326 فلا تحويل داخل الشرط
             where.push(`ST_Intersects(f.geom, (SELECT geom FROM geo_features WHERE id = $${vals.length}))`);
             if (!clippedBy) {
@@ -250,10 +251,29 @@ router.get('/query', async (req, res) => {
         const limit = Math.min(num(req.query.limit, 2000), 20000);
         vals.push(limit);
 
+        /* «داخل المنطقة» يعني داخلها فعلاً: ST_Intersects وحده يُرجع كلَّ معلمٍ يلامس الحدّ كاملاً —
+           مضلّعُ «منطقة ج» الذي يغطّي نصف الضفّة، أو قطعةٌ أغلبُها في القرية المجاورة. فمع place/in
+           نقصّ الهندسة بحدود المنطقة (ما كان داخلها كلّه يبقى كما هو بلا كلفة)، ونُسقط الشظايا:
+           مضلّعٌ لا يقع داخل المنطقة منه إلّا < 2% وأقلّ من 2000 م² ليس من المنطقة. &clip=0 يعيد السلوك القديم. */
+        const clip = !!areaId && String(req.query.clip ?? '1') !== '0';
+        let geomSql = `CASE WHEN f.geom IS NULL OR ST_IsEmpty(f.geom) THEN NULL ELSE ST_AsGeoJSON(f.geom)::json END`;
+        let fromSql = `geo_features f`;
+        if (clip) {
+            const ap = areaParam;   // رقم بارامتر المنطقة
+            fromSql = `geo_features f CROSS JOIN LATERAL (SELECT geom AS ag FROM geo_features WHERE id = $${ap}) a
+                       CROSS JOIN LATERAL (SELECT CASE WHEN ST_CoveredBy(f.geom, a.ag) OR ST_Dimension(f.geom) = 0
+                                                  THEN f.geom ELSE ST_CollectionExtract(ST_MakeValid(ST_Intersection(f.geom, a.ag)),
+                                                       CASE WHEN ST_Dimension(f.geom) = 2 THEN 3 ELSE 2 END) END AS cg) c`;
+            where.push(`NOT ST_IsEmpty(c.cg)`);
+            where.push(`(ST_Dimension(f.geom) < 2 OR ST_CoveredBy(f.geom, a.ag)
+                         OR ST_Area(c.cg::geography) >= LEAST(2000, 0.02 * ST_Area(f.geom::geography)))`);
+            geomSql = `ST_AsGeoJSON(c.cg, 7)::json`;
+        }
+
         const t0 = Date.now();
         const r = await pool.query(
-            `SELECT f.id, f.name, f.props, CASE WHEN f.geom IS NULL OR ST_IsEmpty(f.geom) THEN NULL ELSE ST_AsGeoJSON(f.geom)::json END AS geometry
-             FROM geo_features f WHERE ${where.join(' AND ')} LIMIT $${vals.length}`, vals);
+            `SELECT f.id, f.name, f.props, ${geomSql} AS geometry
+             FROM ${fromSql} WHERE ${where.join(' AND ')} LIMIT $${vals.length}`, vals);
 
         res.set('Access-Control-Allow-Origin', '*');
         return res.json({
@@ -630,7 +650,36 @@ router.get('/resolve', async (req, res) => {
         /* ٣) طبقاتٌ مرافِقة: الأحواض حدودٌ رسميّةٌ لمجموعات القطع. إن اختيرت طبقة قطعٍ ولم تُختر
               أحواضُ الاستيراد نفسه، نضمّها مهما كان max — وإلّا يقرّب النموذج الأحواض بمستطيلاتٍ حول
               القطع (حدث في تطبيق بيرزيت). */
-        const rows = lr.rows.slice();
+        let rows = lr.rows.slice();
+
+        /* ٢٫٥) نسخُ البلدة أوّلاً: الطبقاتُ المستوردة لبلدةٍ بعينها (slug ينتهي بـ _inNNN واسمُها «… — البلدة»)
+              مقصوصةٌ ومُنقّحة لها. إن ذُكرت بلدة: نستبدل كلَّ طبقةٍ عامّةٍ بنسختها لتلك البلدة إن وُجدت،
+              ونُسقط نسخَ البلدات الأخرى (كانت «مباني كوبر» تُقترَح لطلبٍ عن بيرزيت). */
+        const place = pr.rows[0] || null;
+        if (place && place.name) {
+            const norm = (x) => String(x || '').replace(/\s+/g, '');
+            const pn = norm(place.name);
+            const townOf = (l) => { const m = String(l.name_ar || '').match(/—\s*([^—]+)$/); return /_in\d+$/.test(l.slug) && m ? norm(m[1]) : null; };
+            rows = rows.filter((l) => { const t = townOf(l); return !t || t === pn; });
+            const generic = rows.filter((l) => !/_in\d+$/.test(l.slug));
+            if (generic.length) {
+                try {
+                    const tv = await pool.query(
+                        `SELECT slug, name_ar, name_en, description, category, geometry_type, feature_count,
+                                fields, is_boundary, name_field, minzoom, 0.6 AS score
+                         FROM geo_layers WHERE status = 'ready' AND slug ~ '_in[0-9]+$'
+                           AND regexp_replace(split_part(name_ar, '—', array_length(string_to_array(name_ar, '—'), 1)), '\\s', '', 'g') = $1`, [pn]);
+                    const key = (l) => String(l.name_en || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').slice(0, 3).join(' ');
+                    for (const g of generic) {
+                        if (g.is_boundary) continue;                       // طبقةُ الحدود العامّة هي مصدرُ حدّ البلدة نفسه
+                        const k = key(g); if (!k) continue;
+                        const v = tv.rows.find((x) => { const xk = key(x); return xk && (xk.startsWith(k) || k.startsWith(xk)); });
+                        if (v && !rows.some((x) => x.slug === v.slug)) rows[rows.indexOf(g)] = v;
+                        else if (v) rows.splice(rows.indexOf(g), 1);
+                    }
+                } catch { /* مساعدٌ لا شرط */ }
+            }
+        }
         const isParcels = (l) => /^parcels/i.test(l.slug) || /قطع|parcel/i.test(`${l.name_ar} ${l.name_en || ''}`)
             || (l.fields || []).some((f) => /^(BlockNumber|PARCEL_NO|ParcelNumber)$/i.test(f.name || ''));
         const suffixes = [...new Set(rows.filter(isParcels).map((l) => (String(l.slug).match(/_in\d+$/) || [''])[0]).filter(Boolean))];
