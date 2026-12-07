@@ -739,10 +739,8 @@ function creditLines(spec) {
 export function defaultSource(spec) {
   // المصادرُ الفعليّة فقط: OSM حين تُستعمل طبقاتُه أو خريطةُ أساسه، وPalNovaa للبيانات والحدود الرسميّة
   const parts = [];
-  const osm = spec.layers.some((l) => l.source?.type === 'osm') || ['vector', 'light', 'hybrid'].includes(spec.basemap.kind) || (spec.aoi?.geojson && !spec.aoi?.pn);
-  if (osm) parts.push('© OpenStreetMap contributors');
+  // OpenStreetMap ملغى في الخرائط الثابتة: المكتبةُ وبياناتُ المستخدم (والصورة الفضائيّة خلفيّةً فقط)
   if (spec.aoi?.pn || spec.layers.some((l) => l.source?.type === 'pn')) parts.push(spec.lang === 'ar' ? 'بيانات PalNovaa الرسميّة' : 'PalNovaa official data');
-  if (['vector', 'light', 'hybrid'].includes(spec.basemap.kind)) parts.push('OpenFreeMap');
   if (spec.basemap.kind === 'satellite' || spec.basemap.kind === 'hybrid') parts.push('Esri World Imagery');
   if (spec.layers.some((l) => l.source?.type === 'dataset')) parts.push(spec.lang === 'ar' ? 'بيانات المستخدم' : 'User data');
   return parts.join(', ');

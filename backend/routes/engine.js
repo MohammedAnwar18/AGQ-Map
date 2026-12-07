@@ -1665,7 +1665,7 @@ const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خ
  "zone": "A" | "B" | "C" | null,             // منطقةُ أوسلو إن طلبها المستخدم («منطقة ب/بي»، «area B») — تُقصّ الخريطةُ كلّها بتقاطع البلدة معها
  "mask": false,                              // تعتيمُ ما خارج المنطقة — فقط إن طلبه المستخدم صراحةً
  "paper": { "size": "A4|A3|A2|A1|A0|B4|B3|B2|B1|B0", "orientation": "landscape|portrait" },  // اختر حسب شكل المنطقة وكثافة المحتوى
- "basemap": "plain|vector|light|satellite",   // plain (ورقة بيضاء) دائماً ما لم يطلب المستخدم خلفيّةً صراحةً: satellite لصورة فضائيّة، vector/light لخريطة شوارع
+ "basemap": "plain|satellite",               // plain (ورقة بيضاء) دائماً؛ satellite فقط إن طلب المستخدم صورةً فضائيّة صراحةً
  "background": "#ffffff",                    // لون الخلفيّة عند plain
  "grid": "none|wgs84|pal|both",              // pal = Palestine 1923 Grid (EPSG:28191) للخرائط الفلسطينيّة الهندسيّة/التخطيطيّة، both افتراضيّاً لفلسطين
  "gridStyle": "ticks|lines|crosses",
@@ -1684,8 +1684,7 @@ const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خ
       "opacity": 0.1-1, "width": 0.3-8, "radius": 1.5-12, "stroke": "#rrggbb" }
     labelField/classifyField من حقول تلك الطبقة في الكتالوج حرفيّاً.
  2) بياناتُ المستخدم المرفقة: { "dataset": "<slug>", "name": "...", "color": "#rrggbb", "labelField": "<حقل>", "classifyField": "<حقل فئويّ للتلوين>" }
- 3) OpenStreetMap — فقط إن كتب المستخدم صراحةً «OSM/أوبن ستريت ماب»: { "preset": "<id>", "name": "...", "color": "#rrggbb" } (المعرّفات: ${STATIC_PRESET_IDS.join(', ')})
- ما طلبه المستخدم ولا مقابل له في الكتالوج ⇒ اذكره في "missing" ولا تضع بديلاً.
+ لا يوجد أيّ مصدرٍ آخر (OpenStreetMap ملغى تماماً). ما طلبه المستخدم ولا مقابل له في الكتالوج ⇒ اذكره في "missing" ولا تضع بديلاً.
 قواعد الكارتوغرافيا التي يجب أن تلتزم بها:
 - ألوانٌ تقليديّة دلاليّة: المياه زرقاء، النبات أخضر، الصحّة أحمر، التعليم أزرق، الدين أخضر داكن، الطرق برتقاليّ/رماديّ؛ تباينٌ جيّد ولا ألوانٌ متقاربة لفئاتٍ مختلفة.
 - الدقّة الحرفيّة في تنفيذ الوصف (إلزاميّ):
@@ -1699,7 +1698,7 @@ const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خ
   حدودُ منطقة الدراسة تُرسم تلقائيّاً من "area" — لا تُضِف طبقةَ حدودٍ لها. طلبٌ مثل «حدود البلدة فقط» ⇒ "layers": [].
 - التسمية (label) فقط حيث تكون مفيدةً ومقروءة (لا تُسمِّ مئات النقاط).
 - التصميم: المضلّعات الواسعة (قطع، أحواض، مناطق) بشفافيّةٍ 0.25–0.45 وحدودٍ أغمق رفيعة، والصغيرة الكثيفة (مبانٍ) معتمة 0.85 بلا حدودٍ سميكة؛ الخطوط بعرضٍ يناسب أهمّيّتها؛ النقاط 3.5–5 بحدٍّ أبيض؛ لا لونان متقاربان لطبقتين مختلفتين.
-- الخلفيّةُ بيضاء "plain" + "background": "#ffffff" افتراضيّاً؛ لا تختر satellite/vector/light إلّا بطلبٍ صريح.
+- الخلفيّةُ بيضاء "plain" + "background": "#ffffff" افتراضيّاً؛ "satellite" فقط بطلبٍ صريح لصورة فضائيّة.
 - استخدم بيانات المستخدم المرفقة دائماً إن وُجدت، واختر classifyField من حقولها الفئويّة إن ناسب.
 - الأسماء العربيّة سليمةٌ لغويّاً، والإنجليزيّة بأسلوب الخرائط الرسميّ.`;
 /* حرّاسٌ حتميّون بعد الذكاء: ما لم يُطلب لا يظهر.
@@ -1724,8 +1723,10 @@ function smZone(t) {
 function guardStaticPlan(plan, raw, pn) {
     const t = String(raw || '');
     const wantsBase = /ستلايت|ساتلايت|فضائي|قمر صناع|satellite|imagery|خريطة أساس|خريطة اساس|خلفي[ةه]\s*(شوارع|طرق|خريطة|ملوّن|ملون|osm)|basemap|street\s*map/i.test(t);
-    if (!wantsBase) { plan.basemap = 'plain'; plan.background = '#ffffff'; }
-    else if (plan.basemap === 'plain' && /ستلايت|ساتلايت|فضائي|قمر صناع|satellite|imagery/i.test(t)) plan.basemap = 'satellite';
+    // لا خرائطَ أساسٍ من OSM: سادة، أو صورةٌ فضائيّة بطلبٍ صريح
+    const wantsSat = /ستلايت|ساتلايت|فضائي|قمر صناع|satellite|imagery|جوّي|جوي|aerial/i.test(t);
+    if (!wantsBase || !wantsSat) { plan.basemap = 'plain'; plan.background = plan.background && /^#[0-9a-f]{6}$/i.test(plan.background) && wantsBase ? plan.background : '#ffffff'; }
+    else plan.basemap = 'satellite';
     if (!/تعتيم|إبراز|ابراز|mask|highlight/i.test(t)) plan.mask = false;
     plan.layers = plan.layers.filter((l) => !(l.preset && SM_CONTEXT[l.preset] && !SM_CONTEXT[l.preset].test(t)));
     plan.zone = smZone(t);   // النصّ هو الحَكَم لا الذكاء: منطقةٌ واحدة ⇒ قصّ، قائمةُ مناطق ⇒ تصنيفٌ بلا قصّ
@@ -1800,7 +1801,7 @@ const STATIC_REVIEW_SYS = `أنت مراجعٌ كارتوغرافيّ صارم �
 افحص المخطّط بنداً بنداً وأصلحه، ثمّ أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر: { "issues": ["وصفٌ عربيٌّ قصير لكلّ خللٍ أصلحته"], "plan": { ...المخطّط كاملاً بعد الإصلاح وبنفس المخطّط... } }
 بنود الفحص:
 1) المطابقة: كلُّ ما طلبه المستخدم موجودٌ، ولا توجد طبقةٌ واحدة لم يطلبها (لا «سياق» ولا «إثراء»). حدودُ المنطقة تُرسم تلقائيّاً فلا تُضِف لها طبقة.
-2) المصدر: كلُّ طبقةٍ "pn" من الكتالوج حرفيّاً (slug موجود)، أو "dataset" من بيانات المستخدم المرفقة. احذف أيّ "preset"/"osm" ما لم يطلب المستخدم OSM صراحةً، وضع المطلوبَ الذي لا مقابل له في "missing".
+2) المصدر: كلُّ طبقةٍ "pn" من الكتالوج حرفيّاً (slug موجود)، أو "dataset" من بيانات المستخدم المرفقة — لا غير. احذف أيّ "preset"/"osm" (OpenStreetMap ملغى)، وضع المطلوبَ الذي لا مقابل له في "missing".
 3) الاختيار: الطبقةُ الأنسب للمطلوب (المعنى والهندسة)؛ نسخةُ البلدة المذكورة إن وُجدت في الكتالوج.
 4) الحقول: labelField/classifyField موجودةٌ فعلاً في حقول تلك الطبقة؛ «كلّ فئة بلون» ⇒ classifyField؛ «مع أسمائها» ⇒ label:true مع حقل الاسم العربيّ.
 5) الألوان والرموز: ما سمّاه المستخدم يُنفَّذ حرفيّاً؛ وإلّا ألوانٌ دلاليّة متباينة؛ شفافيّةُ المضلّعات الواسعة 0.25–0.45، والمباني 0.85؛ عرضُ الخطوط ونصفُ قطر النقاط مقروءان عند الطباعة.
@@ -1859,7 +1860,7 @@ const SM_FAMILY = {
     industrial: /صناعي|industrial/i, government: /مرافق|facilit/i, hospitals: /مرافق|facilit/i, clinics: /مرافق|facilit/i,
 };
 function enforceLibrary(plan, raw, cat, review) {
-    const allowOSM = SM_OSM_RE.test(String(raw || ''));
+    const allowOSM = false;   // OpenStreetMap ملغى في الخرائط الثابتة — المكتبةُ وبياناتُ المستخدم فقط
     const bySlug = new Map(cat.map((l) => [l.slug, l]));
     const out = [];
     for (const l of plan.layers || []) {

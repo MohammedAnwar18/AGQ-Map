@@ -6,16 +6,14 @@ import {
   PAPER, paperMM, computeLayout, drawSheet, CSS_PX_PER_MM, FONTS, ensureFonts, scaleDenominator, zoomForScale,
   STD_SCALES, roundRF, groupNum, NORTH_STYLES, pngWithDpi, jpegWithDpi, legendItems,
 } from './carto';
-import { PRESETS, loadMapLibre, loadProj4, geocode, countryOutline, fetchOSM, fetchOMTPoints, fetchDataset, fetchPNArea, fetchPNLayer, fetchPNCatalog, ZONE_AR, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
+import { loadMapLibre, loadProj4, countryOutline, fetchDataset, fetchPNArea, fetchPNLayer, fetchPNCatalog, searchPNPlaces, ZONE_AR, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
 import { clipToAOI, aoiPolygon } from './clip';
-import { defaultSpec, applyPlan, heuristicPlan, layerFromPreset, newId, fillClasses } from './spec';
+import { defaultSpec, applyPlan, heuristicPlan, newId, fillClasses } from './spec';
 import './StaticMapStudio.css';
 
 const LS_KEY = 'pne_static_map_v1';
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const BASEMAPS = [
-  { id: 'vector', ar: 'خريطة متّجهة', en: 'Vector map', sw: 'linear-gradient(135deg,#f3efe6 0 45%,#cfe3f3 45% 60%,#e9e4d8 60%)' },
-  { id: 'light', ar: 'فاتحة هادئة', en: 'Light', sw: 'linear-gradient(135deg,#fafafa 0 50%,#e5e7eb 50%)' },
   { id: 'satellite', ar: 'صورةٌ فضائيّة', en: 'Satellite', sw: 'linear-gradient(135deg,#3f4f2e,#6b6e44 40%,#2c3a2a 70%,#8a7f5a)' },
   { id: 'plain', ar: 'خلفيّةٌ سادة', en: 'Plain color', sw: 'repeating-linear-gradient(45deg,#fff 0 6px,#eef0f3 6px 12px)' },
 ];
@@ -39,7 +37,6 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   const [addOpen, setAddOpen] = useState(false);
   const [review, setReview] = useState(null);          // تقريرُ المراجِع الكارتوغرافيّ
   const [pnCat, setPnCat] = useState(null);            // كتالوجُ مكتبة PalNovaa للمنطقة
-  const [osmOpen, setOsmOpen] = useState(false);
   const [scaleNow, setScaleNow] = useState(0);
   const [stage, setStage] = useState({ w: 800, h: 600 });
 
@@ -74,6 +71,10 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
       } else {
         try { s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch { s = null; }
         if (!s || s.v !== 1) s = applyPlan(null, heuristicPlan(''), attached);
+        // خرائطُ محفوظةٌ قديمة: لا طبقاتِ OSM ولا خرائطَ أساسه، ولا حدودَ من خارج المكتبة
+        s.layers = (s.layers || []).filter((l) => l.source?.type !== 'osm');
+        if (s.basemap.kind !== 'satellite') s.basemap.kind = 'plain';
+        if (!s.aoi.pn) { s.aoi.geojson = null; s.aoi.bbox = null; }
       }
       if (!alive) return;
       fitPending.current = true;
@@ -107,17 +108,15 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
           return;
         } catch (e) {
           if (!alive) return;
-          if (spec.aoi.pn.zone) { flash(String(e.message || 'تعذّر جلب حدود المنطقة')); setSpec((s) => { s.aoi.pn = null; return s; }); return; }
-          setSpec((s) => { s.aoi.pn = null; return s; });   // بلدةٌ خارج بيانات PalNovaa ⇒ Nominatim
+          flash(spec.aoi.pn.zone ? String(e.message || 'تعذّر جلب حدود المنطقة') : 'المنطقة غير موجودة في مكتبة PalNovaa — اختر منطقةً من «الخريطة ← منطقة الدراسة»');
+          setSpec((s) => { s.aoi.pn = null; s.aoi.query = ''; return s; });
+          return;
         }
       }
+      // اسمٌ بلا معرّف (خريطةٌ قديمة/مخطّطٌ بلا بلدة) ⇒ نبحث عنه في حدود المكتبة وحدها
       if (!aoiQuery) { setAoiFC(null); return; }
-      try {
-        const res = await geocode(aoiQuery, spec.lang);
-        if (!alive || !res.length) { if (alive) flash('لم يُعثر على المنطقة — اختر من «الخريطة ← منطقة الدراسة»'); return; }
-        const best = res[0];
-        setSpec((s) => { s.aoi.name = best.short; s.aoi.geojson = best.geojson; s.aoi.bbox = best.bbox; return s; });
-      } catch { if (alive) flash('تعذّر البحث عن المكان الآن'); }
+      const place = aoiQuery.replace(/[،,]\s*(فلسطين|palestine)\s*$/i, '').trim();
+      setSpec((s) => { s.aoi.pn = { id: null, place, zone: null, name: '' }; return s; });
     })();
     return () => { alive = false; };
   }, [aoiQuery, aoiPnKey, spec?.aoi.geojson]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -142,10 +141,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
             fc = await fetchPNLayer(ly.source.slug, pnArea, bbox, ac.signal);   // مقصوصةٌ على الخادم
             if (!pnArea && aoiPoly) fc = clipToAOI(fc, aoiPoly);
           } else {
-            const pr = PRESETS[ly.source.preset];
-            if (pr?.heavy && bbox && (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) > 0.02) throw new Error('heavy');
-            fc = await fetchOSM(ly.source.custom || ly.source.preset, padBBox(bbox, 0.02), ac.signal);
-            if (aoiPoly) fc = clipToAOI(fc, aoiPoly);
+            throw new Error('osm-disabled');   // OpenStreetMap ملغى في الخرائط الثابتة
           }
           if (ac.signal.aborted) return;
           if (ly.kind === 'auto') {
@@ -160,27 +156,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
           setStatus((st) => ({ ...st, [ly.id]: { state: 'ok', n: fc.features.length } }));
         } catch (e) {
           if (ac.signal.aborted) return;
-          // بديلٌ أوّل للنقاط: فكُّ بلاطات z14 (كاملة) ضمن المنطقة
-          if (ly.source.type === 'osm' && PRESETS[ly.source.preset]?.omt?.layer === 'poi') {
-            try {
-              let fc = await fetchOMTPoints(ly.source.preset, padBBox(bbox, 0.005));
-              if (aoiPoly) fc = clipToAOI(fc, aoiPoly);
-              if (ac.signal.aborted) return;
-              setLayerData((d) => ({ ...d, [ly.id]: fc }));
-              setStatus((st) => ({ ...st, [ly.id]: { state: 'ok', n: fc.features.length, err: 'من بلاطات OpenFreeMap (خوادم Overpass مشغولة)' } }));
-              return;
-            } catch (e2) {
-              if (ac.signal.aborted) return;
-              if (e2.message === 'area-too-big') { setStatus((st) => ({ ...st, [ly.id]: { state: 'error', err: 'خوادمُ OSM مشغولة الآن والمنطقةُ واسعةٌ على البديل — أعد المحاولة بعد قليل' } })); return; }
-            }
-          }
-          // بديلٌ للخطوط والمضلّعات: الرسمُ من بلاطات OpenFreeMap المتّجهة مباشرةً (فوريّ، بنفس الترميز والمفتاح)
-          if (ly.source.type === 'osm' && PRESETS[ly.source.preset]?.omt && PRESETS[ly.source.preset].omt.layer !== 'poi') {
-            setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t) t.tileMode = true; return s; });
-            setStatus((st) => ({ ...st, [ly.id]: { state: 'tiles', err: 'خوادمُ OSM مشغولة — تُرسم الطبقةُ من بلاطات الخريطة المتّجهة (قد تُخفي البلاطاتُ بعض النقاط في المقاييس الصغيرة). «إعادة» لمحاولة الجلب الكامل.' } }));
-            return;
-          }
-          setStatus((st) => ({ ...st, [ly.id]: { state: 'error', err: e.message === 'heavy' ? 'المنطقةُ أكبر من أن تُحمَّل مبانيها — صغّر منطقة الدراسة' : 'تعذّر الجلب — أعد المحاولة' } }));
+          setStatus((st) => ({ ...st, [ly.id]: { state: 'error', err: e.message === 'osm-disabled' ? 'طبقاتُ OpenStreetMap غير مدعومة — أضِف من مكتبة PalNovaa' : 'تعذّر الجلب — أعد المحاولة' } }));
         }
       })();
     }
@@ -440,7 +416,6 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
       label: { on: false, field: 'name', size: 9.5, bold: true }, classify: null }); return s; });
     setAddOpen(false);
   };
-  const addPreset = (id) => { setSpec((s) => { s.layers.push(layerFromPreset(id, s.lang)); return s; }); setAddOpen(false); };
   const addDataset = (d) => {
     setSpec((s) => { s.layers.push({ id: newId(), name: d.name, kind: 'auto', visible: true, legend: true, source: { type: 'dataset', slug: d.slug }, style: { color: QUAL[s.layers.length % QUAL.length], radius: 4.5, width: 2.2, opacity: 0.55 }, label: { on: false, field: '', size: 10.5, bold: true }, classify: null }); return s; });
     setAddOpen(false);
@@ -458,13 +433,14 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
 
   const searchArea = async () => {
     if (!areaQ.trim()) return;
-    try { setAreaRes(await geocode(areaQ.trim(), spec.lang)); } catch { flash('تعذّر البحث'); }
+    try { setAreaRes(await searchPNPlaces(areaQ.trim())); } catch { flash('تعذّر البحث في المكتبة'); }
   };
+  // منطقةُ الدراسة من حدود المكتبة الرسميّة فقط
   const pickArea = (r) => {
     setAreaRes(null);
     fitPending.current = true;
     setLayerData({});
-    setSpec((s) => { s.aoi.pn = null; s.aoi.query = r.name; s.aoi.name = r.short; s.aoi.geojson = r.geojson; s.aoi.bbox = r.bbox; return s; });
+    setSpec((s) => { s.aoi.pn = { id: r.id, place: null, zone: s.aoi.pn?.zone || null, name: r.short }; s.aoi.query = r.short; s.aoi.name = r.short; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.legend = ''; return s; });
   };
   const clearArea = () => { setLayerData({}); setSpec((s) => { s.aoi.pn = null; s.aoi.query = ''; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.name = ''; return s; }); };
 
@@ -554,10 +530,10 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
             {tab === 'map' && (<>
               <Sec t="منطقة الدراسة">
                 <div className="sms-search">
-                  <input value={areaQ} onChange={(e) => setAreaQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && searchArea()} placeholder="مدينة، محافظة، بلدة…" />
+                  <input value={areaQ} onChange={(e) => setAreaQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && searchArea()} placeholder="ابحث في حدود مكتبة PalNovaa: بلدة، مدينة، محافظة…" />
                   <button onClick={searchArea}>بحث</button>
                 </div>
-                {areaRes && <div className="sms-results">{areaRes.length ? areaRes.map((r, i) => <button key={i} onClick={() => pickArea(r)}><b>{r.short}</b><small>{r.name}</small>{r.geojson && <em>حدود</em>}</button>) : <small>لا نتائج</small>}</div>}
+                {areaRes && <div className="sms-results">{areaRes.length ? areaRes.map((r, i) => <button key={i} onClick={() => pickArea(r)}><b>{r.short}</b><small>{r.name}</small><em>رسميّة</em></button>) : <small>لا نتائج</small>}</div>}
                 {spec.aoi.name && <div className="sms-aoi"><span>{spec.aoi.name}</span><button onClick={clearArea}>إزالة</button></div>}
                 {spec.aoi.geojson && (<>
                   <Toggle label="إبراز الحدود" v={spec.aoi.outline} on={(v) => up('aoi.outline', v)} />
@@ -654,12 +630,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
                       <button key={c.slug} onClick={() => addPN(c)} title={`${c.count} معلم`}><i className={`k-${c.kind}`} style={{ '--c': '#E07B39' }} />{c.name}{c.town && <em className="sms-town">البلدة</em>}</button>
                     ))}
                   </div>
-                  <button className="sms-add-h sms-add-toggle" onClick={() => setOsmOpen((v) => !v)}>من OpenStreetMap (خارج المكتبة) {osmOpen ? '▴' : '▾'}</button>
-                  {osmOpen && <div className="sms-presets">
-                    {Object.entries(PRESETS).map(([id, p]) => (
-                      <button key={id} onClick={() => addPreset(id)}><i className={`k-${p.kind}`} style={{ '--c': p.style.color }} />{p[spec.lang] || p.ar}</button>
-                    ))}
-                  </div>}
+
                   {library.length > 0 && (<>
                     <div className="sms-add-h">من مكتبة بياناتك</div>
                     <div className="sms-presets">{library.filter((d) => d.kind === 'geojson' || d.kind === 'csv').map((d) => <button key={d.slug} onClick={() => addDataset(d)}><i className="k-ds" />{d.name}</button>)}</div>
@@ -828,4 +799,3 @@ function NorthIcon({ s }) {
   };
   return <svg viewBox="0 0 24 24" width="30" height="30">{p[s]}</svg>;
 }
-const padBBox = (b, p) => [b[0] - p, b[1] - p, b[2] + p, b[3] + p];

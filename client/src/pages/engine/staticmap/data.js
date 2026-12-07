@@ -321,6 +321,13 @@ export async function fetchPNCatalog(placeId) {
     .map((l) => ({ slug: l.slug, name: String(l.name_ar || l.slug).split('|').pop().replace(/\s*—\s*[^—]+$/, '').trim() || l.slug,
       kind: /Point/i.test(l.geometry_type) ? 'point' : /Line/i.test(l.geometry_type) ? 'line' : 'polygon', count: l.feature_count, town: !!l.slug.match(/_in\d+$/) }));
 }
+// البحث عن منطقة دراسة في حدود المكتبة الرسميّة فقط (لا Nominatim/OSM)
+export async function searchPNPlaces(q) {
+  const r = await fetch(`${PN_DATA}/places?limit=10&q=${encodeURIComponent(String(q).slice(0, 120))}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.reason || j.error || 'places ' + r.status);
+  return (j.places || []).map((p) => ({ id: String(p.id), short: p.name, name: String(p.layer_name || '').split('|').pop().trim() + (p.area_km2 ? ` · ${p.area_km2} كم²` : '') }));
+}
 export async function fetchPNLayer(slug, aoi, bbox, signal) {
   const q = new URLSearchParams({ layer: slug, limit: '20000' });
   if (aoi?.id) { q.set('in', aoi.id); if (aoi.zone) q.set('zone', aoi.zone); }

@@ -77,13 +77,12 @@ export function heuristicPlan(prompt) {
   let area = place ? (gov && lang === 'ar' ? `محافظة ${place}` : place) : '';
   if (area && !/فلسطين|Palestine/.test(area)) area += lang === 'ar' ? '، فلسطين' : ', Palestine';
   const sat = /ستلايت|ساتلايت|فضائي|قمر صناع|satellite|imagery/i.test(p);
-  const vec = wantsBasemap(p) && !sat;
   return {
     lang,
     title: p.replace(/^(اعمل|أنشئ|انشئ|ارسم|بدي|أريد|اريد|make|create|draw)\s+(لي\s+)?/i, '').slice(0, 70) || (lang === 'ar' ? 'خريطة' : 'Map'),
     area: area || (lang === 'ar' ? 'فلسطين' : 'Palestine'),
     zone: detectZone(p),
-    basemap: sat ? 'satellite' : vec ? 'vector' : 'plain',
+    basemap: sat ? 'satellite' : 'plain',
     background: '#ffffff',
     layers: [],                  // بلا ذكاء: لا نخمّن طبقاتٍ من خارج المكتبة — تُضاف يدويّاً من «مكتبة PalNovaa»
   };
@@ -128,8 +127,9 @@ export function applyPlan(base, plan, datasets = []) {
   s.aoi.mask = plan.mask === true;
   if (plan.paper?.size && /^[AB][0-5]$/.test(plan.paper.size)) { s.paper.size = plan.paper.size; s.paper.series = plan.paper.size[0]; }
   if (plan.paper?.orientation === 'portrait' || plan.paper?.orientation === 'landscape') s.paper.orientation = plan.paper.orientation;
-  if (['vector', 'light', 'satellite', 'plain'].includes(plan.basemap)) s.basemap.kind = plan.basemap;
-  else if (plan.basemap === 'hybrid') s.basemap.kind = 'satellite';   // الصورة الفضائيّة سادةٌ دائماً — بلا أسماء
+  // لا خرائطَ أساسٍ من OSM (vector/light): ورقةٌ سادة، أو صورةٌ فضائيّة خلفيّةً فقط بطلبٍ صريح
+  if (plan.basemap === 'satellite' || plan.basemap === 'hybrid') s.basemap.kind = 'satellite';
+  else s.basemap.kind = 'plain';
   if (plan.background && /^#[0-9a-f]{6}$/i.test(plan.background)) s.basemap.color = plan.background;
   if (s.basemap.kind === 'plain' && !plan.background) s.basemap.color = '#ffffff';
   if (['none', 'wgs84', 'pal', 'both'].includes(plan.grid)) s.grid.crs = plan.grid;
@@ -145,12 +145,8 @@ export function applyPlan(base, plan, datasets = []) {
   const layers = [];
   let qi = 0;
   for (const L of (plan.layers || []).slice(0, 12)) {
-    if (L.preset && PRESETS[L.preset]) {
-      const ly = layerFromPreset(L.preset, lang, { name: L.name, color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : null, label: L.label });
-      if (L.width && ly.kind === 'line') ly.style.width = Math.min(8, Math.max(0.3, +L.width));
-      if (L.radius && ly.kind === 'point') ly.style.radius = Math.min(12, Math.max(1.5, +L.radius));
-      layers.push(ly);
-    } else if (L.pn && /^[a-z0-9_]{2,80}$/i.test(L.pn)) {
+    if (L.preset || L.osm) continue;   // OpenStreetMap ملغى في الخرائط الثابتة: المكتبةُ وبياناتُ المستخدم فقط
+    if (L.pn && /^[a-z0-9_]{2,80}$/i.test(L.pn)) {
       // طبقةٌ من بيانات PalNovaa الرسميّة — تُجلب مقصوصةً على الخادم بحدود المنطقة (والمنطقة أ/ب/ج)
       const kind = ['point', 'line', 'polygon'].includes(L.kind) ? L.kind : 'auto';
       layers.push({
@@ -176,17 +172,6 @@ export function applyPlan(base, plan, datasets = []) {
         style: { color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : QUAL[qi++ % QUAL.length], radius: 4.5, width: 2.2, opacity: 0.55 },
         label: { on: !!L.labelField, field: L.labelField || '', size: 10.5, bold: true },
         classify: planClassify(L),
-      });
-    } else if (L.osm && Array.isArray(L.osm.q) && L.osm.q.length) {
-      // محدِّداتُ Overpass مخصّصة — مقيّدةٌ بصيغةٍ آمنة: nwr/node/way["k"="v"] أو ~"regex"
-      const q = L.osm.q.filter((x) => /^(nwr|node|way|relation)(\["[\w:]+"(?:(=|~|!=)"[^"\n]{1,80}")?\]){1,3}$/.test(x)).slice(0, 4);
-      if (!q.length) continue;
-      const kind = ['point', 'line', 'polygon'].includes(L.kind) ? L.kind : 'point';
-      layers.push({
-        id: newId(), name: L.name || 'OSM', kind, visible: true, legend: true,
-        source: { type: 'osm', custom: { q, kind, asPoint: kind === 'point' } },
-        style: { color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : QUAL[qi++ % QUAL.length], radius: 4, width: 2, opacity: 0.55 },
-        label: { on: !!L.label, field: 'name', size: 10.5, bold: true }, classify: null,
       });
     }
   }
