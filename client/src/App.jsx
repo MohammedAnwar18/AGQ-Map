@@ -19,6 +19,7 @@ const PalNovaaForesightPage = React.lazy(() => import('./pages/PalNovaaForesight
 const PalNovaaEnginePage = React.lazy(() => import('./pages/PalNovaaEnginePage'));
 const PalNovaaDataBuilderPage = React.lazy(() => import('./pages/PalNovaaDataBuilderPage'));
 const PalNovaaEnginePricing = React.lazy(() => import('./pages/PalNovaaEnginePricing'));
+const PalNovaaEnginePrivacy = React.lazy(() => import('./pages/PalNovaaEnginePrivacy'));
 const PalNovaaEngineView = React.lazy(() => import('./pages/PalNovaaEngineView'));
 const PalNovaaPayments = React.lazy(() => import('./pages/PalNovaaPayments'));
 const PalNovaaCommunity = React.lazy(() => import('./pages/PalNovaaCommunity'));
@@ -235,6 +236,7 @@ function App() {
                                 <Route path="/palnovaa-engine" element={<ProtectedRoute><PalNovaaEnginePage /></ProtectedRoute>} />
                                 <Route path="/palnovaa-engine/data" element={<ProtectedRoute><PalNovaaDataBuilderPage /></ProtectedRoute>} />
                                 <Route path="/palnovaa-engine/pricing" element={<PalNovaaEnginePricing />} />
+                                <Route path="/palnovaa-engine/privacy" element={<PalNovaaEnginePrivacy />} />
                                 <Route path="/palnovaa-engine/payments" element={<AdminRoute><PalNovaaPayments /></AdminRoute>} />
                                 <Route path="/pricing" element={<Navigate to="/palnovaa-engine/pricing" replace />} />
                                 <Route path="/engine" element={<Navigate to="/palnovaa-engine" replace />} />

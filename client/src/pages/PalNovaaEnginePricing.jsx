@@ -355,7 +355,7 @@ export default function PalNovaaEnginePricing() {
                 <a href={`mailto:${info.contact}`} dir="ltr" style={{ color: 'var(--text-2)' }}>{info.contact}</a>.
                 {' '}بالدفع توافق على{' '}
                 <b style={{ cursor: 'pointer' }} onClick={() => navigate('/terms')}>شروط الخدمة</b>،{' '}
-                <b style={{ cursor: 'pointer' }} onClick={() => navigate('/privacy')}>سياسة الخصوصيّة</b>، و
+                <b style={{ cursor: 'pointer' }} onClick={() => navigate('/palnovaa-engine/privacy')}>سياسة الخصوصيّة</b>، و
                 {' '}<b style={{ cursor: 'pointer' }} onClick={() => navigate('/refund')}>سياسة الاسترداد</b>.
               </div>
             </div>
