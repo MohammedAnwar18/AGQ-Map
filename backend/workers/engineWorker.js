@@ -21,7 +21,7 @@ require(path.join(__dirname, '..', 'node_modules', 'dotenv')).config({ path: pro
 
 const jobs = require('../services/engineJobs');
 const engine = require('../routes/engine');
-const { runBuildPipeline, getAccount, ensureTable } = engine._build;
+const { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf } = engine._build;
 
 const CONCURRENCY = Math.max(1, parseInt(process.env.ENGINE_WORKER_CONCURRENCY, 10) || 8);
 const WORKER_ID = process.env.ENGINE_WORKER_ID || `${os.hostname()}-${process.pid}`;
@@ -66,8 +66,9 @@ async function runJob(job) {
         await ensureTable().catch(() => {});
         const metered = job.metered;
         const acct = metered ? await getAccount(job.ident).catch(() => null) : null;
-        if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
-            send({ type: 'error', reason: 'limit_reached', plan: acct.plan });
+        const gate = metered ? creditGate(acct, job.ident, job.payload || {}) : null;
+        if (gate) {
+            send({ type: 'error', reason: 'limit_reached', need: gate.need, plan: acct.plan, balance: balanceOf(acct) });
         } else {
             await runBuildPipeline(job.payload || {}, { ident: job.ident, metered, acct }, send);
         }

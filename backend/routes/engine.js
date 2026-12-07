@@ -341,6 +341,9 @@ function ensureTable() {
             await pool.query(`ALTER TABLE engine_accounts ADD COLUMN IF NOT EXISTS price_cents INTEGER;`);
             await pool.query(`ALTER TABLE engine_accounts ADD COLUMN IF NOT EXISTS currency TEXT;`);
             await pool.query(`ALTER TABLE engine_accounts ADD COLUMN IF NOT EXISTS last_sale_at TIMESTAMPTZ;`);
+            // الرصيدُ بالمشاريع والتعديلات (بدل التوكِنز) — credits_v NULL ⇒ يُهيَّأ عند أوّل getAccount
+            await pool.query(`ALTER TABLE engine_accounts ADD COLUMN IF NOT EXISTS proj_left INTEGER, ADD COLUMN IF NOT EXISTS proj_cap INTEGER,
+                ADD COLUMN IF NOT EXISTS edits_left INTEGER, ADD COLUMN IF NOT EXISTS edits_cap INTEGER, ADD COLUMN IF NOT EXISTS credits_v INTEGER;`);
             // مركز المستندات (مدوّنة + ملفّات/موارد يحرّرها الأدمن ويصل إليها المستخدمون)
             await pool.query(`
                 CREATE TABLE IF NOT EXISTS engine_docs (
@@ -443,13 +446,15 @@ const balanceOf = (a) => ({
     used_usd: +(((a.used_micro || 0) / 1e6).toFixed(4)),
     allowance_usd: +(((a.allowance_micro || 0) / 1e6).toFixed(4)),
     free_tokens: FREE_TOKENS,
+    projects_left: Math.max(0, Number(a.proj_left) || 0), projects_cap: Math.max(1, Number(a.proj_cap) || 0, Number(a.proj_left) || 0),
+    edits_left: Math.max(0, Number(a.edits_left) || 0), edits_cap: Math.max(1, Number(a.edits_cap) || 0, Number(a.edits_left) || 0),
     remaining_usd: +((Math.max(0, (a.allowance_micro || 0) - (a.used_micro || 0))) / 1e6).toFixed(4)
 });
 async function getAccount(ident) {
-    let r = await pool.query('SELECT plan, allowance_micro, used_micro, period_end FROM engine_accounts WHERE ident=$1', [ident]);
+    let r = await pool.query('SELECT plan, allowance_micro, used_micro, period_end, proj_left, proj_cap, edits_left, edits_cap, credits_v FROM engine_accounts WHERE ident=$1', [ident]);
     if (!r.rows.length) {
         await pool.query(`INSERT INTO engine_accounts (ident, plan, allowance_micro, used_micro) VALUES ($1,'free',$2,0) ON CONFLICT (ident) DO NOTHING`, [ident, FREE_MICRO]);
-        r = await pool.query('SELECT plan, allowance_micro, used_micro, period_end FROM engine_accounts WHERE ident=$1', [ident]);
+        r = await pool.query('SELECT plan, allowance_micro, used_micro, period_end, proj_left, proj_cap, edits_left, edits_cap, credits_v FROM engine_accounts WHERE ident=$1', [ident]);
     }
     let a = r.rows[0] || { plan: 'free', allowance_micro: FREE_MICRO, used_micro: 0, period_end: null };
     // BIGINT يعود من pg نصّاً: بلا تحويلٍ صريح تصير «84700» >= «1000000» صحيحةً (مقارنة نصوص) فيُحجب
@@ -460,12 +465,74 @@ async function getAccount(ident) {
         await pool.query(`UPDATE engine_accounts SET allowance_micro=$2, updated_at=now() WHERE ident=$1 AND plan='free'`, [ident, FREE_MICRO]);
         a = { ...a, allowance_micro: FREE_MICRO };
     }
-    // انتهاء اشتراك Pro → رجوعٌ لحصّة الخطّة المجانيّة
+    // انتهاء اشتراك Pro القديم (بالمدّة) → رجوعٌ للمجّانيّة؛ باقاتُ الرصيد الجديدة بلا مدّة (period_end NULL)
     if (a.plan === 'pro' && a.period_end && new Date(a.period_end).getTime() < Date.now()) {
         await pool.query(`UPDATE engine_accounts SET plan='free', allowance_micro=$2 WHERE ident=$1`, [ident, FREE_MICRO]);
         a = { ...a, plan: 'free', allowance_micro: FREE_MICRO };
     }
+    // تهيئةُ الرصيد مرّةً لكلّ حساب: مجّانيّ ٢/٤، وPro فعّالٌ قائمٌ ٦/١٨ (ويتحوّل لباقةٍ بلا انتهاء)
+    if (a.credits_v == null) {
+        const pro = a.plan === 'pro';
+        const P = pro ? CREDITS.pro.projects : CREDITS.free.projects, E = pro ? CREDITS.pro.edits : CREDITS.free.edits;
+        await pool.query(`UPDATE engine_accounts SET proj_left=$2, proj_cap=$2, edits_left=$3, edits_cap=$3, credits_v=1,
+                              period_end=CASE WHEN plan='pro' THEN NULL ELSE period_end END, updated_at=now() WHERE ident=$1 AND credits_v IS NULL`, [ident, P, E]);
+        a = { ...a, proj_left: P, proj_cap: P, edits_left: E, edits_cap: E, credits_v: 1, period_end: pro ? null : a.period_end };
+    }
     return a;
+}
+
+/* ============================ الرصيد بالمشاريع والتعديلات ============================
+   بدل التوكِنز: كلُّ بناءٍ جديدٍ ناجح = مشروع، وكلُّ تعديلٍ ناجحٍ على مشروعٍ قائم = تعديلٌ واحد.
+   التعديلاتُ رصيدٌ مشترك لكلّ المشاريع (١٨ قد تذهب كلُّها لمشروعٍ واحد أو تتوزّع).
+   الإصلاحُ الذاتيّ التلقائيّ (خطأ JavaScript يرصده المحرّك) مجّانيّ — حتى حدٍّ يوميّ يمنع استغلالَ صيغته.
+   الخصمُ بعد النجاح فقط: بناءٌ فشل لا يكلّف شيئاً. */
+const intEnv = (k, d) => Math.max(0, parseInt(process.env[k] || String(d), 10) || d);
+const CREDITS = {
+    free: { projects: intEnv('PALNOVAA_FREE_PROJECTS', 2), edits: intEnv('PALNOVAA_FREE_EDITS', 4) },
+    pro: { projects: intEnv('PALNOVAA_PRO_PROJECTS', 6), edits: intEnv('PALNOVAA_PRO_EDITS', 18) },
+    topup: { edits: intEnv('PALNOVAA_TOPUP_EDITS', 5), ils: Number(process.env.PALNOVAA_TOPUP_ILS || 7), maxPacks: 4 },
+};
+const HEAL_RE = /^التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "[\s\S]{0,700}"\. أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء\.$/;
+const HEAL_FREE_PER_DAY = 12;
+const healUse = new Map();   // ident → { day, n }
+function buildKind(b) {
+    const prompt = String((b && b.prompt) || '').trim();
+    const hasHtml = typeof b?.currentHtml === 'string' && b.currentHtml.trim().length > 0;
+    const hasFiles = b?.files && typeof b.files === 'object' && !Array.isArray(b.files) && Object.keys(b.files).length > 0;
+    const edit = hasHtml || hasFiles;
+    if (edit && HEAL_RE.test(prompt)) return 'heal';
+    return edit ? 'edit' : 'project';
+}
+function healAllowed(ident) {
+    const day = new Date().toISOString().slice(0, 10);
+    const u = healUse.get(ident);
+    return !u || u.day !== day || u.n < HEAL_FREE_PER_DAY;
+}
+function noteHeal(ident) {
+    const day = new Date().toISOString().slice(0, 10);
+    const u = healUse.get(ident);
+    healUse.set(ident, !u || u.day !== day ? { day, n: 1 } : { day, n: u.n + 1 });
+    if (healUse.size > 5000) healUse.clear();
+}
+/* ما الذي سيُخصَم؟ heal مجّانيّ ضمن الحدّ، وإلّا يُعامَل تعديلاً */
+const chargeOf = (ident, b) => { const k = buildKind(b); return k === 'heal' ? (healAllowed(ident) ? 'heal' : 'edit') : k; };
+/* فحصٌ قبل البناء: null = مسموح، وإلّا { reason:'limit_reached', need } */
+function creditGate(acct, ident, b) {
+    if (!acct) return null;
+    const c = chargeOf(ident, b);
+    if (c === 'project' && (Number(acct.proj_left) || 0) <= 0) return { reason: 'limit_reached', need: 'project' };
+    if (c === 'edit' && (Number(acct.edits_left) || 0) <= 0) return { reason: 'limit_reached', need: 'edit' };
+    return null;
+}
+/* الخصمُ بعد النجاح — ذرّيّ (WHERE >0) فلا يصير الرصيد سالباً مع بناءَين متزامنَين */
+async function chargeCredit(ident, acct, b) {
+    const c = chargeOf(ident, b);
+    if (c === 'heal') { noteHeal(ident); return; }
+    const col = c === 'project' ? 'proj_left' : 'edits_left';
+    try {
+        const r = await pool.query(`UPDATE engine_accounts SET ${col} = ${col} - 1, updated_at=now() WHERE ident=$1 AND ${col} > 0 RETURNING proj_left, edits_left`, [ident]);
+        if (r.rows[0] && acct) { acct.proj_left = r.rows[0].proj_left; acct.edits_left = r.rows[0].edits_left; }
+    } catch { /* */ }
 }
 async function addCost(ident, micro) { try { await pool.query('UPDATE engine_accounts SET used_micro = used_micro + $2, updated_at = now() WHERE ident=$1', [ident, micro]); } catch (e) { /* */ } }
 async function recordUsage(ident, usage) {
@@ -1609,7 +1676,7 @@ async function runBuildPipeline(b, ctx, send) {
         send({ type: 'audit', issues });
         send({ type: 'stage', id: 'preview' });
         let balance = null;
-        if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; balance = balanceOf(acct); }
+        if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; await chargeCredit(ident, acct, b); balance = balanceOf(acct); }
         await recordUsage(ident, usage);
         await insight.record({ kind: 'build', ok: true, ident, model: MODEL_NAME, slug: b.slug,
             mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
@@ -1655,8 +1722,9 @@ router.post('/generate-stream', optionalAuth, async (req, res) => {
         // الأدمن بلا حدود — التقنين للمستخدمين العاديّين على المفتاح المشترك
         const metered = !(req.user && req.user.role === 'admin');
         const acct = metered ? await getAccount(ident).catch(() => null) : null;
-        if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
-            send({ type: 'error', reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct) });
+        const gate = metered ? creditGate(acct, ident, b) : null;
+        if (gate) {
+            send({ type: 'error', reason: 'limit_reached', need: gate.need, plan: acct.plan, balance: balanceOf(acct) });
             return res.end();
         }
         // مقعدٌ في طابور البناء العادل (ينتظر دوره إن ازدحم، ويرى ترتيبه)
@@ -1704,8 +1772,9 @@ router.post('/jobs', optionalAuth, async (req, res) => {
         const ident = identOf(req);
         const metered = !(req.user && req.user.role === 'admin');
         const acct = metered ? await getAccount(ident).catch(() => null) : null;
-        if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
-            return res.json({ ok: false, reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct) });
+        const gate = metered ? creditGate(acct, ident, b) : null;
+        if (gate) {
+            return res.json({ ok: false, reason: 'limit_reached', need: gate.need, plan: acct.plan, balance: balanceOf(acct) });
         }
         // الحمولة نفسها التي يأخذها البثّ المباشر — بحدودها
         const payload = {
@@ -1795,8 +1864,9 @@ router.post('/generate', optionalAuth, async (req, res) => {
     // الأدمن بلا حدود — التقنين للمستخدمين العاديّين على المفتاح المشترك
     const metered = !(req.user && req.user.role === 'admin');
     let acct = metered ? await getAccount(ident).catch(() => null) : null;
-    if (metered && acct && (acct.used_micro || 0) >= (acct.allowance_micro || 0)) {
-        return res.json({ ok: false, reason: 'limit_reached', plan: acct.plan, balance: balanceOf(acct), model: MODEL_NAME });
+    const gate = metered ? creditGate(acct, ident, req.body || {}) : null;
+    if (gate) {
+        return res.json({ ok: false, reason: 'limit_reached', need: gate.need, plan: acct.plan, balance: balanceOf(acct), model: MODEL_NAME });
     }
     const slot = await buildQueue.acquire({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered });
     if (!slot.ok) return res.json({ ok: false, reason: 'queue_busy', message: `المحرّك مزدحمٌ الآن (ترتيبك ${slot.position || '—'} في الطابور). أعد المحاولة بعد دقيقة.`, model: MODEL_NAME });
@@ -1849,7 +1919,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
             if (!out.html || out.html.length < 60) { lastErr = 'no_html'; continue; }
             polishOut(out);
             let balance = null;
-            if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; balance = balanceOf(acct); }
+            if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; await chargeCredit(ident, acct, b); balance = balanceOf(acct); }
             await recordUsage(ident, usage);
             await insight.record({ kind: 'build', ok: true, ident, model: MODEL_NAME, slug: b.slug,
                 mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal2,
@@ -2791,6 +2861,8 @@ const PAY = {
     ils: Number(process.env.PALNOVAA_PRO_ILS || 25),
     usd: Number(process.env.PALNOVAA_PRO_USD_PRICE || 7),
     days: 30,
+    // باقةُ Pro لمرّةٍ واحدة (بلا اشتراكٍ شهريّ): مشاريع + تعديلات تُضاف للرصيد
+    pro: CREDITS.pro, topup: CREDITS.topup,
     contact: process.env.PALNOVAA_CONTACT_EMAIL || 'palnovaa.contact@gmail.com',
     methods: { reflect: 'Reflect', iburaq: 'iBuraq' },
 };
@@ -2814,6 +2886,7 @@ function ensurePay() {
                     created_at TIMESTAMPTZ DEFAULT now(),
                     decided_at TIMESTAMPTZ
                 );`);
+            await pool.query(`ALTER TABLE engine_pay_requests ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'pro', ADD COLUMN IF NOT EXISTS packs INTEGER NOT NULL DEFAULT 1`);
             await pool.query(`CREATE INDEX IF NOT EXISTS engine_pay_requests_ident_idx ON engine_pay_requests (ident, created_at DESC)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS engine_pay_requests_status_idx ON engine_pay_requests (status, created_at DESC)`);
         })().catch((e) => { payReady = null; throw e; });
@@ -2831,6 +2904,8 @@ const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ 
 const payRow = (r) => ({
     id: r.id, status: r.status, email: r.email, phone: r.phone, method: r.method,
     methodName: PAY.methods[r.method] || r.method, amountIls: Number(r.amount_ils), reference: r.reference || '',
+    kind: r.kind === 'topup' ? 'topup' : 'pro', packs: Number(r.packs) || 1,
+    edits: r.kind === 'topup' ? (Number(r.packs) || 1) * PAY.topup.edits : PAY.pro.edits, projects: r.kind === 'topup' ? 0 : PAY.pro.projects,
     createdAt: r.created_at, decidedAt: r.decided_at,
 });
 const mailShell = (title, body) => `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;background:#0E1114;font-family:Tahoma,Arial,sans-serif;direction:rtl;text-align:right">
@@ -2845,6 +2920,7 @@ const sendMailSafe = (opts) => { try { require('../utils/emailService').sendEmai
 // GET /api/engine/pay/info — بياناتُ التحويل العامّة (الرقم والسعر والطرق)
 router.get('/pay/info', (req, res) => {
     res.json({ ok: true, to: PAY.to, ils: PAY.ils, usd: PAY.usd, days: PAY.days, contact: PAY.contact,
+        free: CREDITS.free, pro: PAY.pro, topup: PAY.topup,
         methods: Object.entries(PAY.methods).map(([id, name]) => ({ id, name })) });
 });
 
@@ -2855,7 +2931,7 @@ router.get('/pay/mine', authenticateToken, async (req, res) => {
         const ident = identOf(req);
         const r = await pool.query('SELECT * FROM engine_pay_requests WHERE ident=$1 ORDER BY created_at DESC LIMIT 1', [ident]);
         const acct = await getAccount(ident);
-        return res.json({ ok: true, request: r.rows[0] ? payRow(r.rows[0]) : null, plan: acct.plan, periodEnd: acct.period_end || null });
+        return res.json({ ok: true, request: r.rows[0] ? payRow(r.rows[0]) : null, plan: acct.plan, periodEnd: acct.period_end || null, balance: balanceOf(acct) });
     } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
 });
 
@@ -2869,6 +2945,10 @@ router.post('/pay/request', authenticateToken, async (req, res) => {
         const phone = normPhone(req.body?.phone);
         const method = String(req.body?.method || '').toLowerCase();
         const reference = String(req.body?.reference || '').trim().slice(0, 80) || null;
+        const kind = req.body?.kind === 'topup' ? 'topup' : 'pro';
+        const packs = kind === 'topup' ? Math.min(PAY.topup.maxPacks, Math.max(1, parseInt(req.body?.packs, 10) || 1)) : 1;
+        const amount = kind === 'topup' ? packs * PAY.topup.ils : PAY.ils;
+        const what = kind === 'topup' ? `شحن ${packs * PAY.topup.edits} تعديلات` : `باقة Pro (${PAY.pro.projects} مشاريع · ${PAY.pro.edits} تعديلاً)`;
         if (!PAY_EMAIL_RE.test(email)) return res.status(400).json({ ok: false, reason: 'أدخل بريداً إلكترونيّاً صحيحاً' });
         if (!phone) return res.status(400).json({ ok: false, reason: 'أدخل رقم الهاتف الذي حوّلت منه بصيغة 05XXXXXXXX' });
         if (!Object.prototype.hasOwnProperty.call(PAY.methods, method)) return res.status(400).json({ ok: false, reason: 'اختر طريقة الدفع' });
@@ -2881,21 +2961,21 @@ router.post('/pay/request', authenticateToken, async (req, res) => {
         const pend = await pool.query(`SELECT id FROM engine_pay_requests WHERE ident=$1 AND status='pending' ORDER BY id DESC LIMIT 1`, [ident]);
         const row = pend.rows.length
             ? (await pool.query(
-                `UPDATE engine_pay_requests SET email=$2, phone=$3, method=$4, reference=$5, amount_ils=$6 WHERE id=$1 RETURNING *`,
-                [pend.rows[0].id, email, phone, method, reference, PAY.ils])).rows[0]
+                `UPDATE engine_pay_requests SET email=$2, phone=$3, method=$4, reference=$5, amount_ils=$6, kind=$7, packs=$8 WHERE id=$1 RETURNING *`,
+                [pend.rows[0].id, email, phone, method, reference, amount, kind, packs])).rows[0]
             : (await pool.query(
-                `INSERT INTO engine_pay_requests (ident, user_id, email, phone, method, amount_ils, reference) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-                [ident, userId, email, phone, method, PAY.ils, reference])).rows[0];
+                `INSERT INTO engine_pay_requests (ident, user_id, email, phone, method, amount_ils, reference, kind, packs) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+                [ident, userId, email, phone, method, amount, reference, kind, packs])).rows[0];
 
         // إشعارُ الأدمن — لا ينتظره الردّ ولا يُفشله
         sendMailSafe({
             to: PAY.contact, replyTo: email, fromName: 'PalNovaa Payments',
-            subject: `طلب اشتراك Pro — ${PAY.methods[method]} — ${phone}`,
-            text: `طلب #${row.id}\nالبريد: ${email}\nالرقم المحوِّل: ${phone}\nالطريقة: ${PAY.methods[method]}\nالمبلغ: ${PAY.ils}₪\nالمرجع: ${reference || '—'}\n\nطابِق التحويل ثمّ فعّل من: https://palnovaa.com/palnovaa-engine/payments`,
-            html: mailShell('طلب اشتراك Pro جديد', `
-                <p style="margin:0 0 6px">طلب <b>#${row.id}</b></p>
+            subject: `${what} — ${amount}₪ — ${PAY.methods[method]} — ${phone}`,
+            text: `طلب #${row.id} — ${what}\nالبريد: ${email}\nالرقم المحوِّل: ${phone}\nالطريقة: ${PAY.methods[method]}\nالمبلغ: ${amount}₪\nالمرجع: ${reference || '—'}\n\nطابِق التحويل ثمّ فعّل من: https://palnovaa.com/palnovaa-engine/payments`,
+            html: mailShell('طلب دفعٍ جديد', `
+                <p style="margin:0 0 6px">طلب <b>#${row.id}</b> — <b>${what}</b></p>
                 <p style="margin:0">البريد: <b dir="ltr">${escHtml(email)}</b><br>الرقم المحوِّل: <b dir="ltr">${phone}</b><br>
-                الطريقة: <b>${PAY.methods[method]}</b><br>المبلغ: <b>${PAY.ils}₪</b><br>المرجع: <b dir="ltr">${escHtml(reference || '—')}</b></p>
+                الطريقة: <b>${PAY.methods[method]}</b><br>المبلغ: <b>${amount}₪</b><br>المرجع: <b dir="ltr">${escHtml(reference || '—')}</b></p>
                 <p style="margin:18px 0 0"><a href="https://palnovaa.com/palnovaa-engine/payments" style="color:#E07B39">طابِق التحويل وفعِّل من إدارة الدفع ←</a></p>`),
         });
 
@@ -2908,7 +2988,7 @@ router.get('/admin/pay-requests', authenticateToken, isAdmin, async (req, res) =
     try {
         await ensurePay();
         const r = await pool.query(
-            `SELECT p.*, u.username, u.full_name, u.email AS user_email, a.plan, a.period_end
+            `SELECT p.*, u.username, u.full_name, u.email AS user_email, a.plan, a.period_end, a.proj_left, a.edits_left
              FROM engine_pay_requests p
              LEFT JOIN users u ON u.id = p.user_id
              LEFT JOIN engine_accounts a ON a.ident = p.ident
@@ -2918,6 +2998,7 @@ router.get('/admin/pay-requests', authenticateToken, isAdmin, async (req, res) =
             ...payRow(x), userId: x.user_id, name: x.full_name || x.username || null, accountEmail: x.user_email || null,
             proActive: x.plan === 'pro' && (!x.period_end || new Date(x.period_end).getTime() > now), periodEnd: x.period_end || null,
             adminNote: x.admin_note || '',
+            credits: x.proj_left == null ? null : { projects: x.proj_left, edits: x.edits_left },
         }));
         return res.json({ ok: true, pending: rows.filter((x) => x.status === 'pending').length, rows });
     } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
@@ -2932,29 +3013,33 @@ router.post('/admin/pay-requests/:id/approve', authenticateToken, isAdmin, async
         const p = (await client.query(`SELECT * FROM engine_pay_requests WHERE id=$1 FOR UPDATE`, [req.params.id])).rows[0];
         if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, reason: 'الطلب غير موجود' }); }
         if (p.status === 'approved') { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, reason: 'فُعِّل هذا الطلب من قبل' }); }
-        const cur = (await client.query('SELECT plan, period_end FROM engine_accounts WHERE ident=$1', [p.ident])).rows[0];
-        const base = cur && cur.plan === 'pro' && cur.period_end && new Date(cur.period_end).getTime() > Date.now()
-            ? new Date(cur.period_end).getTime() : Date.now();
-        const periodEnd = new Date(base + PAY.days * 86400000).toISOString();
+        /* الباقاتُ تُضاف فوق الرصيد الحاليّ ولا تنتهي بمدّة. Pro: +مشاريع +تعديلات، الشحن: +تعديلات.
+           الحسابُ يُهيَّأ أوّلاً (getAccount خارج المعاملة آمن: يكتب credits_v مرّةً واحدة فقط). */
+        await getAccount(p.ident);
+        const isTop = p.kind === 'topup';
+        const addP = isTop ? 0 : PAY.pro.projects, addE = isTop ? (Number(p.packs) || 1) * PAY.topup.edits : PAY.pro.edits;
         await client.query(
-            `INSERT INTO engine_accounts (ident, plan, allowance_micro, used_micro, period_end, email, provider, price_cents, currency, last_sale_at, updated_at)
-             VALUES ($1,'pro',$2,0,$3,$4,$5,$6,'ILS',now(),now())
-             ON CONFLICT (ident) DO UPDATE SET plan='pro', allowance_micro=$2, used_micro=0, period_end=$3, email=COALESCE($4, engine_accounts.email),
-                 provider=$5, price_cents=$6, currency='ILS', last_sale_at=now(), updated_at=now()`,
-            [p.ident, PRO_MICRO, periodEnd, p.email, p.method, Math.round(Number(p.amount_ils) * 100)]);
+            `UPDATE engine_accounts SET
+                 plan = CASE WHEN $2 THEN plan ELSE 'pro' END, period_end = CASE WHEN $2 THEN period_end ELSE NULL END,
+                 allowance_micro = CASE WHEN $2 THEN allowance_micro ELSE $3 END,
+                 proj_left = COALESCE(proj_left,0) + $4, proj_cap = GREATEST(COALESCE(proj_left,0) + $4, 1),
+                 edits_left = COALESCE(edits_left,0) + $5, edits_cap = GREATEST(COALESCE(edits_left,0) + $5, 1),
+                 email = COALESCE($6, email), provider=$7, price_cents=$8, currency='ILS', last_sale_at=now(), updated_at=now()
+             WHERE ident=$1`,
+            [p.ident, isTop, PRO_MICRO, addP, addE, p.email, p.method, Math.round(Number(p.amount_ils) * 100)]);
         await client.query(`UPDATE engine_pay_requests SET status='approved', decided_at=now(), admin_note=$2 WHERE id=$1`,
             [p.id, String(req.body?.note || '').slice(0, 300) || null]);
         await client.query('COMMIT');
 
-        const until = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(periodEnd));
+        const what = isTop ? `${addE} تعديلات إضافيّة` : `باقة Pro: ${addP} مشاريع و${addE} تعديلاً`;
         sendMailSafe({
             to: p.email, fromName: 'PalNovaa Engine', replyTo: PAY.contact,
-            subject: 'تمّ تفعيل خطّة Pro على حسابك — PalNovaa Engine',
-            text: `تمّ تفعيل خطّة Pro على حسابك حتى ${until}.\nابدأ البناء: https://palnovaa.com/palnovaa-engine`,
-            html: mailShell('تمّ تفعيل خطّة Pro', `<p style="margin:0">شكراً لاشتراكك. خطّة <b>Pro</b> فعّالةٌ على حسابك حتى <b>${until}</b>.</p>
+            subject: isTop ? 'أُضيفت التعديلات إلى رصيدك — PalNovaa Engine' : 'تمّ تفعيل باقة Pro على حسابك — PalNovaa Engine',
+            text: `أُضيف إلى رصيدك: ${what}.\nابدأ البناء: https://palnovaa.com/palnovaa-engine`,
+            html: mailShell(isTop ? 'أُضيفت التعديلات إلى رصيدك' : 'تمّ تفعيل باقة Pro', `<p style="margin:0">شكراً لك. أُضيف إلى رصيدك: <b>${what}</b>.</p>
                 <p style="margin:18px 0 0"><a href="https://palnovaa.com/palnovaa-engine" style="display:inline-block;background:#E07B39;color:#1A0D04;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:700">ابدأ البناء</a></p>`),
         });
-        return res.json({ ok: true, periodEnd });
+        return res.json({ ok: true, added: { projects: addP, edits: addE } });
     } catch (err) {
         try { await client.query('ROLLBACK'); } catch { /* */ }
         return res.status(500).json({ ok: false, reason: String(err.message || 'error') });
@@ -3140,5 +3225,5 @@ router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
 router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
-router._build = { runBuildPipeline, getAccount, ensureTable, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
+router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
 module.exports = router;

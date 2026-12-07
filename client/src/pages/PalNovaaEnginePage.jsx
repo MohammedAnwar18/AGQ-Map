@@ -8,6 +8,7 @@ import './PalNovaaEngine.css';
 import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
 import StyleStudio, { readStyle, applyStyle } from './engine/StyleStudio';
 import NasaModal from './engine/NasaModal';
+import { creditsOf, CreditMeter, CreditAlert, projTxt, editsTxt } from './engine/Credits';
 // استوديو الخرائط الثابتة يُحمَّل عند الطلب فقط (MapLibre + jsPDF ثقيلان)
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
@@ -149,13 +150,11 @@ export default function PalNovaaEnginePage() {
     } catch { showToast('تعذّر الاتصال بالخادم'); }
     setSavingProf(false);
   };
-  /* عدّاد التوكينز — الحساب المجّانيّ: الميزانيّة يحدّدها الخادم (free_tokens)، و60 ألفاً قبل وصولها */
-  const FREE_TOKENS = Number(balance?.free_tokens) || 60000;
-  const tokMeter = balance ? (() => {
-    const pro = balance.plan === 'pro';
-    const frac = balance.allowance_usd > 0 ? Math.min(1, (balance.used_usd || 0) / balance.allowance_usd) : 0;
-    return { pro, frac, used: Math.round(frac * FREE_TOKENS), budget: FREE_TOKENS, usd: balance.used_usd || 0 };
-  })() : null;
+  /* الرصيد: مشاريع + تعديلات (من الخادم) — والتنبيهُ فوق بار الطلب قابلٌ للإخفاء في الجلسة */
+  const credits = creditsOf(balance);
+  const [crHide, setCrHide] = useState({ edit: false, project: false });
+  const goTopup = () => navigate('/palnovaa-engine/pricing?buy=topup');
+  const goPro = () => navigate('/palnovaa-engine/pricing?buy=pro');
   const BG_PRESETS = [
     { k: '', c: '#0A0B0D', n: 'افتراضيّ' },
     { k: '#0E1116', c: '#0E1116', n: 'رماديّ داكن' },
@@ -682,10 +681,10 @@ export default function PalNovaaEnginePage() {
     setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, state: 'error' } : x)));
     setMessages((m) => [...m, { id: `e${bId}${Math.random().toString(36).slice(2, 5)}`, role: 'err', text }]);
   };
-  const finishLimit = (bId, bal, plan) => {
+  const finishLimit = (bId, bal, plan, need) => {
     if (bal) setBalance(bal);
     setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, state: 'error' } : x)));
-    setMessages((m) => [...m, { id: `up${bId}`, role: 'ai', kind: 'upgrade', plan: plan || bal?.plan }]);
+    setMessages((m) => [...m, { id: `up${bId}`, role: 'ai', kind: 'upgrade', plan: plan || bal?.plan, need: need || 'edit' }]);
   };
 
   const scheduleStreamFlush = (txt) => {
@@ -734,7 +733,7 @@ export default function PalNovaaEnginePage() {
       else if (ev.type === 'done') { clearTimeout(timerRef.current); setStreamCode(acc); finishSuccess(ev, isEdit, bId); return true; }
       else if (ev.type === 'error') {
         clearTimeout(timerRef.current);
-        if (ev.reason === 'limit_reached') finishLimit(bId, ev.balance, ev.plan);
+        if (ev.reason === 'limit_reached') finishLimit(bId, ev.balance, ev.plan, ev.need);
         else if (ev.reason === 'cancelled') finishError('أُلغي البناء.', isEdit, bId);
         else finishError(ev.reason === 'missing_key' ? '__missing' : (ev.message || ev.reason || 'تعذّر التوليد.'), isEdit, bId);
         return true;
@@ -808,7 +807,7 @@ export default function PalNovaaEnginePage() {
     try {
       const d = await jpost('/engine/generate', body);
       if (d?.ok && d.html) finishSuccess(d, isEdit, bId);
-      else if (d?.reason === 'limit_reached') finishLimit(bId, d.balance, d.plan);
+      else if (d?.reason === 'limit_reached') finishLimit(bId, d.balance, d.plan, d.need);
       else finishError(d?.reason === 'missing_key' ? '__missing' : (d?.message || d?.reason || 'تعذّر التوليد.'), isEdit, bId);
     } catch { finishError('خطأ في الاتصال بالخادم. جرّب مجدّداً.', isEdit, bId); }
   };
@@ -848,7 +847,7 @@ export default function PalNovaaEnginePage() {
         try { localStorage.setItem(JOB_LS, JSON.stringify({ id: j.id, title: rawText.trim().slice(0, 80), at: Date.now() })); } catch { /* */ }
         await jobStream(j.id, bId, isEdit);
       } else if (j && j.ok === false && j.reason === 'limit_reached') {
-        finishLimit(bId, j.balance, j.plan);
+        finishLimit(bId, j.balance, j.plan, j.need);
       } else {
         const handled = await tryStream(body, bId, isEdit);
         if (!handled) await nonStream(body, bId, isEdit);
@@ -1693,9 +1692,9 @@ export default function PalNovaaEnginePage() {
       <p>والخرائطُ الأساسيّة: OpenStreetMap، وصورُ Esri العالميّة، وصورُ Google الفضائيّة. حقوقُ كلِّ مصدرٍ تظهر على الخريطة تلقائيّاً.</p>
     </>) },
 
-    { id: 'quota', t: 'الحصّةُ والخطط', body: (<>
-      <p>الخطّةُ المجّانيّة تمنحك <b>{nfmt(FREE_TOKENS)} رمزٍ</b> لكلّ دورة، وتكفي لبناء عدّة تطبيقاتٍ مرتّبة. ترى ما استُهلك منها في صفحة <b>الإعدادات</b> وفي مؤشّرات مساحة البدء.</p>
-      <p>خطّةُ <b>Pro</b> بـ<b>25₪</b> شهريّاً تفتح حصّةً أكبر. التفاصيلُ والترقيةُ في صفحة الأسعار.</p>
+    { id: 'quota', t: 'الرصيدُ والخطط', body: (<>
+      <p>الرصيد بالمشاريع والتعديلات: كلُّ بناءٍ جديدٍ ناجح يُحسب <b>مشروعاً</b>، وكلُّ طلبٍ ناجحٍ على مشروعٍ قائم يُحسب <b>تعديلاً</b>. التعديلاتُ رصيدٌ مشتركٌ لكلّ مشاريعك.</p>
+      <p>الخطّةُ المجّانيّة: <b>مشروعان و4 تعديلات</b>. باقةُ <b>Pro</b> بـ<b>25₪</b> دفعةً واحدة: <b>6 مشاريع و18 تعديلاً</b>، وتشحن التعديلات متى شئت: <b>5 تعديلات بـ7₪</b>. الإصلاحُ التلقائيّ للأخطاء والبناءُ الفاشل لا يُخصمان. ترى رصيدك في <b>الإعدادات</b> وفي مساحة البدء.</p>
     </>) },
   ];
 
@@ -1807,9 +1806,7 @@ export default function PalNovaaEnginePage() {
             <div className="avatar">{avatarUrl ? <img src={avatarUrl} alt="" /> : avInitials}</div>
             <div className="who">
               <b>{displayName || 'PalNovaa 1.0'}{balance && <span className={`plan-badge ${balance.plan === 'pro' ? 'pro' : ''}`}>{balance.plan === 'pro' ? 'Pro' : 'مجّاني'}</span>}</b>
-              {tokMeter && !tokMeter.pro
-                ? <span className="foot-meter" title={`استُهلك ${tokMeter.used.toLocaleString('en')} من ${FREE_TOKENS.toLocaleString('en')} توكن`}><i style={{ width: `${Math.max(3, Math.round(tokMeter.frac * 100))}%` }} /></span>
-                : <small>{balance ? (balance.plan === 'pro' ? 'خطّة Pro — غير محدودة' : 'الخطّة المجّانيّة') : 'المحرّك الذكيّ'}</small>}
+              {credits ? <CreditMeter credits={credits} variant="foot" /> : <small>المحرّك الذكيّ</small>}
             </div>
             <span className="foot-gear">{NAVI.gear}</span>
           </button>
@@ -1888,6 +1885,7 @@ export default function PalNovaaEnginePage() {
                   <h1 className="hero">ماذا نبني اليوم؟</h1>
                 </div>
 
+                {!crHide.project && <CreditAlert credits={credits} scope="project" onUpgrade={goPro} onDismiss={() => setCrHide((h) => ({ ...h, project: true }))} />}
                 <div className="composer">
                   <div className="cmp-head">
                     <span className="cmp-file"><i />وصف المشروع</span>
@@ -1933,7 +1931,7 @@ export default function PalNovaaEnginePage() {
                   <div className="hm-stat">
                     <div className="hs-top"><span>الخطّة</span>{Ico.cube}</div>
                     <b className="hs-plan">{balance ? (balance.plan === 'pro' ? 'Pro' : 'مجّاني') : '—'}</b>
-                    {tokMeter && !tokMeter.pro && <span className="hs-meter" title={`استُهلك ${nfmt(tokMeter.used)} من ${nfmt(FREE_TOKENS)} توكن`}><i style={{ width: `${Math.max(3, Math.round(tokMeter.frac * 100))}%` }} /></span>}
+                    <CreditMeter credits={credits} variant="stat" />
                   </div>
                 </div>
 
@@ -2190,17 +2188,9 @@ export default function PalNovaaEnginePage() {
                 </div>
 
                 <div className="sp-sec">
-                  <div className="sp-lbl"><b>{NAVI.gauge}<span>الاستهلاك</span></b><small>ما صُرف من حصّتك هذه الدورة.</small></div>
+                  <div className="sp-lbl"><b>{NAVI.gauge}<span>الرصيد</span></b><small>مشاريعك الجديدة وتعديلاتك المتبقّية — لا تنتهي بمدّة.</small></div>
                   <div className="sp-card">
-                    {tokMeter ? (tokMeter.pro ? (<>
-                      <div className="sp-usetop"><b>خطّة Pro</b><span className="plan-badge pro">Pro</span></div>
-                      <div className="sp-track"><i style={{ width: `${Math.round(tokMeter.frac * 100)}%` }} /></div>
-                      <p className="sp-note">استهلاكٌ غير محدود — هذا الخطّ يبيّن ما صُرف هذه الدورة.</p>
-                    </>) : (<>
-                      <div className="sp-usetop"><b>{nfmt(tokMeter.used)}<span> / {nfmt(FREE_TOKENS)} توكن</span></b><span className="sp-pct">{Math.round(tokMeter.frac * 100)}%</span></div>
-                      <div className="sp-track"><i className={tokMeter.frac > 0.85 ? 'hot' : ''} style={{ width: `${Math.round(tokMeter.frac * 100)}%` }} /></div>
-                      <p className="sp-note">ميزانيّة الخطّة المجّانيّة — تكفي لبناء عدّة تطبيقاتٍ مرتّبة. عند النفاد تُتاح الترقية إلى Pro.</p>
-                    </>)) : <p className="sp-note">يُحمَّل الرصيد…</p>}
+                    {credits ? <CreditMeter credits={credits} variant="full" onTopup={goTopup} onUpgrade={goPro} /> : <p className="sp-note">يُحمَّل الرصيد…</p>}
                   </div>
                 </div>
 
@@ -2283,9 +2273,14 @@ export default function PalNovaaEnginePage() {
                     <div className="msg-ai fade-in" key={m.id}>
                       <div className="ai-av">{Ico.cube}</div>
                       <div className="body">
-                        <p>استنفدتَ حصّتك المجّانيّة لهذه الفترة. للمتابعة اشترك في <b>Pro</b> بـ<b>25₪</b> شهريّاً وتفتح حصّةً أكبر، أو أضِف مفتاحك الخاصّ.</p>
+                        {m.need === 'project'
+                          ? <p>استخدمتَ كلَّ مشاريعك الجديدة. باقة <b>Pro</b> تضيف <b>6 مشاريع و18 تعديلاً</b> بـ<b>25₪</b> دفعةً واحدة — بلا اشتراكٍ شهريّ. ومشاريعُك الحاليّة تبقى قابلةً للتعديل من رصيدك.</p>
+                          : <p>نفد رصيد التعديلات. اشحن <b>5 تعديلات بـ7₪</b> وتكمل من حيث توقّفت — الرصيدُ مشتركٌ لكلّ مشاريعك.</p>}
                         <div className="suggests">
-                          <button className="suggest" style={{ borderColor: 'var(--accent-line)', color: 'var(--accent-2)' }} onClick={() => navigate('/palnovaa-engine/pricing')}>اشترك في Pro — 25₪</button>
+                          {m.need === 'project'
+                            ? <button className="suggest" style={{ borderColor: 'var(--accent-line)', color: 'var(--accent-2)' }} onClick={goPro}>{m.plan === 'pro' ? 'باقة Pro جديدة — 25₪' : 'ترقية إلى Pro — 25₪'}</button>
+                            : <button className="suggest" style={{ borderColor: 'var(--accent-line)', color: 'var(--accent-2)' }} onClick={goTopup}>اشحن 5 تعديلات — 7₪</button>}
+                          {m.need !== 'project' && m.plan !== 'pro' && <button className="suggest" onClick={goPro}>أو Pro: 6 مشاريع و18 تعديلاً — 25₪</button>}
                         </div>
                       </div>
                     </div>
@@ -2395,6 +2390,7 @@ export default function PalNovaaEnginePage() {
               </div>
               ) : (
               <div className="chat-composer">
+                {!crHide.edit && <CreditAlert credits={credits} scope="edit" onTopup={goTopup} onDismiss={() => setCrHide((h) => ({ ...h, edit: true }))} />}
                 <div className="composer">
                   <textarea ref={chatTaRef} value={prompt2} maxLength={4000} placeholder={narrow ? 'اطلب تعديلاً… مثلاً: غيّر الألوان' : 'اطلب تعديلاً: أضِف مخطّطاً، غيّر الألوان، أضِف جدولاً، صدّر PDF…'}
                     onChange={(e) => setPrompt2(e.target.value)}
@@ -3057,7 +3053,7 @@ export default function PalNovaaEnginePage() {
             <div className="pnw-media"><img src="/engine-welcome.png" alt="PalNovaa Engine 1.0" /></div>
             <div className="pnw-body">
               <h2 className="pnw-title">تستخدم الآن نموذج <span>PalNovaa Engine 1.0</span></h2>
-              <p className="pnw-sub">ولديك رصيد بناءٍ بقيمة <b>{Math.round(FREE_TOKENS / 1000)} ألف توكِن</b> — ابدأ ببناء أوّل تطبيقٍ لك الآن.</p>
+              <p className="pnw-sub">ولديك رصيدٌ مجّانيّ: <b>{credits ? `${projTxt(credits.pC)} و${editsTxt(credits.eC)}` : 'مشروعان و4 تعديلات'}</b> — ابدأ ببناء أوّل تطبيقٍ لك الآن.</p>
               <button className="pnw-cta" onClick={closeWelcome}>لنبدأ البناء</button>
             </div>
           </div>

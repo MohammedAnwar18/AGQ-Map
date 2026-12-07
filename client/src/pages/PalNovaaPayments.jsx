@@ -40,7 +40,8 @@ export default function PalNovaaPayments() {
   const act = async (x, kind) => {
     let body = {};
     if (kind === 'approve') {
-      if (!window.confirm(`تفعيل Pro لـ ${x.email}؟\nتأكّد أنّ تحويل ${x.amountIls}₪ وصل من الرقم ${x.phone} عبر ${x.methodName}.`)) return;
+      const what = x.kind === 'topup' ? `شحن ${x.edits} تعديلات` : `باقة Pro (${x.projects} مشاريع · ${x.edits} تعديلاً)`;
+      if (!window.confirm(`إضافة ${what} لـ ${x.email}؟\nتأكّد أنّ تحويل ${x.amountIls}₪ وصل من الرقم ${x.phone} عبر ${x.methodName}.`)) return;
     } else {
       const reason = window.prompt('سبب الرفض (يصل للمشترك في البريد — اختياريّ):', 'لم يصلنا تحويلٌ من هذا الرقم.');
       if (reason === null) return;
@@ -129,6 +130,7 @@ export default function PalNovaaPayments() {
                       <div className="preq-main">
                         <div><small>الرقم المحوِّل</small><b className="big" dir="ltr">{x.phone}</b></div>
                         <div><small>البريد</small><b dir="ltr" title={x.email}>{x.email}</b></div>
+                        <div><small>الطلب</small><b><span className={`pay-kind ${x.kind}`}>{x.kind === 'topup' ? `شحن +${x.edits} تعديلات` : `Pro · ${x.projects} مشاريع + ${x.edits} تعديلاً`}</span></b></div>
                         <div><small>الطريقة · المبلغ</small><b>{x.methodName} · {x.amountIls}₪</b></div>
                         <div><small>الحالة</small><b><span className={`pay-badge ${cls}`}>{label}</span></b></div>
                       </div>
@@ -136,7 +138,7 @@ export default function PalNovaaPayments() {
                         {x.status === 'pending' ? (
                           <>
                             <button className="btn no" disabled={acting === x.id} onClick={() => act(x, 'reject')}>رفض</button>
-                            <button className="btn ok" disabled={acting === x.id} onClick={() => act(x, 'approve')}>{acting === x.id ? '…' : 'تفعيل Pro'}</button>
+                            <button className="btn ok" disabled={acting === x.id} onClick={() => act(x, 'approve')}>{acting === x.id ? '…' : (x.kind === 'topup' ? 'إضافة التعديلات' : 'تفعيل Pro')}</button>
                           </>
                         ) : x.status === 'rejected' ? (
                           <button className="btn" disabled={acting === x.id} onClick={() => act(x, 'approve')}>تفعيل رغم ذلك</button>
@@ -147,7 +149,7 @@ export default function PalNovaaPayments() {
                         <span>الحساب: {x.name || '—'}{x.userId ? ` (#${x.userId})` : ''}</span>
                         {mismatch && <span className="warn">بريد الحساب مختلف: <span dir="ltr">{x.accountEmail}</span></span>}
                         {x.reference && <span>رقم العمليّة: <span dir="ltr">{x.reference}</span></span>}
-                        <span>{x.proActive ? `Pro فعّال حتى ${fmtDate(x.periodEnd)}` : 'الخطّة الحاليّة: مجانيّة'}</span>
+                        <span>{x.proActive ? 'الخطّة: Pro' : 'الخطّة: مجانيّة'}{x.credits ? ` · الرصيد الآن: ${x.credits.projects} مشاريع، ${x.credits.edits} تعديلات` : ''}</span>
                         {x.decidedAt && <span>حُسم {fmtDate(x.decidedAt)}{x.adminNote ? ` — ${x.adminNote}` : ''}</span>}
                       </div>
                     </div>
