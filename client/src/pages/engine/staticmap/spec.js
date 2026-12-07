@@ -89,6 +89,28 @@ export function heuristicPlan(prompt) {
   };
 }
 
+/* ---------- التصنيف بالألوان ----------
+   المخطِّط يعطي الحقل (وألواناً اختياريّة لكلّ قيمة)؛ الفئاتُ الفعليّة تُبنى بعد جلب البيانات من قيمها الحقيقيّة. */
+const planClassify = (L) => (L.classifyField && /^[\w\u0600-\u06FF :.-]{1,80}$/.test(L.classifyField)
+  ? { field: L.classifyField, classes: [], colors: L.classColors && typeof L.classColors === 'object' ? L.classColors : null } : null);
+// ألوانٌ معياريّة لتصنيف أوسلو (كما في الخرائط الرسميّة): أ أخضر، ب أصفر/برتقاليّ، ج أحمر
+const ABC_COLORS = [[/(^|\s)(أ|a)$|area a|منطقة أ|منطقة ا$/i, '#2e7d32'], [/(^|\s)(ب|b)$|area b|منطقة ب/i, '#f9a825'], [/(^|\s)(ج|c)$|area c|منطقة ج/i, '#c62828'],
+  [/h1/i, '#6a1b9a'], [/h2/i, '#ad1457'], [/محميّ|محمي|reserve/i, '#00897b']];
+export function fillClasses(ly, fc) {
+  if (!ly.classify?.field || ly.classify.classes?.length) return null;
+  const f = ly.classify.field;
+  const cnt = new Map();
+  for (const x of fc.features || []) { const v = x.properties?.[f]; if (v == null || v === '') continue; cnt.set(String(v), (cnt.get(String(v)) || 0) + 1); }
+  const vals = [...cnt.keys()].sort((a, b) => a.localeCompare(b, 'ar')).slice(0, 12);
+  const given = ly.classify.colors || {};
+  return vals.map((v, i) => {
+    const g = Object.entries(given).find(([k]) => String(k).trim() === v.trim());
+    const abc = ABC_COLORS.find(([re]) => re.test(v.trim()));
+    const c = g && /^#[0-9a-f]{6}$/i.test(g[1]) ? g[1] : abc ? abc[1] : QUAL[i % QUAL.length];
+    return { value: v, label: v, color: c };
+  });
+}
+
 /* ---------- دمجُ المخطّط في المواصفة ---------- */
 export function applyPlan(base, plan, datasets = []) {
   const lang = plan.lang === 'en' ? 'en' : 'ar';
@@ -135,7 +157,7 @@ export function applyPlan(base, plan, datasets = []) {
         id: newId(), name: L.name || L.pn, kind, visible: true, legend: true,
         source: { type: 'pn', slug: L.pn },
         style: { color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : QUAL[qi++ % QUAL.length], radius: 4, width: 1.6, opacity: 0.7, strokeWidth: 0.5 },
-        label: { on: !!L.label, field: L.labelField || 'name', size: 9.5, bold: true }, classify: null,
+        label: { on: !!L.label, field: L.labelField || 'name', size: 9.5, bold: true }, classify: planClassify(L),
       });
     } else if (L.dataset) {
       const d = datasets.find((x) => x.slug === L.dataset);
@@ -145,7 +167,7 @@ export function applyPlan(base, plan, datasets = []) {
         source: { type: 'dataset', slug: d.slug },
         style: { color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : QUAL[qi++ % QUAL.length], radius: 4.5, width: 2.2, opacity: 0.55 },
         label: { on: !!L.labelField, field: L.labelField || '', size: 10.5, bold: true },
-        classify: L.classifyField ? { field: L.classifyField, classes: [] } : null,
+        classify: planClassify(L),
       });
     } else if (L.osm && Array.isArray(L.osm.q) && L.osm.q.length) {
       // محدِّداتُ Overpass مخصّصة — مقيّدةٌ بصيغةٍ آمنة: nwr/node/way["k"="v"] أو ~"regex"

@@ -8,7 +8,7 @@ import {
 } from './carto';
 import { PRESETS, loadMapLibre, loadProj4, geocode, countryOutline, fetchOSM, fetchOMTPoints, fetchDataset, fetchPNArea, fetchPNLayer, ZONE_AR, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
 import { clipToAOI, aoiPolygon } from './clip';
-import { defaultSpec, applyPlan, heuristicPlan, layerFromPreset, newId } from './spec';
+import { defaultSpec, applyPlan, heuristicPlan, layerFromPreset, newId, fillClasses } from './spec';
 import './StaticMapStudio.css';
 
 const LS_KEY = 'pne_static_map_v1';
@@ -150,6 +150,9 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
             setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t) t.kind = kind; return s; });
           }
           if (ly.tileMode) setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t) t.tileMode = false; return s; });
+          // «كلّ فئةٍ بلون»: الفئاتُ من القيم الفعليّة للبيانات (بألوان المخطِّط أو المعياريّة)
+          const cls = fillClasses(ly, fc);
+          if (cls && cls.length) setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t && t.classify) t.classify.classes = cls; return s; });
           setLayerData((d) => ({ ...d, [ly.id]: fc }));
           setStatus((st) => ({ ...st, [ly.id]: { state: 'ok', n: fc.features.length } }));
         } catch (e) {
