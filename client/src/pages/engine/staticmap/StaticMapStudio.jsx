@@ -98,9 +98,10 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
         try {
           const a = await fetchPNArea(spec.aoi.pn);
           if (!alive) return;
-          const nm = a.zone ? `${a.name} — ${spec.lang === 'en' ? a.zoneName : ZONE_AR[a.zone]}` : a.name;
+          const base = spec.aoi.pn.name || a.name;          // «محافظة الخليل» بالعربيّة لا «Hebron»
+          const nm = a.zone ? `${base} — ${spec.lang === 'en' ? a.zoneName : ZONE_AR[a.zone]}` : base;
           setSpec((s) => {
-            s.aoi.pn = { ...s.aoi.pn, id: a.id, name: a.name };
+            s.aoi.pn = { ...s.aoi.pn, id: a.id, name: base };
             s.aoi.name = nm; s.aoi.geojson = a.geometry; s.aoi.bbox = a.bbox;
             if (!s.aoi.legend) s.aoi.legend = spec.lang === 'en' ? `${nm} boundary` : `حدود ${nm}`;
             return s;
@@ -151,7 +152,8 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
           if (ly.tileMode) setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t) t.tileMode = false; return s; });
           // «كلّ فئةٍ بلون»: الفئاتُ من القيم الفعليّة للبيانات (بألوان المخطِّط أو المعياريّة)
           const cls = fillClasses(ly, fc);
-          if (cls && cls.length) setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t && t.classify) t.classify.classes = cls; return s; });
+          if (cls && cls.length > 1) setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t && t.classify) t.classify.classes = cls; return s; });
+          else if (cls) setSpec((s) => { const t = s.layers.find((x) => x.id === ly.id); if (t) t.classify = null; return s; });   // فئةٌ واحدة ⇒ لونٌ واحد
           setLayerData((d) => ({ ...d, [ly.id]: fc }));
           setStatus((st) => ({ ...st, [ly.id]: { state: 'ok', n: fc.features.length } }));
         } catch (e) {

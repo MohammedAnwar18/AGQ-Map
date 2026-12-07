@@ -197,12 +197,37 @@ const areaSql = (ap, zp) => zp
 const arNorm = (x) => String(x || '').normalize('NFKC').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآٱ]/g, 'ا')
     .replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\u0600-\u06FFa-z0-9\s]/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 let bnames = { at: 0, rows: null };
+/* المحافظات مخزّنةٌ بأسماءٍ إنجليزيّة فقط (Hebron…) ⇒ «محافظة الخليل» لا تطابق نصّيّاً، وكانت «الخليل» تذهب لحدود
+   البلديّة (الأصغر). نترجم الاسم ونأخذ مضلّع المحافظة من طبقة الحدود متى سبقته كلمةُ «محافظة». */
+const GOV_AR = [
+    [/رام\s*الله(\s*و\s*البيره)?|البيره/, 'Ramallah & Al Bireh', 'رام الله والبيرة'], [/الخليل/, 'Hebron', 'الخليل'], [/بيت\s*لحم/, 'Bethlehem', 'بيت لحم'],
+    [/سلفيت/, 'Salfit', 'سلفيت'], [/قلقيليه/, 'Qalqiliya', 'قلقيلية'], [/طولكرم/, 'Tulkarm', 'طولكرم'], [/القدس/, 'Jerusalem', 'القدس'],
+    [/نابلس/, 'Nablus', 'نابلس'], [/اريحا(\s*و\s*الاغوار)?/, 'Jericho', 'أريحا'], [/طوباس/, 'Tubas', 'طوباس'], [/جنين/, 'Jenin', 'جنين'],
+];
+async function governorateIn(text) {
+    const m = text.match(/(?:^|\s)(?:ل|ب|في\s)?(?:محافظه|محافظات|governorate)\s+(?:ال)?([\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+){0,3})/i)
+        || text.match(/([\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+){0,2})\s+governorate/i);
+    if (!m) return null;
+    const after = ' ' + (/^ال/.test(m[1]) ? m[1] : 'ال' + m[1]) + ' ' + m[1] + ' ';
+    const g = GOV_AR.find(([re]) => re.test(after));
+    if (!g) return null;
+    const r = await pool.query(
+        `SELECT f.id, f.name, l.slug AS layer, ST_Area(f.geom::geography) AS area,
+                ARRAY[ST_XMin(f.geom), ST_YMin(f.geom), ST_XMax(f.geom), ST_YMax(f.geom)] AS bbox
+         FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id
+         WHERE l.is_boundary = TRUE AND l.status = 'ready' AND lower(f.name) = lower($1)
+         ORDER BY ST_Area(f.geom) DESC LIMIT 1`, [g[1]]);
+    const x = r.rows[0];
+    return x ? { id: String(x.id), name: `محافظة ${g[2]}`, layer: x.layer, level: 'governorate', bbox: x.bbox.map(Number), area_km2: Math.round(Number(x.area) / 1e6) } : null;
+}
 router.get('/places/match', async (req, res) => {
     try {
         await ensureSchema();
         res.set('Access-Control-Allow-Origin', '*');
         const text = arNorm((req.query.text || '').toString().slice(0, 1500));
         if (!text) return bad(res, 400, 'أرسِل text');
+        const gov = await governorateIn(text).catch(() => null);
+        if (gov) return res.json({ ok: true, place: gov, candidates: [gov.name] });
         if (!bnames.rows || Date.now() - bnames.at > 10 * 60e3) {
             const r = await pool.query(
                 `SELECT f.id, f.name, l.slug AS layer, ST_Area(f.geom::geography) AS area,
@@ -227,7 +252,7 @@ router.get('/places/match', async (req, res) => {
         }
         hits.sort((a, b) => b.n.length - a.n.length || Number(a.area) - Number(b.area));
         const top = hits[0];
-        return res.json({ ok: true, place: top ? { id: String(top.id), name: top.name, layer: top.layer, bbox: top.bbox.map(Number),
+        return res.json({ ok: true, place: top ? { id: String(top.id), name: top.name, layer: top.layer, level: 'locality', bbox: top.bbox.map(Number),
             area_km2: Math.round(Number(top.area) / 1e6) } : null, candidates: hits.slice(0, 5).map((h) => h.name) });
     } catch (e) { return bad(res, 500, String(e.message || e)); }
 });

@@ -1694,6 +1694,8 @@ const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خ
   • «كلّ منطقة/فئة/نوع بلون» ⇒ طبقةٌ واحدة مع "classifyField" (وclassColors إن حُدّدت ألوان).
   • "area" = اسمُ البلدة/المدينة نفسها كما كتبه المستخدم + "، فلسطين" فقط (لا تُضِف المحافظة ولا تغيّر الاسم: «سردا ابو قش» تبقى كما هي).
   • "zone" فقط إن طلب المستخدم القصّ بمنطقةٍ واحدة («المباني في منطقة ب»)؛ أمّا عرضُ مناطق أ/ب/ج معاً فطبقةُ التصنيف مع classifyField و"zone": null.
+- «التجمّعات/البلدات/القرى/الهيئات المحليّة» داخل منطقةٍ أكبر (محافظة) ⇒ طبقةُ حدود البلدات والقرى (مضلّعات) مع "label": true و"labelField": "CommunityName_Arabic"؛
+  ونقاطُ التجمّعات فقط إن طلب «مواقع/نقاط». لا تصنيفَ بحقلٍ له قيمةٌ واحدة داخل المنطقة (مثل اسم المحافظة نفسها).
 - القاعدة الأهمّ: الطبقاتُ التي طلبها المستخدم بالاسم فقط — لا شيء غيرها. لا تُضِف طبقاتِ «سياق» (مدن، طرق، أنهار، استعمالات أراضٍ) ما لم يذكرها.
   حدودُ منطقة الدراسة تُرسم تلقائيّاً من "area" — لا تُضِف طبقةَ حدودٍ لها. طلبٌ مثل «حدود البلدة فقط» ⇒ "layers": [].
 - التسمية (label) فقط حيث تكون مفيدةً ومقروءة (لا تُسمِّ مئات النقاط).
@@ -1750,7 +1752,13 @@ async function pnLayerSlugs(DATA_API) {
 }
 async function refineStaticTown(plan, pn, DATA_API) {
     try {
-        let place = pn?.place?.id ? { id: String(pn.place.id), name: pn.place.name } : null;
+        let place = pn?.place?.id ? { id: String(pn.place.id), name: pn.place.name, level: pn.place.level } : null;
+        if (place && place.level === 'governorate') {          // «محافظة الخليل» ليست بلديّة الخليل — لا بحثَ يستبدلها
+            plan.pnArea = { id: place.id, name: place.name };
+            const zAr0 = { A: 'منطقة أ', B: 'منطقة ب', C: 'منطقة ج' }[plan.zone];
+            plan.areaLegend = `حدود ${place.name}${zAr0 ? ' — ' + zAr0 : ''}`;
+            return plan;
+        }
         /* أسماءٌ مرشّحة: ما كتبه المخطِّط (قد يضيف «، رام الله» أو «و») + ما بعد «بلدة/قرية/مدينة» في نصّ المستخدم نفسه */
         const clean = (x) => String(x || '').replace(/[،,]\s*(فلسطين|palestine|الضفة الغربية|west bank)\s*$/i, '').replace(/^(بلدة|قرية|مدينة|محافظة|مخيّم|مخيم)\s+/, '').trim();
         const cands = new Set();
@@ -1826,12 +1834,13 @@ function catalogFor(rows, placeId) {
     const id = placeId ? String(placeId) : null;
     const variants = new Set(rows.filter((l) => id && l.slug.endsWith(`_in${id}`)).map((l) => l.slug.replace(/_in\d+$/, '')));
     return rows.filter((l) => {
-        if (l.is_boundary) return false;
         const m = l.slug.match(/_in(\d+)$/);
         if (m) return id && m[1] === id;               // نسخةُ هذه البلدة فقط
         return !variants.has(l.slug);                   // العامّةُ تُخفى إن وُجدت نسختُها للبلدة
     }).map((l) => ({
-        slug: l.slug, name: String(l.name_ar || l.name_en || l.slug).replace(/\s+/g, ' ').trim(), geometry: l.geometry_type, count: l.feature_count,
+        slug: l.slug, geometry: l.geometry_type, count: l.feature_count,
+        name: String(l.name_ar || l.name_en || l.slug).replace(/\s+/g, ' ').trim()
+            + (l.is_boundary ? (/^boundar/i.test(l.slug) ? ' — حدود البلدات والقرى (الهيئات المحليّة)، مضلّعات' : /governa/i.test(l.slug) ? ' — حدود المحافظات' : ' — طبقة حدود') : ''),
         fields: (l.fields || []).filter((f) => f && f.name && !SKIP_FIELD.test(f.name) && /string|text|integer|double|small/i.test(f.type || 'string'))
             .slice(0, 12).map((f) => (f.alias && f.alias !== f.name && /[\u0600-\u06FF]/.test(f.alias) ? `${f.name}(${f.alias})` : f.name)),
     }));
@@ -1845,7 +1854,7 @@ async function findTownFromText(raw, pn, DATA_API) {
         const r = await fetch(`${DATA_API}/data/places/match?text=${encodeURIComponent(String(raw).slice(0, 1200))}`, { signal: ac.signal });
         clearTimeout(t);
         const j = r.ok ? await r.json() : null;
-        if (j?.place?.id) return { id: String(j.place.id), name: j.place.name };
+        if (j?.place?.id) return { id: String(j.place.id), name: j.place.name, level: j.place.level || 'locality' };
     } catch { /* */ }
     // ٢) احتياطيّ: بحثٌ تقريبيّ بما بعد «بلدة/قرية/في»
     const probe = { area: '', layers: [], __raw: raw };
@@ -1946,6 +1955,7 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
         await refineStaticTown(plan, town ? { place: town } : pn, DATA_API);
         delete plan.__raw;
         if (plan.pnArea && (!town || String(plan.pnArea.id) !== town.id)) { town = { id: String(plan.pnArea.id), name: plan.pnArea.name }; cat = catalogFor(rows, town.id); }
+        if (town && plan.pnArea) plan.pnArea.name = town.name;
         if (rows.length) enforceLibrary(plan, raw, cat, review);
         for (const m of Array.isArray(plan.missing) ? plan.missing : []) if (m && !review.missing.includes(String(m))) review.missing.push(String(m).slice(0, 80));
         delete plan.missing;
