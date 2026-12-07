@@ -5,7 +5,7 @@ import './LegalPages.css';
 const LegalPages = ({ type }) => {
     const navigate = useNavigate();
 
-    const SUPPORT_EMAIL = "support@palnovaa.com";
+    const SUPPORT_EMAIL = "palnovaa.contact@gmail.com";
     const content = {
         terms: {
             title: "شروط الخدمة (Terms of Service)",
@@ -49,7 +49,7 @@ const LegalPages = ({ type }) => {
                 },
                 {
                     header: "10. التواصل",
-                    body: `لأيّ استفسارٍ حول هذه الشروط، تواصل معنا عبر ${SUPPORT_EMAIL} أو صفحة الدعم palnovaa.com/support.`
+                    body: `لأيّ استفسارٍ حول هذه الشروط، تواصل معنا عبر ${SUPPORT_EMAIL}.`
                 }
             ]
         },
