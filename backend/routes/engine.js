@@ -573,7 +573,7 @@ const SYSTEM_INSTRUCTION = [
     '',
     '— المكتبات المتاحة (CDN مثبّت — استخدم حسب الحاجة فقط) —',
     '• Leaflet 1.9.4 — خرائط تفاعليّة (leaflet.css + leaflet.js)',
-    '• Turf.js 6.5.0 — تحليل مكانيّ (buffer, area, centroid, distance, union, intersect, voronoi, bbox)',
+    '• Turf.js 6.5.0 — تحليل مكانيّ (buffer, area, centroid, distance, union, intersect, voronoi, bbox) — الرابط حرفيّاً: https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js (المجلّد Turf.js لا turf — الثاني 404)',
     '• Chart.js 4.4.1 — رسوم بيانيّة (bar, line, pie, doughnut, radar, scatter, polarArea, bubble, mixed)',
     '• Leaflet.Draw 1.0.4 — رسم/تعديل أشكال (css+js)',
     '• Leaflet.MarkerCluster 1.5.3 — تجميع العلامات (css+js)',
@@ -748,6 +748,11 @@ function pnLeafletGuard() {
 const LEAFLET_GUARD_VER = '1';
 const LEAFLET_GUARD = `<script data-pn="leaflet-guard" data-v="${LEAFLET_GUARD_VER}">(${pnLeafletGuard.toString()})();</script>`;
 // نصّيّاً أيضاً (يغطّي MapLibre/Mapbox وأيّ مكتبة): لا هجين في روابط القمر الصناعيّ
+// مساراتُ CDN يخطئها المولِّد مراراً (404 ← المكتبة لا تُحمَّل والتطبيق يتعطّل بصمت)
+function fixCdnPaths(s) {
+    if (typeof s !== 'string' || !s) return s;
+    return s.replace(/cdnjs\.cloudflare\.com\/ajax\/libs\/(?:turf|Turf|turf\.js)\/(\d)/g, 'cdnjs.cloudflare.com/ajax/libs/Turf.js/$1');
+}
 function plainSatText(s) {
     if (typeof s !== 'string' || !s) return s;
     return s.replace(/([?&/]lyrs=)(?:y|s,h|y,h|h,s)(?=[&'"`\s]|$)/g, '$1s')
@@ -763,6 +768,7 @@ function injectHead(html, tag) {
 const HIDDEN_FIX = '<style data-pn="hidden-fix">[hidden]:not([hidden="until-found"]){display:none!important}</style>';
 function polishHtml(html) {
     if (typeof html !== 'string' || !html) return html;
+    html = fixCdnPaths(html);
     if (/<html|<head|<body/i.test(html) && !html.includes('data-pn="hidden-fix"')) html = injectHead(html, HIDDEN_FIX);
     if (!/leaflet|maplibre|mapbox/i.test(html)) return html;
     html = plainSatText(html);
