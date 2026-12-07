@@ -171,6 +171,25 @@ router.get('/places', async (req, res) => {
     } catch (e) { return bad(res, 500, String(e.message || e)); }
 });
 
+/* ---------- مناطق أوسلو (أ/ب/ج) ----------
+   zone=A|B|C مع in/place ⇒ منطقةُ القصّ = حدودُ البلدة ∩ مضلّعاتُ تلك المنطقة من طبقة التصنيف الرسميّة.
+   تعبيرٌ غير مترابط ⇒ يحسبه Postgres مرّةً واحدة (InitPlan) لا لكلّ معلم. */
+const ABC_SLUG = process.env.PALNOVAA_ABC_LAYER || 'abc_areas_jurisdictionborders_07_2';
+const ZONES = { A: 'Area A', B: 'Area B', C: 'Area C', H1: 'Area H1', H2: 'Area H2' };
+function parseZone(v) {
+    const z = String(v || '').trim().toUpperCase().replace(/^AREA\s*/, '')
+        .replace(/^(أ|ا)$/, 'A').replace(/^ب$/, 'B').replace(/^ج$/, 'C');
+    return ZONES[z] ? z : null;
+}
+const areaSql = (ap, zp) => zp
+    ? `(SELECT ST_CollectionExtract(ST_MakeValid(ST_Intersection(t.geom, ST_Union(z.geom))), 3)
+          FROM geo_features t
+          JOIN geo_layers zl ON zl.slug = '${ABC_SLUG}'
+          JOIN geo_features z ON z.layer_id = zl.id AND ST_Intersects(z.geom, t.geom)
+                              AND z.props->>'LandClassificationValue_English' = $${zp}
+         WHERE t.id = $${ap} GROUP BY t.geom)`
+    : `(SELECT geom FROM geo_features WHERE id = $${ap})`;
+
 /* ===================== ٣) الاستعلام الذكيّ (القلب) =====================
    GET /api/data/query
      layer   = slug الطبقة المطلوبة          (إلزاميّ)
@@ -205,11 +224,13 @@ router.get('/query', async (req, res) => {
             if (!p.rows.length) return bad(res, 404, `لم أجد منطقةً باسم «${req.query.place}»`);
             areaId = p.rows[0].id; clippedBy = p.rows[0].name;
         }
-        let areaParam = 0;
+        let areaParam = 0, zoneParam = 0;
+        const zone = parseZone(req.query.zone);
         if (areaId) {
             vals.push(areaId); areaParam = vals.length;
+            if (zone) { vals.push(ZONES[zone]); zoneParam = vals.length; }
             // ST_Intersects على الفهرس: الهندستان في 4326 فلا تحويل داخل الشرط
-            where.push(`ST_Intersects(f.geom, (SELECT geom FROM geo_features WHERE id = $${vals.length}))`);
+            where.push(`ST_Intersects(f.geom, ${areaSql(areaParam, zoneParam)})`);
             if (!clippedBy) {
                 const nm = await pool.query('SELECT name FROM geo_features WHERE id = $1', [areaId]);
                 clippedBy = nm.rows[0]?.name || null;
@@ -255,12 +276,12 @@ router.get('/query', async (req, res) => {
            مضلّعُ «منطقة ج» الذي يغطّي نصف الضفّة، أو قطعةٌ أغلبُها في القرية المجاورة. فمع place/in
            نقصّ الهندسة بحدود المنطقة (ما كان داخلها كلّه يبقى كما هو بلا كلفة)، ونُسقط الشظايا:
            مضلّعٌ لا يقع داخل المنطقة منه إلّا < 2% وأقلّ من 2000 م² ليس من المنطقة. &clip=0 يعيد السلوك القديم. */
-        const clip = !!areaId && String(req.query.clip ?? '1') !== '0';
+        const clip = !!areaId && (!!zoneParam || String(req.query.clip ?? '1') !== '0');
         let geomSql = `CASE WHEN f.geom IS NULL OR ST_IsEmpty(f.geom) THEN NULL ELSE ST_AsGeoJSON(f.geom)::json END`;
         let fromSql = `geo_features f`;
         if (clip) {
             const ap = areaParam;   // رقم بارامتر المنطقة
-            fromSql = `geo_features f CROSS JOIN LATERAL (SELECT geom AS ag FROM geo_features WHERE id = $${ap}) a
+            fromSql = `geo_features f CROSS JOIN LATERAL (SELECT ${areaSql(ap, zoneParam)} AS ag) a
                        CROSS JOIN LATERAL (SELECT CASE WHEN ST_CoveredBy(f.geom, a.ag) OR ST_Dimension(f.geom) = 0
                                                   THEN f.geom ELSE ST_CollectionExtract(ST_MakeValid(ST_Intersection(f.geom, a.ag)),
                                                        CASE WHEN ST_Dimension(f.geom) = 2 THEN 3 ELSE 2 END) END AS cg) c`;
@@ -280,7 +301,7 @@ router.get('/query', async (req, res) => {
             ok: true,
             type: 'FeatureCollection',
             layer: slug,
-            clipped_by: clippedBy,
+            clipped_by: clippedBy ? (zone ? `${clippedBy} ∩ ${ZONES[zone]}` : clippedBy) : null,
             count: r.rows.length,
             truncated: r.rows.length >= limit,
             elapsed_ms: Date.now() - t0,
@@ -290,6 +311,40 @@ router.get('/query', async (req, res) => {
                 geometry: x.geometry,
             })),
         });
+    } catch (e) { return bad(res, 500, String(e.message || e)); }
+});
+
+/* GET /api/data/area?place=اسم | in=معرّف [&zone=A|B|C]
+   هندسةُ منطقة الدراسة نفسها: حدودُ البلدة الرسميّة، أو تقاطعُها مع منطقة أوسلو المطلوبة.
+   تستهلكها «الخريطة الثابتة» حدّاً للخريطة ومنطقةَ قصٍّ لكلّ الطبقات. */
+router.get('/area', async (req, res) => {
+    try {
+        await ensureSchema();
+        res.set('Access-Control-Allow-Origin', '*');
+        let id = num(req.query.in, 0);
+        if (!id && req.query.place) {
+            const p = await pool.query(
+                `SELECT f.id FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id
+                 WHERE l.is_boundary = TRUE AND f.name % $1
+                 ORDER BY similarity(f.name, $1) DESC, ST_Area(f.geom) ASC LIMIT 1`,
+                [req.query.place.toString().slice(0, 120)]);
+            id = p.rows[0]?.id || 0;
+        }
+        if (!id) return bad(res, 404, 'لم أجد المنطقة');
+        const zone = parseZone(req.query.zone);
+        const vals = zone ? [id, ZONES[zone]] : [id];
+        const r = await pool.query(
+            `WITH g AS (SELECT ${areaSql(1, zone ? 2 : 0)} AS geom)
+             SELECT f.name, l.slug AS layer,
+                    CASE WHEN g.geom IS NULL OR ST_IsEmpty(g.geom) THEN NULL ELSE ST_AsGeoJSON(g.geom, 7)::json END AS geometry,
+                    CASE WHEN g.geom IS NULL OR ST_IsEmpty(g.geom) THEN NULL ELSE ARRAY[ST_XMin(g.geom), ST_YMin(g.geom), ST_XMax(g.geom), ST_YMax(g.geom)] END AS bbox,
+                    CASE WHEN g.geom IS NULL OR ST_IsEmpty(g.geom) THEN 0 ELSE round((ST_Area(g.geom::geography) / 1e6)::numeric, 3) END AS area_km2
+             FROM g, geo_features f JOIN geo_layers l ON l.id = f.layer_id WHERE f.id = $1`, vals);
+        const x = r.rows[0];
+        if (!x) return bad(res, 404, 'لم أجد المنطقة');
+        if (!x.geometry) return bad(res, 404, zone ? `لا توجد «${ZONES[zone]}» داخل ${x.name}` : 'المنطقة بلا هندسة');
+        return res.json({ ok: true, id, name: x.name, layer: x.layer, zone, zoneName: zone ? ZONES[zone] : null,
+            area_km2: Number(x.area_km2), bbox: x.bbox.map(Number), geometry: x.geometry });
     } catch (e) { return bad(res, 500, String(e.message || e)); }
 });
 
