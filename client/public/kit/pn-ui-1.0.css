@@ -18,10 +18,13 @@
   --pn-shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35);
 }
 .pn-app, .pn-app * { box-sizing: border-box; }
-.pn-app { font-family: var(--pn-font); color: var(--pn-ink); background: var(--pn-bg); font-size: 14px; line-height: 1.55;
+.pn-app { font-family: var(--pn-font); color: var(--pn-ink); background: var(--pn-bg); font-size: 14px; line-height: 1.55; }
+/* هيكلُ الطقم (رأس/جانب/رئيس) يُطبَّق فقط حين يُستعمل هيكلُه فعلاً — تطبيقٌ بهيكله الخاصّ يضع pn-app على
+   body للخطّ والألوان فقط، وكانت الشبكة تعصر كلّ محتواه في صفّ الرأس (56px) فتختفي الخريطة. */
+.pn-app:has(> .pn-head, > .pn-main, > .pn-side) {
   display: grid; grid-template-columns: var(--pn-side-w) 1fr; grid-template-rows: var(--pn-head-h) 1fr;
   grid-template-areas: "head head" "side main"; height: 100vh; overflow: hidden; }
-.pn-app--noside { grid-template-columns: 1fr; grid-template-areas: "head" "main"; }
+.pn-app--noside:has(> .pn-head, > .pn-main) { grid-template-columns: 1fr; grid-template-areas: "head" "main"; }
 .pn-app--scroll { height: auto; min-height: 100vh; overflow: visible; }
 .pn-head { grid-area: head; display: flex; align-items: center; gap: var(--pn-s3); padding-inline: var(--pn-s4);
   background: var(--pn-surface); border-block-end: 1px solid var(--pn-line); }
@@ -122,7 +125,7 @@
 .pn-bar__fill { height: 100%; background: var(--pn-accent); border-radius: 999px; }
 .pn-grid { display: grid; gap: var(--pn-s4); }
 @media (max-width: 760px) {
-  .pn-app { grid-template-columns: 1fr; grid-template-rows: var(--pn-head-h) 1fr 45vh; grid-template-areas: "head" "main" "side"; }
+  .pn-app:has(> .pn-head, > .pn-main, > .pn-side) { grid-template-columns: 1fr; grid-template-rows: var(--pn-head-h) 1fr 45vh; grid-template-areas: "head" "main" "side"; }
   .pn-search { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .pn-spinner { animation-duration: 2.4s; } }

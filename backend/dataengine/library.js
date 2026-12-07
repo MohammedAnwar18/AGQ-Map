@@ -34,7 +34,7 @@ async function resolveLibrary(text) {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), TIMEOUT);
     try {
-        const r = await fetch(`${DATA_API}/data/resolve?max=6&text=${encodeURIComponent(String(text).slice(0, 1000))}`,
+        const r = await fetch(`${DATA_API}/data/resolve?max=8&text=${encodeURIComponent(String(text).slice(0, 1000))}`,
             { signal: ac.signal, headers: { Accept: 'application/json' } });
         clearTimeout(t);
         if (r.ok) {
@@ -109,6 +109,8 @@ function buildLibraryInjection(ctx) {
     L.push('  &limit=20000                  سقف النتائج');
 
     L.push('\nقواعدُ إلزاميّة:');
+    L.push('- استعمل الطبقات المدرجة أعلاه بأسمائها وروابطها حرفيّاً — هي نسخُ المنطقة المطلوبة حيث توفّرت. لا تستبدلها بطبقةٍ عامّة ولا تُضِف طبقاتٍ لم يطلبها المستخدم.');
+    L.push('- place= يقصّ كلّ معلمٍ بحدود المنطقة فعلاً (ما خرج عنها يُحذف) — فلا حاجة لقصٍّ إضافيّ في المتصفّح.');
     L.push('- اجلب عند بدء التطبيق واعرض حالة تحميل، وعالِج فشل الشبكة برسالةٍ واضحةٍ وزرّ إعادة.');
     L.push('- كبّر الخريطة على نطاق البيانات المجلوبة (fitBounds) فتظهر فعلاً.');
     L.push('- لا تختلق بياناتٍ جغرافيّة. وإن لم تُغطِّ الطبقاتُ أعلاه ما طُلب، اذكر النقصَ في ردّك النصّيّ لا في واجهة التطبيق.');
