@@ -3152,6 +3152,9 @@ function ensurePay() {
             await pool.query(`ALTER TABLE engine_pay_requests ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'pro', ADD COLUMN IF NOT EXISTS packs INTEGER NOT NULL DEFAULT 1`);
             await pool.query(`CREATE INDEX IF NOT EXISTS engine_pay_requests_ident_idx ON engine_pay_requests (ident, created_at DESC)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS engine_pay_requests_status_idx ON engine_pay_requests (status, created_at DESC)`);
+            // رقمُ الفاتورة: يُولَّد عند التفعيل (عشوائيّ فريد) ويبقى ثابتاً لإعادة الإرسال
+            await pool.query(`ALTER TABLE engine_pay_requests ADD COLUMN IF NOT EXISTS invoice_no TEXT`);
+            await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS engine_pay_requests_invoice_idx ON engine_pay_requests (invoice_no) WHERE invoice_no IS NOT NULL`);
         })().catch((e) => { payReady = null; throw e; });
     }
     return payReady;
@@ -3169,7 +3172,7 @@ const payRow = (r) => ({
     methodName: PAY.methods[r.method] || r.method, amountIls: Number(r.amount_ils), reference: r.reference || '',
     kind: r.kind === 'topup' ? 'topup' : 'pro', packs: Number(r.packs) || 1,
     edits: r.kind === 'topup' ? (Number(r.packs) || 1) * PAY.topup.edits : PAY.pro.edits, projects: r.kind === 'topup' ? 0 : PAY.pro.projects,
-    createdAt: r.created_at, decidedAt: r.decided_at,
+    createdAt: r.created_at, decidedAt: r.decided_at, invoiceNo: r.invoice_no || null,
 });
 const mailShell = (title, body) => `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;background:#0E1114;font-family:Tahoma,Arial,sans-serif;direction:rtl;text-align:right">
 <table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px"><tr><td align="center">
@@ -3179,6 +3182,132 @@ const mailShell = (title, body) => `<!doctype html><html dir="rtl" lang="ar"><bo
 <tr><td style="padding:16px 26px;border-top:1px solid #262C34;color:#7A828C;font-size:12px">للاستفسار: ${PAY.contact}</td></tr>
 </table></td></tr></table></body></html>`;
 const sendMailSafe = (opts) => { try { require('../utils/emailService').sendEmail(opts).catch(() => {}); } catch { /* */ } };
+
+/* ---------- الفاتورة ----------
+   رقمٌ عشوائيّ فريد PN-YYMM-XXXXXX (حروفٌ بلا التباس: لا 0/O ولا 1/I)، وبريدٌ بشكل فاتورةٍ ورقيّة:
+   جداولُ وأنماطٌ مضمّنة فقط (Gmail/Outlook يحذفان <style>)، RTL، وشعار الموقع. */
+const INV_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function genInvoiceNo() {
+    const d = new Date();
+    const ym = String(d.getUTCFullYear()).slice(2) + String(d.getUTCMonth() + 1).padStart(2, '0');
+    let s = '';
+    for (const b of crypto.randomBytes(6)) s += INV_ALPHA[b % INV_ALPHA.length];
+    return `PN-${ym}-${s}`;
+}
+const INV_METHODS = { ...PAY.methods, admin: 'منحة من الإدارة', cash: 'نقداً', bank: 'تحويل بنكيّ' };
+const invDate = (d) => { try { return new Date(d || Date.now()).toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Jerusalem' }); } catch { return new Date(d || Date.now()).toISOString().slice(0, 10); } };
+const ils = (n) => `${Number(n || 0).toFixed(2)} ₪`;
+function invoiceMail(p, name) {
+    const isTop = p.kind === 'topup';
+    const packs = Number(p.packs) || 1;
+    const amount = Number(p.amount_ils) || 0;
+    const free = amount <= 0;
+    const no = escHtml(p.invoice_no);
+    const who = escHtml(name || String(p.email).split('@')[0]);
+    // العنوان عربيٌّ بكلمةٍ لاتينيّةٍ واحدة على الأكثر (خلطُ جملٍ لاتينيّة مع أرقام يقلب ترتيب العرض في RTL)
+    const desc = isTop ? 'شحن تعديلات' : 'باقة Pro';
+    const descSub = isTop
+        ? `${packs * PAY.topup.edits} تعديلات إضافيّة · رصيدٌ يُضاف لحسابك ولا ينتهي بمدّة`
+        : `${PAY.pro.projects} مشاريع جديدة · ${PAY.pro.edits} تعديلاً · رصيدٌ لا ينتهي بمدّة`;
+    const unit = isTop ? amount / packs : amount;
+    const qty = isTop ? packs : 1;
+    const method = escHtml(INV_METHODS[p.method] || p.method || '—');
+    const C = { ink: '#1B1F24', mute: '#6B7280', line: '#E7E2DC', brand: '#E07B39', soft: '#FBF7F3' };
+    const td = `padding:12px 14px;border-bottom:1px solid ${C.line};font-size:14px;color:${C.ink}`;
+    const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>فاتورة ${no}</title></head>
+<body style="margin:0;padding:0;background:#EEEAE5;font-family:Tahoma,'Segoe UI',Arial,sans-serif;direction:rtl;text-align:right;color:${C.ink}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EEEAE5"><tr><td align="center" style="padding:32px 10px">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#FFFFFF;border-radius:16px;overflow:hidden;box-shadow:0 6px 24px rgba(27,31,36,.08)">
+  <tr><td style="height:6px;background:${C.brand};font-size:0;line-height:0">&nbsp;</td></tr>
+  <tr><td style="padding:28px 32px 20px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td valign="middle" style="text-align:right">
+        <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+          <td valign="middle"><img src="https://palnovaa.com/logo.png" width="48" height="48" alt="PalNovaa" style="display:block;border:0;border-radius:12px"></td>
+          <td valign="middle" style="padding-right:12px"><div style="font-size:19px;font-weight:700;color:${C.ink}">PalNovaa</div><div style="font-size:12px;color:${C.mute}">PalNovaa Engine · palnovaa.com</div></td>
+        </tr></table>
+      </td>
+      <td valign="middle" style="text-align:left">
+        <div style="font-size:26px;font-weight:700;color:${C.ink};letter-spacing:.5px">فاتورة</div>
+        <div style="font-size:12px;color:${C.mute};margin-top:2px">INVOICE</div>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:0 32px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:12px"><tr>
+      <td valign="top" style="padding:16px 18px;width:50%">
+        <div style="font-size:11px;color:${C.mute};margin-bottom:6px">فاتورة إلى</div>
+        <div style="font-size:16px;font-weight:700;color:${C.ink}">${who}</div>
+        <div style="font-size:13px;color:${C.mute};margin-top:3px;text-align:right;word-break:break-all"><span dir="ltr">${escHtml(p.email)}</span></div>
+      </td>
+      <td valign="top" style="padding:16px 18px;border-right:1px solid ${C.line}">
+        <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px">
+          <tr><td style="color:${C.mute};padding:2px 0 2px 12px">رقم الفاتورة</td><td style="font-weight:700;font-family:Consolas,Menlo,monospace;color:${C.ink}" dir="ltr">${no}</td></tr>
+          <tr><td style="color:${C.mute};padding:2px 0 2px 12px">التاريخ</td><td style="color:${C.ink}">${invDate(p.decided_at || p.created_at)}</td></tr>
+          <tr><td style="color:${C.mute};padding:2px 0 2px 12px">الحالة</td><td><span style="display:inline-block;background:${free ? '#EEF2FF' : '#E8F6EE'};color:${free ? '#4338CA' : '#127A45'};font-size:12px;font-weight:700;padding:2px 10px;border-radius:99px">${free ? 'منحة' : 'مدفوعة'}</span></td></tr>
+        </table>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:24px 32px 6px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+      <tr>
+        <th align="right" style="padding:10px 14px;background:${C.ink};color:#fff;font-size:12px;font-weight:700;border-radius:0 8px 8px 0">الوصف</th>
+        <th align="center" style="padding:10px 14px;background:${C.ink};color:#fff;font-size:12px;font-weight:700;width:1%;white-space:nowrap">الكمّيّة</th>
+        <th align="left" style="padding:10px 14px;background:${C.ink};color:#fff;font-size:12px;font-weight:700;width:1%;white-space:nowrap;border-radius:8px 0 0 8px">المبلغ</th>
+      </tr>
+      <tr>
+        <td style="${td}"><div style="font-weight:700">${desc} <span style="font-weight:400;color:${C.mute};font-size:12px">— PalNovaa Engine</span></div><div style="font-size:12px;color:${C.mute};margin-top:3px">${descSub}</div></td>
+        <td align="center" style="${td}">${qty}</td>
+        <td align="left" style="${td};white-space:nowrap" dir="ltr">${free ? '—' : ils(unit * qty)}</td>
+      </tr>
+    </table>
+  </td></tr>
+  <tr><td style="padding:6px 32px 8px">
+    <table role="presentation" cellpadding="0" cellspacing="0" align="left" style="min-width:250px;font-size:14px">
+      <tr><td style="padding:6px 0;color:${C.mute}">المجموع الفرعيّ</td><td align="left" style="padding:6px 0" dir="ltr">${ils(amount)}</td></tr>
+      <tr><td style="padding:6px 0;color:${C.mute};border-bottom:1px solid ${C.line}">الخصم</td><td align="left" style="padding:6px 0;border-bottom:1px solid ${C.line}" dir="ltr">${ils(0)}</td></tr>
+      <tr><td style="padding:12px 0 4px;font-weight:700;font-size:16px">الإجمالي</td><td align="left" style="padding:12px 0 4px;font-weight:700;font-size:20px;color:${C.brand}" dir="ltr">${free ? 'مجّاناً' : ils(amount)}</td></tr>
+    </table>
+  </td></tr>
+  <tr><td style="padding:10px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px dashed ${C.line}"><tr>
+      <td style="padding:14px 0 0;font-size:13px;color:${C.mute}">طريقة الدفع: <b style="color:${C.ink}">${method}</b>${p.reference ? ` · المرجع: <span dir="ltr">${escHtml(p.reference)}</span>` : ''}</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:24px 32px 8px">
+    <div style="font-size:15px;color:${C.ink};line-height:1.9">شكراً لك يا <b>${who}</b> 🌿 — ${isTop ? 'أُضيفت التعديلات إلى رصيدك' : 'فُعِّلت باقة Pro على حسابك'} وأصبحت جاهزةً للاستخدام الآن.</div>
+  </td></tr>
+  <tr><td style="padding:10px 32px 28px">
+    <a href="https://palnovaa.com/palnovaa-engine" style="display:inline-block;background:${C.brand};color:#1A0D04;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">ابدأ البناء ←</a>
+  </td></tr>
+  <tr><td style="padding:16px 32px;background:${C.soft};border-top:1px solid ${C.line};font-size:12px;color:${C.mute};line-height:1.8">
+    PalNovaa — منصّة نظم المعلومات الجغرافيّة · فلسطين<br>
+    للاستفسار عن هذه الفاتورة: <a href="mailto:${PAY.contact}" style="color:${C.brand};text-decoration:none" dir="ltr">${PAY.contact}</a> — اذكر رقم الفاتورة <span dir="ltr">${no}</span>
+  </td></tr>
+</table>
+<div style="font-size:11px;color:#9A948D;margin-top:14px">هذه فاتورةٌ إلكترونيّة صادرة عن PalNovaa ولا تحتاج توقيعاً.</div>
+</td></tr></table></body></html>`;
+    const text = [
+        `فاتورة PalNovaa — ${p.invoice_no}`,
+        `إلى: ${name || p.email} <${p.email}>`,
+        `التاريخ: ${invDate(p.decided_at || p.created_at)}`,
+        `البند: ${desc} (${descSub}) × ${qty}`,
+        `الإجمالي: ${free ? 'مجّاناً (منحة)' : ils(amount)}`,
+        `طريقة الدفع: ${INV_METHODS[p.method] || p.method}`,
+        '', 'ابدأ البناء: https://palnovaa.com/palnovaa-engine', `للاستفسار: ${PAY.contact}`,
+    ].join('\n');
+    const subject = `فاتورة ${p.invoice_no} — ${isTop ? 'شحن تعديلات' : 'باقة Pro'} · PalNovaa`;
+    return { subject, html, text };
+}
+// يُعيد وعداً بـ true/false (هل خرج البريد فعلاً) — المسارات التي لا تنتظره لا تتأثّر بفشله
+async function sendInvoice(p, name) {
+    if (!p || !p.invoice_no || !PAY_EMAIL_RE.test(String(p.email || ''))) return false;
+    try {
+        const m = invoiceMail(p, name);
+        return !!(await require('../utils/emailService').sendEmail({ to: p.email, fromName: 'PalNovaa', replyTo: PAY.contact, ...m }));
+    } catch { return false; }
+}
 
 // GET /api/engine/pay/info — بياناتُ التحويل العامّة (الرقم والسعر والطرق)
 router.get('/pay/info', (req, res) => {
@@ -3290,19 +3419,15 @@ router.post('/admin/pay-requests/:id/approve', authenticateToken, isAdmin, async
                  email = COALESCE($6, email), provider=$7, price_cents=$8, currency='ILS', last_sale_at=now(), updated_at=now()
              WHERE ident=$1`,
             [p.ident, isTop, PRO_MICRO, addP, addE, p.email, p.method, Math.round(Number(p.amount_ils) * 100)]);
-        await client.query(`UPDATE engine_pay_requests SET status='approved', decided_at=now(), admin_note=$2 WHERE id=$1`,
-            [p.id, String(req.body?.note || '').slice(0, 300) || null]);
+        const invNo = p.invoice_no || genInvoiceNo();
+        const done = (await client.query(`UPDATE engine_pay_requests SET status='approved', decided_at=now(), admin_note=$2, invoice_no=$3 WHERE id=$1 RETURNING *`,
+            [p.id, String(req.body?.note || '').slice(0, 300) || null, invNo])).rows[0];
         await client.query('COMMIT');
 
-        const what = isTop ? `${addE} تعديلات إضافيّة` : `باقة Pro: ${addP} مشاريع و${addE} تعديلاً`;
-        sendMailSafe({
-            to: p.email, fromName: 'PalNovaa Engine', replyTo: PAY.contact,
-            subject: isTop ? 'أُضيفت التعديلات إلى رصيدك — PalNovaa Engine' : 'تمّ تفعيل باقة Pro على حسابك — PalNovaa Engine',
-            text: `أُضيف إلى رصيدك: ${what}.\nابدأ البناء: https://palnovaa.com/palnovaa-engine`,
-            html: mailShell(isTop ? 'أُضيفت التعديلات إلى رصيدك' : 'تمّ تفعيل باقة Pro', `<p style="margin:0">شكراً لك. أُضيف إلى رصيدك: <b>${what}</b>.</p>
-                <p style="margin:18px 0 0"><a href="https://palnovaa.com/palnovaa-engine" style="display:inline-block;background:#E07B39;color:#1A0D04;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:700">ابدأ البناء</a></p>`),
-        });
-        return res.json({ ok: true, added: { projects: addP, edits: addE } });
+        // بريدُ التفعيل = فاتورةٌ رسميّة باسم المشترك ورقمها
+        const name = p.user_id ? (await pool.query('SELECT full_name, username FROM users WHERE id=$1', [p.user_id]).catch(() => ({ rows: [] }))).rows[0] : null;
+        sendInvoice(done, name ? (name.full_name || name.username) : '');
+        return res.json({ ok: true, added: { projects: addP, edits: addE }, invoiceNo: invNo });
     } catch (err) {
         try { await client.query('ROLLBACK'); } catch { /* */ }
         return res.status(500).json({ ok: false, reason: String(err.message || 'error') });
@@ -3326,6 +3451,137 @@ router.post('/admin/pay-requests/:id/reject', authenticateToken, isAdmin, async 
                 <p style="margin:12px 0 0">تأكّد من الرقم الذي حوّلت منه وأعد الإرسال من صفحة الأسعار، أو راسلنا وسنساعدك.</p>`),
         });
         return res.json({ ok: true });
+    } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+});
+
+// GET /api/engine/admin/users?q=&page=&limit= — كلُّ مستخدمي الموقع مع خطّتهم ورصيدهم وآخر فاتورة
+router.get('/admin/users', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        await ensurePay();
+        const q = String(req.query.q || '').trim().slice(0, 100);
+        const limit = Math.min(200, Math.max(10, parseInt(req.query.limit, 10) || 50));
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const vals = [];
+        let where = '';
+        if (q) {
+            vals.push(`%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`);
+            where = `WHERE u.username ILIKE $1 OR u.email ILIKE $1 OR COALESCE(u.full_name,'') ILIKE $1${/^\d+$/.test(q) ? ` OR u.id = ${parseInt(q, 10)}` : ''}`;
+        }
+        const total = (await pool.query(`SELECT count(*)::int n FROM users u ${where}`, vals)).rows[0].n;
+        const plan = await pool.query(`SELECT count(*) FILTER (WHERE a.plan='pro' AND (a.period_end IS NULL OR a.period_end > now()))::int pro
+                                       FROM engine_accounts a WHERE a.ident LIKE 'u:%'`);
+        vals.push(limit, (page - 1) * limit);
+        const r = await pool.query(
+            `SELECT u.id, u.username, u.full_name, u.email, u.created_at, u.last_seen,
+                    a.plan, a.period_end, a.proj_left, a.edits_left, a.last_sale_at,
+                    inv.id AS inv_id, inv.invoice_no, inv.kind AS inv_kind, inv.decided_at AS inv_at
+             FROM users u
+             LEFT JOIN engine_accounts a ON a.ident = 'u:' || u.id::text
+             LEFT JOIN LATERAL (SELECT id, invoice_no, kind, decided_at FROM engine_pay_requests p
+                                WHERE p.ident = 'u:' || u.id::text AND p.status = 'approved'
+                                ORDER BY p.decided_at DESC NULLS LAST, p.id DESC LIMIT 1) inv ON true
+             ${where}
+             ORDER BY (a.plan = 'pro') DESC NULLS LAST, u.created_at DESC NULLS LAST, u.id DESC
+             LIMIT $${vals.length - 1} OFFSET $${vals.length}`, vals);
+        const now = Date.now();
+        const rows = r.rows.map((x) => ({
+            id: x.id, username: x.username, name: x.full_name || x.username, email: x.email,
+            createdAt: x.created_at, lastSeen: x.last_seen,
+            pro: x.plan === 'pro' && (!x.period_end || new Date(x.period_end).getTime() > now),
+            credits: x.proj_left == null ? null : { projects: x.proj_left, edits: x.edits_left },
+            lastSaleAt: x.last_sale_at || null,
+            lastInvoice: x.inv_id ? { requestId: x.inv_id, no: x.invoice_no || null, kind: x.inv_kind, at: x.inv_at } : null,
+        }));
+        return res.json({ ok: true, total, page, limit, proCount: plan.rows[0].pro, rows, pro: PAY.pro, priceIls: PAY.ils });
+    } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+});
+
+// POST /api/engine/admin/users/:id/grant-pro — { amount?, method?, note?, sendInvoice? }
+// يمنح باقة Pro (تُضاف فوق الرصيد) ويُسجّلها طلباً «مُفعَّلاً» برقم فاتورة، ثمّ يرسل الفاتورة إن طُلب
+router.post('/admin/users/:id/grant-pro', authenticateToken, isAdmin, async (req, res) => {
+    try { await ensurePay(); } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+    const uid = parseInt(req.params.id, 10);
+    if (!uid) return res.status(400).json({ ok: false, reason: 'مستخدم غير صالح' });
+    const amountRaw = req.body?.amount;
+    const amount = amountRaw === undefined || amountRaw === null || amountRaw === '' ? PAY.ils : Number(amountRaw);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 10000) return res.status(400).json({ ok: false, reason: 'مبلغ غير صالح' });
+    const method = Object.prototype.hasOwnProperty.call(INV_METHODS, req.body?.method) ? req.body.method : (amount > 0 ? 'reflect' : 'admin');
+    const note = String(req.body?.note || '').trim().slice(0, 300) || null;
+    const wantInvoice = req.body?.sendInvoice !== false;
+
+    const u = (await pool.query('SELECT id, username, full_name, email FROM users WHERE id=$1', [uid]).catch(() => ({ rows: [] }))).rows[0];
+    if (!u) return res.status(404).json({ ok: false, reason: 'المستخدم غير موجود' });
+    const ident = `u:${u.id}`;
+    const email = String(u.email || '').trim().toLowerCase();
+    await getAccount(ident); // يُهيّئ الحساب (والرصيد المجّانيّ) خارج المعاملة — آمنٌ ومتكرّر
+
+    const client = await pool.connect();
+    let row;
+    try {
+        await client.query('BEGIN');
+        await client.query(
+            `UPDATE engine_accounts SET plan='pro', period_end=NULL, allowance_micro=$2,
+                 proj_left = COALESCE(proj_left,0) + $3, proj_cap = GREATEST(COALESCE(proj_left,0) + $3, 1),
+                 edits_left = COALESCE(edits_left,0) + $4, edits_cap = GREATEST(COALESCE(edits_left,0) + $4, 1),
+                 email = COALESCE(NULLIF($5,''), email), provider=$6, price_cents=$7, currency='ILS', last_sale_at=now(), updated_at=now()
+             WHERE ident=$1`,
+            [ident, PRO_MICRO, PAY.pro.projects, PAY.pro.edits, email, method, Math.round(amount * 100)]);
+        // رقم الفاتورة فريد؛ تصادمٌ نادرٌ جدّاً ⇒ نعيد التوليد داخل نقطة حفظ
+        for (let i = 0; i < 4 && !row; i++) {
+            await client.query('SAVEPOINT inv');
+            try {
+                row = (await client.query(
+                    `INSERT INTO engine_pay_requests (ident, user_id, email, phone, method, amount_ils, status, admin_note, kind, packs, decided_at, invoice_no)
+                     VALUES ($1,$2,$3,'—',$4,$5,'approved',$6,'pro',1,now(),$7) RETURNING *`,
+                    [ident, u.id, email || '—', method, amount, note || 'مُنحت من لوحة الأدمن', genInvoiceNo()])).rows[0];
+            } catch (e) {
+                await client.query('ROLLBACK TO SAVEPOINT inv');
+                if (e.code !== '23505') throw e;
+            }
+        }
+        if (!row) throw new Error('تعذّر توليد رقم فاتورة فريد');
+        await client.query('COMMIT');
+    } catch (err) {
+        try { await client.query('ROLLBACK'); } catch { /* */ }
+        return res.status(500).json({ ok: false, reason: String(err.message || 'error') });
+    } finally { client.release(); }
+
+    const emailed = wantInvoice ? await sendInvoice(row, u.full_name || u.username) : false;
+    const acct = await getAccount(ident).catch(() => null);
+    return res.json({ ok: true, invoiceNo: row.invoice_no, requestId: row.id, emailed,
+        credits: acct ? { projects: acct.proj_left, edits: acct.edits_left } : null });
+});
+
+// POST /api/engine/admin/pay-requests/:id/invoice — (إعادة) إرسال فاتورة طلبٍ مُفعَّل؛ يولّد رقمها إن لم يكن
+router.post('/admin/pay-requests/:id/invoice', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        await ensurePay();
+        let p = (await pool.query(`SELECT * FROM engine_pay_requests WHERE id=$1`, [req.params.id])).rows[0];
+        if (!p) return res.status(404).json({ ok: false, reason: 'الطلب غير موجود' });
+        if (p.status !== 'approved') return res.status(409).json({ ok: false, reason: 'الفاتورة تصدر للطلبات المُفعَّلة فقط' });
+        for (let i = 0; i < 4 && !p.invoice_no; i++) {
+            try {
+                const r = await pool.query(`UPDATE engine_pay_requests SET invoice_no=$2 WHERE id=$1 AND invoice_no IS NULL RETURNING *`, [p.id, genInvoiceNo()]);
+                p = r.rows[0] || (await pool.query(`SELECT * FROM engine_pay_requests WHERE id=$1`, [p.id])).rows[0];
+            } catch (e) { if (e.code !== '23505') throw e; }
+        }
+        const u = p.user_id ? (await pool.query('SELECT full_name, username, email FROM users WHERE id=$1', [p.user_id])).rows[0] : null;
+        // طلبٌ مُنح من الأدمن قد لا يحمل بريداً صالحاً ⇒ بريدُ الحساب
+        if (!PAY_EMAIL_RE.test(String(p.email || '')) && u?.email) p = { ...p, email: u.email };
+        const emailed = await sendInvoice(p, u ? (u.full_name || u.username) : '');
+        if (!emailed) return res.status(502).json({ ok: false, reason: 'تعذّر إرسال البريد — تحقّق من إعدادات البريد على الخادم', invoiceNo: p.invoice_no });
+        return res.json({ ok: true, invoiceNo: p.invoice_no, to: p.email });
+    } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
+});
+
+// GET /api/engine/admin/pay-requests/:id/invoice-preview — معاينة الفاتورة كما تصل (للأدمن)
+router.get('/admin/pay-requests/:id/invoice-preview', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        await ensurePay();
+        const p = (await pool.query(`SELECT p.*, u.full_name, u.username FROM engine_pay_requests p LEFT JOIN users u ON u.id=p.user_id WHERE p.id=$1`, [req.params.id])).rows[0];
+        if (!p || p.status !== 'approved') return res.status(404).json({ ok: false, reason: 'لا فاتورة لهذا الطلب' });
+        const m = invoiceMail({ ...p, invoice_no: p.invoice_no || 'PN-XXXX-PREVIEW' }, p.full_name || p.username);
+        return res.json({ ok: true, subject: m.subject, html: m.html });
     } catch (err) { return res.status(500).json({ ok: false, reason: String(err.message || 'error') }); }
 });
 
@@ -3488,5 +3744,5 @@ router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
 router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
-router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
+router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _invoice: { invoiceMail, genInvoiceNo }, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
 module.exports = router;

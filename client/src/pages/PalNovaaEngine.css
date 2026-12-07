@@ -2604,3 +2604,40 @@
 .save-st.error:hover { background: rgba(220, 38, 38, .08); }
 @keyframes saveSt { 50% { opacity: .25; } }
 @media (max-width: 760px) { .save-st:not(.error) { font-size: 0; gap: 0; padding: 0 2px; } }
+
+/* ---- إدارة الدفع: كلّ المستخدمين + منح Pro + الفاتورة ---- */
+.pne-root .pu-views{display:flex;gap:4px;padding:4px;border:1px solid var(--line-2);border-radius:11px;background:var(--surface);width:max-content;max-width:100%;margin:0 0 18px;overflow-x:auto}
+.pne-root .pu-views button{height:34px;padding:0 16px;border-radius:8px;border:0;background:transparent;color:var(--muted);font-size:13.5px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;cursor:pointer}
+.pne-root .pu-views button:hover{color:var(--text)}
+.pne-root .pu-views button.on{background:var(--accent-soft);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.pne-root .pu-views i{font-style:normal;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--accent);color:#1A0D04;display:inline-grid;place-items:center}
+.pne-root .btn.sm{height:30px;padding:0 11px;font-size:12.5px}
+.pne-root .btn.ok{background:#3DB37E;border-color:#3DB37E;color:#06140D;font-weight:600}
+.pne-root .btn.ok:hover{background:#4CC48D}
+.pne-root .btn:disabled{opacity:.55;cursor:default}
+.pne-root .pu-table{min-width:900px}
+.pne-root .pu-table td{vertical-align:middle}
+.pne-root .pu-table tr.dim td{opacity:.5}
+.pne-root .pu-table tbody tr:hover td{background:var(--surface-2)}
+.pne-root .pu-act{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.pne-root .pu-inv-no{font-family:var(--mono);font-size:12px;color:var(--accent-2)}
+.pne-root .pu-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin:14px 0;color:var(--muted);font-size:12.5px}
+.pne-root .pu-toast{margin:0 0 12px;padding:10px 14px;border-radius:10px;font-size:13px;background:rgba(61,179,126,.12);border:1px solid rgba(61,179,126,.3);color:#5FD49D}
+.pne-root .pu-toast.bad{background:rgba(224,90,70,.1);border-color:rgba(224,90,70,.3);color:#F08A7A}
+.pne-root .pu-modal-bg{position:fixed;inset:0;z-index:200;background:rgba(5,7,9,.62);backdrop-filter:blur(3px);display:grid;place-items:center;padding:20px}
+.pne-root .pu-modal{width:min(480px,100%);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line-2);border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.5);overflow:hidden}
+.pne-root .pu-modal.wide{width:min(760px,100%);height:calc(100dvh - 40px)}
+.pne-root .pu-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.pne-root .pu-modal-head > div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pne-root .pu-modal-head b{font-size:15.5px;color:var(--text)}
+.pne-root .pu-modal-head small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pne-root .pu-modal-body{padding:16px 18px;display:grid;gap:12px;overflow:auto}
+.pne-root .pu-modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.pne-root .pu-pack{display:flex;align-items:center;gap:10px;padding:11px 13px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent-line);font-size:12.5px;color:var(--text-2)}
+.pne-root .pu-field{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+.pne-root .pu-field input,.pne-root .pu-field select{height:38px;padding:0 11px;border-radius:9px;border:1px solid var(--line-2);background:var(--surface-2);color:var(--text);font-size:13.5px;font-family:inherit}
+.pne-root .pu-field input:focus,.pne-root .pu-field select:focus{outline:none;border-color:var(--accent-line)}
+.pne-root .pu-field input:disabled{opacity:.6}
+.pne-root .pu-check{display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--text-2);cursor:pointer;line-height:1.6}
+.pne-root .pu-check input{margin-top:4px;accent-color:var(--accent)}
+.pne-root .pu-inv-frame{flex:1;width:100%;border:0;background:#EEEAE5}
