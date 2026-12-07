@@ -20,11 +20,25 @@ const FALLBACK = {
   free: { projects: 2, edits: 4 }, pro: { projects: 6, edits: 18 }, topup: { edits: 5, ils: 7, maxPacks: 4 },
   methods: [{ id: 'reflect', name: 'Reflect' }, { id: 'iburaq', name: 'iBuraq' }],
 };
-const QR_SRC = '/pay/iburaq-qr.png';   // رمزٌ ثابتٌ للدفع عبر iBuraq — يظهر فقط إن وُجد الملفّ
+/* رمزُ الدفع الثابت عبر iBuraq (EMVCo ثابت) — أُعيد توليده نقيّاً من محتوى رمز المستخدم نفسه وتُحقِّق من قراءته.
+   يُمسح من تطبيق iBuraq أو من تطبيق أيّ بنكٍ يدعم الدفع الفوريّ. PNG للحفظ على الهاتف وفتحه من المعرض. */
+const QR_SRC = '/pay/iburaq-qr.svg';
+const QR_PNG = '/pay/iburaq-qr.png';
 const METHOD_META = {
-  reflect: { sub: 'محفظة Reflect', icon: '/pay/reflect.svg', color: '#E07B39', steps: ['افتح تطبيق Reflect', 'اختر «تحويل» ثمّ «إلى رقم هاتف»'] },
-  iburaq: { sub: 'الدفع الفوريّ من بنكك', icon: '/pay/iburaq.svg', color: '#E07B39', steps: ['افتح تطبيق بنكك', 'اختر الدفع الفوريّ iBuraq ثمّ «إلى رقم هاتف» — أو امسح الرمز'] },
+  iburaq: { sub: 'امسح الرمز من iBuraq أو بنكك', icon: '/pay/iburaq.svg', color: '#E07B39', badge: 'الأسرع' },
+  reflect: { sub: 'تحويلٌ إلى رقم هاتف', icon: '/pay/reflect.svg', color: '#E07B39', steps: ['افتح تطبيق Reflect', 'اختر «تحويل» ثمّ «إلى رقم هاتف»'] },
 };
+const QrIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><rect x="7" y="7" width="4" height="4" rx=".5" /><rect x="13" y="13" width="4" height="4" rx=".5" /><path d="M13 7h4v2M7 13v4h2" /></svg>;
+const DlIcon = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg>;
+/* بطاقة الرمز: إطارُ مسحٍ بزوايا + الرمز النقيّ */
+function QrCard({ size = 200, amount }) {
+  return (
+    <div className="qr-card" style={{ '--qs': size + 'px' }}>
+      <div className="qr-frame"><img src={QR_SRC} alt="رمز الدفع عبر iBuraq" width={size} height={size} /><i /><i /><i /><i /></div>
+      {amount != null && <div className="qr-amt">أدخل <b>{amount}₪</b> بعد المسح</div>}
+    </div>
+  );
+}
 
 const Check = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3DB37E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>;
 const Dash = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A616B" strokeWidth="2.2" strokeLinecap="round"><path d="M5 12h14" /></svg>;
@@ -41,7 +55,7 @@ const storedUser = () => { try { return JSON.parse(localStorage.getItem('user') 
 
 function MethodMark({ id, size = 40 }) {
   const m = METHOD_META[id];
-  return <i className="paym-mark2" style={{ width: size, height: size }}>{m ? <img src={m.icon} alt="" width={size - 8} height={size - 8} /> : null}</i>;
+  return <i className="paym-mark2" style={{ width: size, height: size }}>{m ? <img src={m.icon} alt="" width={Math.round(size * 0.86)} height={Math.round(size * 0.86)} /> : null}</i>;
 }
 
 export default function PalNovaaEnginePricing() {
@@ -54,13 +68,12 @@ export default function PalNovaaEnginePricing() {
   const [open, setOpen] = useState(false);
   const [product, setProduct] = useState({ kind: 'pro', packs: 1 });
   const [packs, setPacks] = useState(1);           // عدّاد الشحن على البطاقة
-  const [form, setForm] = useState({ method: 'reflect', email: '', phone: '', reference: '' });
+  const [form, setForm] = useState({ method: 'iburaq', email: '', phone: '', reference: '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState(false);
   const [step, setStep] = useState(1);
   const [faq, setFaq] = useState(0);
-  const [qrOk, setQrOk] = useState(false);
   const contoursRef = useRef(null);
   const toastTimer = useRef(null);
   const autoOpened = useRef(false);
@@ -69,8 +82,6 @@ export default function PalNovaaEnginePricing() {
   const showToast = (m) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 2600); };
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  /* هل رُفع رمزُ QR؟ (ملفٌّ ثابت — يظهر قسمه فقط إن وُجد) */
-  useEffect(() => { const im = new Image(); im.onload = () => setQrOk(true); im.onerror = () => setQrOk(false); im.src = QR_SRC; }, []);
 
   /* خلفيّة الكونتور */
   useEffect(() => {
@@ -130,7 +141,7 @@ export default function PalNovaaEnginePricing() {
     const usePending = pending && !p.force;
     setProduct(usePending ? { kind: req.kind || 'pro', packs: req.packs || 1 } : { kind: p.kind, packs: p.packs || 1 });
     setForm({
-      method: (usePending && req?.method) || 'reflect',
+      method: (usePending && req?.method) || 'iburaq',
       email: (usePending && req?.email) || u.email || '',
       phone: (usePending && req?.phone) || '',
       reference: (usePending && req?.reference) || '',
@@ -177,6 +188,7 @@ export default function PalNovaaEnginePricing() {
 
   const showStatus = pending && !editing;
   const methodName = (id) => (info.methods.find((m) => m.id === id) || {}).name || id;
+  const methods = [...info.methods].sort((a, b) => (a.id === 'iburaq' ? -1 : b.id === 'iburaq' ? 1 : 0));
   const amount = amountOf(product);
   const T = info.topup, P = info.pro, F = info.free;
 
@@ -307,16 +319,26 @@ export default function PalNovaaEnginePricing() {
                 </div>
               </div>
 
-              <div className="phow">
-                <div className="phow-head">
-                  <h2>كيف تدفع؟</h2>
-                  <div className="phow-pay">{info.methods.map((m) => (<span key={m.id}><MethodMark id={m.id} size={26} />{m.name}</span>))}</div>
+              <div className="paysec">
+                <div className="paysec-txt">
+                  <span className="paysec-eye">{QrIcon}الدفع بمسح الرمز</span>
+                  <h2>امسح، أدخل المبلغ، وانتهيت</h2>
+                  <p>رمزٌ واحدٌ ثابت يعمل من تطبيق <b>iBuraq</b> أو من تطبيق <b>بنكك</b> مباشرةً — بلا بطاقة ولا رقم حساب تكتبه.</p>
+                  <ol className="paysec-steps">
+                    <li><b>1</b><span>افتح iBuraq أو تطبيق بنكك واختر <em>مسح رمز QR</em></span></li>
+                    <li><b>2</b><span>امسح الرمز وأدخل المبلغ: <em>{info.ils}₪</em> لـPro أو <em>{T.ils}₪</em> لكلّ {T.edits} تعديلات</span></li>
+                    <li><b>3</b><span>أرسل تأكيداً قصيراً من «احصل على Pro» أو «اشحن» — ويُضاف رصيدك</span></li>
+                  </ol>
+                  <div className="paysec-alt">
+                    <span>أو حوّل إلى الرقم</span><bdi dir="ltr">{info.to}</bdi>
+                    <span className="paysec-via">{methods.map((m) => <span key={m.id}><MethodMark id={m.id} size={30} />{m.name}</span>)}</span>
+                  </div>
                 </div>
-                <ol className="phow-steps">
-                  <li><b>1</b><div><strong>حوّل المبلغ</strong><span>من Reflect أو تطبيق بنكك (iBuraq) إلى الرقم <bdi dir="ltr">{info.to}</bdi>{qrOk ? ' أو امسح الرمز' : ''}</span></div></li>
-                  <li><b>2</b><div><strong>أرسل التأكيد</strong><span>رقمُ الهاتف الذي حوّلت منه وبريدُ حسابك — أقلّ من دقيقة</span></div></li>
-                  <li><b>3</b><div><strong>يُضاف رصيدك</strong><span>مشاريعك وتعديلاتك على حسابك، ويصلك تأكيدٌ على بريدك</span></div></li>
-                </ol>
+                <div className="paysec-qr">
+                  <QrCard size={208} />
+                  <a className="qr-dl" href={QR_PNG} download="PalNovaa-iBuraq-QR.png">{DlIcon}حفظ الرمز</a>
+                  <small className="qr-tip">على الهاتف؟ احفظ الرمز ثمّ افتحه من «المعرض» داخل شاشة المسح في تطبيق البنك.</small>
+                </div>
               </div>
 
               <div className="pfaq">
@@ -397,21 +419,38 @@ export default function PalNovaaEnginePricing() {
                     )}
                     <div className="paym-step"><span>1</span>اختر طريقة الدفع</div>
                     <div className="paym-methods" role="radiogroup">
-                      {info.methods.map((m) => {
+                      {methods.map((m) => {
                         const mm = METHOD_META[m.id] || {};
                         return (
                           <button type="button" key={m.id} role="radio" aria-checked={form.method === m.id} style={{ '--mc': mm.color }}
                             className={`paym-method ${form.method === m.id ? 'on' : ''}`} onClick={() => setForm((f) => ({ ...f, method: m.id }))}>
                             <MethodMark id={m.id} size={44} />
-                            <span><b>{m.name}</b><small>{mm.sub}</small></span>
+                            <span><b>{m.name}{mm.badge && <em className="paym-badge">{mm.badge}</em>}</b><small>{mm.sub}</small></span>
                             <em className="paym-radio" />
                           </button>
                         );
                       })}
                     </div>
 
-                    <div className="paym-step"><span>2</span>حوّل المبلغ</div>
-                    <div className={`paym-xfer ${form.method === 'iburaq' && qrOk ? 'has-qr' : ''}`}>
+                    {form.method === 'iburaq' ? (<>
+                      <div className="paym-step"><span>2</span>امسح الرمز وادفع</div>
+                      <div className="paym-scan">
+                        <QrCard size={176} />
+                        <div className="paym-scan-side">
+                          <div className="paym-scan-amt"><small>المبلغ</small><b>{amount}<i>₪</i></b>
+                            <button type="button" className="btn" onClick={() => copy(String(amount), 'المبلغ')}>{CopyIcon}نسخ</button></div>
+                          <ol className="paym-how">
+                            <li>افتح <b>iBuraq</b> أو تطبيق <b>بنكك</b></li>
+                            <li>اختر «مسح رمز QR» وامسح الرمز</li>
+                            <li>أدخل <b>{amount}₪</b> وأكّد الدفع</li>
+                          </ol>
+                          <a className="qr-dl sm" href={QR_PNG} download="PalNovaa-iBuraq-QR.png">{DlIcon}حفظ الرمز للهاتف</a>
+                        </div>
+                      </div>
+                      <div className="paym-alt">لا تستطيع المسح؟ حوّل إلى <bdi dir="ltr">{info.to}</bdi>
+                        <button type="button" onClick={() => copy(info.to)}>{CopyIcon}نسخ الرقم</button></div>
+                    </>) : (<>
+                      <div className="paym-step"><span>2</span>حوّل المبلغ</div>
                       <div className="paym-ticket">
                         <div className="paym-tk-row">
                           <div><small>المبلغ</small><b>{amount}<i>₪</i></b></div>
@@ -423,26 +462,20 @@ export default function PalNovaaEnginePricing() {
                           <button type="button" className="btn" onClick={() => copy(info.to)}>{CopyIcon}نسخ</button>
                         </div>
                       </div>
-                      {form.method === 'iburaq' && qrOk && (
-                        <figure className="paym-qr">
-                          <img src={QR_SRC} alt="رمز الدفع عبر iBuraq" width="148" height="148" />
-                          <figcaption>امسحه من تطبيق بنكك<small>ثمّ أدخل المبلغ {amount}₪</small></figcaption>
-                        </figure>
-                      )}
-                    </div>
-                    <ol className="paym-how">
-                      {(METHOD_META[form.method]?.steps || []).map((t) => <li key={t}>{t}</li>)}
-                      <li>أدخل الرقم <bdi dir="ltr">{info.to}</bdi> والمبلغ <b>{amount}₪</b> وأكّد التحويل</li>
-                    </ol>
+                      <ol className="paym-how">
+                        {(METHOD_META[form.method]?.steps || []).map((t) => <li key={t}>{t}</li>)}
+                        <li>أدخل الرقم <bdi dir="ltr">{info.to}</bdi> والمبلغ <b>{amount}₪</b> وأكّد التحويل</li>
+                      </ol>
+                    </>)}
                   </>) : (<>
                     <div className="paym-recap">
                       <MethodMark id={form.method} size={34} />
-                      <span>{amount}₪ عبر <b>{methodName(form.method)}</b> إلى <bdi dir="ltr">{info.to}</bdi><small>{titleOf(product)}</small></span>
+                      <span>{amount}₪ عبر <b>{methodName(form.method)}</b>{form.method === 'iburaq' ? ' — مسح الرمز' : <> إلى <bdi dir="ltr">{info.to}</bdi></>}<small>{titleOf(product)}</small></span>
                       <button type="button" onClick={() => setStep(1)}>تغيير</button>
                     </div>
                     <div className="paym-step"><span>3</span>أكّد بياناتك</div>
                     <div className="field">
-                      <label htmlFor="paym-phone">رقم الهاتف الذي حوّلت منه</label>
+                      <label htmlFor="paym-phone">رقم هاتفك المسجّل في التطبيق الذي دفعت منه</label>
                       <input id="paym-phone" inputMode="tel" autoComplete="tel" placeholder="05XXXXXXXX" value={form.phone} dir="ltr" autoFocus
                         onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} required />
                     </div>
@@ -463,7 +496,7 @@ export default function PalNovaaEnginePricing() {
                   {step === 1 ? (<>
                     <span className="note">للاستفسار: <a href={`mailto:${info.contact}`} dir="ltr">{info.contact}</a></span>
                     <span className="sp" />
-                    <button type="button" className="btn accent" onClick={() => { setErr(''); setStep(2); }}>حوّلتُ المبلغ — التالي</button>
+                    <button type="button" className="btn accent" onClick={() => { setErr(''); setStep(2); }}>دفعتُ — التالي</button>
                   </>) : (<>
                     <button type="button" className="btn" onClick={() => setStep(1)} disabled={busy}>رجوع</button>
                     <span className="sp" />
