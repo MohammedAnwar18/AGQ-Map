@@ -222,7 +222,7 @@ router.get('/places/match', async (req, res) => {
             if (b.n.replace(/\s/g, '').length < 3) continue;
             for (const [src, name] of [[tx, b.n], [t2, b.n2]]) {
                 const re = new RegExp(`\\s(?:و|ف|ل|ب|ك|في\\s|لبلده\\s|بلده\\s|قريه\\s|مدينه\\s)?(?:ال)?${esc(name)}(?=\\s)`);
-                if (re.test(src) || (name.startsWith('ال') && new RegExp(`\\s(?:و|ل|ب)?${esc(name.slice(2))}(?=\\s)`).test(src) && false)) { hits.push(b); break; }
+                if (re.test(src)) { hits.push(b); break; }
             }
         }
         hits.sort((a, b) => b.n.length - a.n.length || Number(a.area) - Number(b.area));

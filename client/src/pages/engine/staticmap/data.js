@@ -310,6 +310,17 @@ export async function fetchPNArea({ id, place, zone }, signal) {
   if (!r.ok || !j.ok) throw new Error(j.reason || j.error || 'area ' + r.status);
   return j;
 }
+// كتالوجُ المكتبة لمنطقةٍ بعينها: نسخُ البلدة بدل العامّة، ولا نسخَ لبلداتٍ أخرى (نفس منطق الخادم)
+let catP = null;
+export async function fetchPNCatalog(placeId) {
+  catP ||= fetch(`${PN_DATA}/layers`).then((r) => r.json()).then((j) => (Array.isArray(j) ? j : (j.layers || []))).catch((e) => { catP = null; throw e; });
+  const rows = (await catP).filter((l) => l && l.slug && Number(l.feature_count) > 0 && !l.is_boundary);
+  const id = placeId ? String(placeId) : null;
+  const variants = new Set(rows.filter((l) => id && l.slug.endsWith(`_in${id}`)).map((l) => l.slug.replace(/_in\d+$/, '')));
+  return rows.filter((l) => { const m = l.slug.match(/_in(\d+)$/); return m ? id && m[1] === id : !variants.has(l.slug); })
+    .map((l) => ({ slug: l.slug, name: String(l.name_ar || l.slug).split('|').pop().replace(/\s*—\s*[^—]+$/, '').trim() || l.slug,
+      kind: /Point/i.test(l.geometry_type) ? 'point' : /Line/i.test(l.geometry_type) ? 'line' : 'polygon', count: l.feature_count, town: !!l.slug.match(/_in\d+$/) }));
+}
 export async function fetchPNLayer(slug, aoi, bbox, signal) {
   const q = new URLSearchParams({ layer: slug, limit: '20000' });
   if (aoi?.id) { q.set('in', aoi.id); if (aoi.zone) q.set('zone', aoi.zone); }

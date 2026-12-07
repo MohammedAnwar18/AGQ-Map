@@ -6,7 +6,7 @@ import {
   PAPER, paperMM, computeLayout, drawSheet, CSS_PX_PER_MM, FONTS, ensureFonts, scaleDenominator, zoomForScale,
   STD_SCALES, roundRF, groupNum, NORTH_STYLES, pngWithDpi, jpegWithDpi, legendItems,
 } from './carto';
-import { PRESETS, loadMapLibre, loadProj4, geocode, countryOutline, fetchOSM, fetchOMTPoints, fetchDataset, fetchPNArea, fetchPNLayer, ZONE_AR, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
+import { PRESETS, loadMapLibre, loadProj4, geocode, countryOutline, fetchOSM, fetchOMTPoints, fetchDataset, fetchPNArea, fetchPNLayer, fetchPNCatalog, ZONE_AR, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
 import { clipToAOI, aoiPolygon } from './clip';
 import { defaultSpec, applyPlan, heuristicPlan, layerFromPreset, newId, fillClasses } from './spec';
 import './StaticMapStudio.css';
@@ -37,6 +37,9 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   const [areaQ, setAreaQ] = useState('');
   const [areaRes, setAreaRes] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [review, setReview] = useState(null);          // تقريرُ المراجِع الكارتوغرافيّ
+  const [pnCat, setPnCat] = useState(null);            // كتالوجُ مكتبة PalNovaa للمنطقة
+  const [osmOpen, setOsmOpen] = useState(false);
   const [scaleNow, setScaleNow] = useState(0);
   const [stage, setStage] = useState({ w: 800, h: 600 });
 
@@ -64,7 +67,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
             method: 'POST', headers: authHeaders(),
             body: JSON.stringify({ prompt, datasets: attached.map((d) => ({ slug: d.slug, name: d.name, kind: d.kind, meta: d.meta ? { geometryTypes: d.meta.geometryTypes, propertyKeys: (d.meta.propertyKeys || []).slice(0, 30), featureCount: d.meta.featureCount } : null })) }),
           }).then((x) => x.json());
-          if (r?.ok && r.plan) plan = r.plan;
+          if (r?.ok && r.plan) { plan = r.plan; if (r.review) setReview(r.review); }
         } catch { /* احتياطيّ */ }
         if (!plan) plan = heuristicPlan(prompt);
         s = applyPlan(null, plan, attached);
@@ -423,6 +426,20 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
 
   /* ---------- أدوات الطبقات ---------- */
+  // كتالوجُ المكتبة يُجلب عند فتح «إضافة طبقة» (ولمنطقة الدراسة الحاليّة)
+  const catTown = spec?.aoi.pn?.id || null;
+  useEffect(() => {
+    if (!addOpen) return;
+    let alive = true;
+    fetchPNCatalog(catTown).then((c) => { if (alive) setPnCat(c); }).catch(() => { if (alive) setPnCat([]); });
+    return () => { alive = false; };
+  }, [addOpen, catTown]);
+  const addPN = (c) => {
+    setSpec((s) => { s.layers.push({ id: newId(), name: c.name, kind: c.kind, visible: true, legend: true, source: { type: 'pn', slug: c.slug },
+      style: { color: QUAL[s.layers.length % QUAL.length], radius: 4, width: 1.6, opacity: c.kind === 'polygon' ? 0.45 : 1, strokeWidth: 0.5 },
+      label: { on: false, field: 'name', size: 9.5, bold: true }, classify: null }); return s; });
+    setAddOpen(false);
+  };
   const addPreset = (id) => { setSpec((s) => { s.layers.push(layerFromPreset(id, s.lang)); return s; }); setAddOpen(false); };
   const addDataset = (d) => {
     setSpec((s) => { s.layers.push({ id: newId(), name: d.name, kind: 'auto', visible: true, legend: true, source: { type: 'dataset', slug: d.slug }, style: { color: QUAL[s.layers.length % QUAL.length], radius: 4.5, width: 2.2, opacity: 0.55 }, label: { on: false, field: '', size: 10.5, bold: true }, classify: null }); return s; });
@@ -629,12 +646,20 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
               <button className="sms-btn wide" onClick={() => setAddOpen((v) => !v)}>+ إضافة طبقة</button>
               {addOpen && (
                 <div className="sms-add">
-                  <div className="sms-add-h">من OpenStreetMap</div>
+                  <div className="sms-add-h">من مكتبة PalNovaa{spec.aoi.pn?.name ? ` — ${spec.aoi.pn.name}` : ''}</div>
                   <div className="sms-presets">
+                    {pnCat === null && <span className="sms-muted">…جارِ التحميل</span>}
+                    {pnCat && pnCat.length === 0 && <span className="sms-muted">تعذّر جلب المكتبة</span>}
+                    {(pnCat || []).map((c) => (
+                      <button key={c.slug} onClick={() => addPN(c)} title={`${c.count} معلم`}><i className={`k-${c.kind}`} style={{ '--c': '#E07B39' }} />{c.name}{c.town && <em className="sms-town">البلدة</em>}</button>
+                    ))}
+                  </div>
+                  <button className="sms-add-h sms-add-toggle" onClick={() => setOsmOpen((v) => !v)}>من OpenStreetMap (خارج المكتبة) {osmOpen ? '▴' : '▾'}</button>
+                  {osmOpen && <div className="sms-presets">
                     {Object.entries(PRESETS).map(([id, p]) => (
                       <button key={id} onClick={() => addPreset(id)}><i className={`k-${p.kind}`} style={{ '--c': p.style.color }} />{p[spec.lang] || p.ar}</button>
                     ))}
-                  </div>
+                  </div>}
                   {library.length > 0 && (<>
                     <div className="sms-add-h">من مكتبة بياناتك</div>
                     <div className="sms-presets">{library.filter((d) => d.kind === 'geojson' || d.kind === 'csv').map((d) => <button key={d.slug} onClick={() => addDataset(d)}><i className="k-ds" />{d.name}</button>)}</div>
@@ -743,9 +768,36 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
             <button onClick={fitArea} title="ملاءمة">⤢</button>
           </div>
           <div className="sms-tip">اسحب لتحريك الخريطة · العجلة للتكبير · ما تراه هو ما يُطبع</div>
+          {review && <ReviewCard r={review} onClose={() => setReview(null)} />}
         </main>
       </div>
       {toast && <div className="sms-toast">{toast}</div>}
+    </div>
+  );
+}
+
+/* ---------- تقريرُ المراجِع الكارتوغرافيّ: ما أُصلح، ومصدرُ كلّ طبقة، وما ليس في المكتبة ---------- */
+function ReviewCard({ r, onClose }) {
+  const [open, setOpen] = useState(true);
+  const fixes = [...(r.issues || []), ...(r.fixes || [])];
+  const src = { library: 'مكتبة PalNovaa', user: 'بياناتك', osm: 'OpenStreetMap' };
+  return (
+    <div className={`sms-review ${open ? 'open' : ''}`}>
+      <div className="sms-review-h">
+        <button onClick={() => setOpen((v) => !v)}>
+          <b>مراجعة الذكاء الاصطناعيّ</b>
+          <span>{r.reviewer ? `راجعها ${r.reviewer}` : 'تدقيقٌ آليّ'}{fixes.length ? ` · ${fixes.length} تصحيح` : ' · مطابقةٌ للطلب'}{r.missing?.length ? ` · ${r.missing.length} غير متوفّر` : ''}</span>
+        </button>
+        <button className="x" onClick={onClose} aria-label="إغلاق">✕</button>
+      </div>
+      {open && (
+        <div className="sms-review-b">
+          <div className="row"><small>المنطقة</small><span>{r.town ? `${r.town} — حدودٌ رسميّة من المكتبة` : 'من البحث الجغرافيّ (ليست في المكتبة)'}</span></div>
+          <div className="row"><small>الطبقات</small><span>{(r.layers || []).length ? r.layers.map((l, i) => <i key={i} className={`src ${l.source}`}>{l.name} · {src[l.source] || l.source}</i>) : 'حدود المنطقة فقط'}</span></div>
+          {r.missing?.length > 0 && <div className="row warn"><small>غير متوفّر في المكتبة</small><span>{r.missing.join('، ')} — لم يُستبدل بمصدرٍ آخر</span></div>}
+          {fixes.length > 0 && <ul>{fixes.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+        </div>
+      )}
     </div>
   );
 }

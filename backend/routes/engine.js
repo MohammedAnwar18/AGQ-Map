@@ -1674,16 +1674,18 @@ const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خ
  "font": "Cairo|Tajawal|IBM Plex Sans Arabic|Noto Kufi Arabic|Noto Naskh Arabic|Amiri|Almarai|Readex Pro|Inter|Montserrat|Playfair Display",
  "accent": "#E07B39",
  "notes": "ملاحظةٌ منهجيّة قصيرة إن لزم",
- "layers": [ ... حتى 8 طبقات مرتّبة من الأهمّ ... ]
+ "layers": [ ... حتى 8 طبقات مرتّبة من الأهمّ ... ],
+ "missing": ["ما طلبه المستخدم ولا يوجد في المكتبة — بالعربيّة"]
 }
+مصدرُ البيانات: «مكتبة PalNovaa» (الكتالوج المرفق أدناه) هي المصدرُ الوحيد. لا تختلق طبقةً ولا تستبدل المطلوب بطبقةٍ قريبة من مصدرٍ آخر.
 كلّ طبقةٍ واحدةٌ من:
- 1) طبقةٌ جاهزة من OpenStreetMap: { "preset": "<id>", "name": "الاسم في المفتاح", "color": "#rrggbb", "label": true|false }
-    المعرّفات المتاحة: ${STATIC_PRESET_IDS.join(', ')}
+ 1) طبقةٌ من مكتبة PalNovaa (من الكتالوج فقط): { "pn": "<slug>", "name": "الاسم في المفتاح", "kind": "point|line|polygon", "color": "#rrggbb",
+      "label": false, "labelField": "<حقل>", "classifyField": "<حقل>", "classColors": { "<قيمة>": "#rrggbb" },
+      "opacity": 0.1-1, "width": 0.3-8, "radius": 1.5-12, "stroke": "#rrggbb" }
+    labelField/classifyField من حقول تلك الطبقة في الكتالوج حرفيّاً.
  2) بياناتُ المستخدم المرفقة: { "dataset": "<slug>", "name": "...", "color": "#rrggbb", "labelField": "<حقل>", "classifyField": "<حقل فئويّ للتلوين>" }
- 3) محدِّدٌ مخصّص من OSM عند الحاجة فقط: { "osm": { "q": ["nwr[\\"amenity\\"=\\"library\\"]"] }, "kind": "point|line|polygon", "name": "...", "color": "#rrggbb" }
- 4) طبقةٌ رسميّة من بيانات PalNovaa (تُذكر لك أدناه إن وُجدت): { "pn": "<slug>", "name": "...", "color": "#rrggbb", "kind": "point|line|polygon", "label": false, "labelField": "<حقل>", "classifyField": "<حقل>", "classColors": { "<قيمة>": "#rrggbb" } }
-    labelField/classifyField من الحقول المذكورة بجانب الطبقة فقط.
-    هي أدقّ من OSM لفلسطين (مبانٍ وقطعٌ وأحواضٌ وطرقٌ رسميّة لكلّ بلدة) — استعملها بدل الطبقة المقابلة من OSM متى طابقت طلب المستخدم.
+ 3) OpenStreetMap — فقط إن كتب المستخدم صراحةً «OSM/أوبن ستريت ماب»: { "preset": "<id>", "name": "...", "color": "#rrggbb" } (المعرّفات: ${STATIC_PRESET_IDS.join(', ')})
+ ما طلبه المستخدم ولا مقابل له في الكتالوج ⇒ اذكره في "missing" ولا تضع بديلاً.
 قواعد الكارتوغرافيا التي يجب أن تلتزم بها:
 - ألوانٌ تقليديّة دلاليّة: المياه زرقاء، النبات أخضر، الصحّة أحمر، التعليم أزرق، الدين أخضر داكن، الطرق برتقاليّ/رماديّ؛ تباينٌ جيّد ولا ألوانٌ متقاربة لفئاتٍ مختلفة.
 - الدقّة الحرفيّة في تنفيذ الوصف (إلزاميّ):
@@ -1696,7 +1698,7 @@ const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خ
 - القاعدة الأهمّ: الطبقاتُ التي طلبها المستخدم بالاسم فقط — لا شيء غيرها. لا تُضِف طبقاتِ «سياق» (مدن، طرق، أنهار، استعمالات أراضٍ) ما لم يذكرها.
   حدودُ منطقة الدراسة تُرسم تلقائيّاً من "area" — لا تُضِف طبقةَ حدودٍ لها. طلبٌ مثل «حدود البلدة فقط» ⇒ "layers": [].
 - التسمية (label) فقط حيث تكون مفيدةً ومقروءة (لا تُسمِّ مئات النقاط).
-- "buildings" فقط لمناطق صغيرة جدّاً (حيّ/بلدة)، ونسخةُ PalNovaa الرسميّة للمباني أولى منها إن وُجدت.
+- التصميم: المضلّعات الواسعة (قطع، أحواض، مناطق) بشفافيّةٍ 0.25–0.45 وحدودٍ أغمق رفيعة، والصغيرة الكثيفة (مبانٍ) معتمة 0.85 بلا حدودٍ سميكة؛ الخطوط بعرضٍ يناسب أهمّيّتها؛ النقاط 3.5–5 بحدٍّ أبيض؛ لا لونان متقاربان لطبقتين مختلفتين.
 - الخلفيّةُ بيضاء "plain" + "background": "#ffffff" افتراضيّاً؛ لا تختر satellite/vector/light إلّا بطلبٍ صريح.
 - استخدم بيانات المستخدم المرفقة دائماً إن وُجدت، واختر classifyField من حقولها الفئويّة إن ناسب.
 - الأسماء العربيّة سليمةٌ لغويّاً، والإنجليزيّة بأسلوب الخرائط الرسميّ.`;
@@ -1791,6 +1793,99 @@ async function refineStaticTown(plan, pn, DATA_API) {
     } catch { /* مساعدٌ لا شرط */ }
     return plan;
 }
+/* ---------- المراجِع الكارتوغرافيّ (ذكاءٌ ثانٍ) ----------
+   يرى الطلبَ والكتالوجَ والمخطّطَ معاً، ويُصلح: طبقاتٍ لم تُطلب، مطلوباً سقط، مصدراً من خارج المكتبة،
+   نسخةَ بلدةٍ خاطئة، حقولاً غير موجودة، ألواناً تخالف الوصف أو تتقارب، وتصميماً غير احترافيّ. */
+const STATIC_REVIEW_SYS = `أنت مراجعٌ كارتوغرافيّ صارم لخرائط مطبوعة. تستلم: طلبَ المستخدم، وكتالوجَ مكتبة PalNovaa المتاح، ومخطّطَ خريطةٍ بصيغة JSON.
+افحص المخطّط بنداً بنداً وأصلحه، ثمّ أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر: { "issues": ["وصفٌ عربيٌّ قصير لكلّ خللٍ أصلحته"], "plan": { ...المخطّط كاملاً بعد الإصلاح وبنفس المخطّط... } }
+بنود الفحص:
+1) المطابقة: كلُّ ما طلبه المستخدم موجودٌ، ولا توجد طبقةٌ واحدة لم يطلبها (لا «سياق» ولا «إثراء»). حدودُ المنطقة تُرسم تلقائيّاً فلا تُضِف لها طبقة.
+2) المصدر: كلُّ طبقةٍ "pn" من الكتالوج حرفيّاً (slug موجود)، أو "dataset" من بيانات المستخدم المرفقة. احذف أيّ "preset"/"osm" ما لم يطلب المستخدم OSM صراحةً، وضع المطلوبَ الذي لا مقابل له في "missing".
+3) الاختيار: الطبقةُ الأنسب للمطلوب (المعنى والهندسة)؛ نسخةُ البلدة المذكورة إن وُجدت في الكتالوج.
+4) الحقول: labelField/classifyField موجودةٌ فعلاً في حقول تلك الطبقة؛ «كلّ فئة بلون» ⇒ classifyField؛ «مع أسمائها» ⇒ label:true مع حقل الاسم العربيّ.
+5) الألوان والرموز: ما سمّاه المستخدم يُنفَّذ حرفيّاً؛ وإلّا ألوانٌ دلاليّة متباينة؛ شفافيّةُ المضلّعات الواسعة 0.25–0.45، والمباني 0.85؛ عرضُ الخطوط ونصفُ قطر النقاط مقروءان عند الطباعة.
+6) التخطيط: العنوانُ دقيقٌ يذكر الموضوع والمكان بلا مبالغة؛ الورقُ واتّجاهُه كما طُلب وإلّا ما يناسب شكل المنطقة؛ "zone" فقط لقصّ منطقة أوسلو واحدة؛ الخلفيّة بيضاء "plain" ما لم تُطلب غيرها.
+إن كان المخطّط سليماً فأعِده كما هو مع "issues": [].`;
+
+/* كتالوجُ المكتبة (يُخزَّن 10 دقائق) — والنسخةُ المعروضة للبلدة: نسخُها _in<id> بدل العامّة، ولا نسخَ لبلداتٍ أخرى */
+let pnCatCache = { at: 0, rows: null };
+async function pnCatalog(DATA_API) {
+    if (pnCatCache.rows && Date.now() - pnCatCache.at < 10 * 60e3) return pnCatCache.rows;
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 5000);
+    const r = await fetch(`${DATA_API}/data/layers`, { signal: ac.signal });
+    clearTimeout(t);
+    const j = await r.json();
+    const L = (Array.isArray(j) ? j : (j.layers || j.rows || [])).filter((l) => l && l.slug && Number(l.feature_count) > 0);
+    pnCatCache = { at: Date.now(), rows: L };
+    pnLayerCache = { at: Date.now(), slugs: L.map((l) => l.slug) };
+    return L;
+}
+const SKIP_FIELD = /^(objectid|globalid|shape|se_anno|created_|last_edited_|editor|layername|link$|.*_image_name|ref_c_)/i;
+function catalogFor(rows, placeId) {
+    const id = placeId ? String(placeId) : null;
+    const variants = new Set(rows.filter((l) => id && l.slug.endsWith(`_in${id}`)).map((l) => l.slug.replace(/_in\d+$/, '')));
+    return rows.filter((l) => {
+        if (l.is_boundary) return false;
+        const m = l.slug.match(/_in(\d+)$/);
+        if (m) return id && m[1] === id;               // نسخةُ هذه البلدة فقط
+        return !variants.has(l.slug);                   // العامّةُ تُخفى إن وُجدت نسختُها للبلدة
+    }).map((l) => ({
+        slug: l.slug, name: String(l.name_ar || l.name_en || l.slug).replace(/\s+/g, ' ').trim(), geometry: l.geometry_type, count: l.feature_count,
+        fields: (l.fields || []).filter((f) => f && f.name && !SKIP_FIELD.test(f.name) && /string|text|integer|double|small/i.test(f.type || 'string'))
+            .slice(0, 12).map((f) => (f.alias && f.alias !== f.name && /[\u0600-\u06FF]/.test(f.alias) ? `${f.name}(${f.alias})` : f.name)),
+    }));
+}
+const catalogText = (cat) => cat.map((l) => `• pn=${l.slug} · ${l.name} · ${l.geometry} · ${l.count} معلم${l.fields.length ? ` · الحقول: ${l.fields.join(', ')}` : ''}`).join('\n');
+// البلدةُ من نصّ المستخدم نفسه قبل الذكاء (ليُعطى كتالوجَها الصحيح)
+async function findTownFromText(raw, pn, DATA_API) {
+    // ١) اسمُ حدٍّ رسميّ واردٌ حرفيّاً في النصّ (الأدقّ، بلا اعتمادٍ على «بلدة/في» قبله)
+    try {
+        const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 4000);
+        const r = await fetch(`${DATA_API}/data/places/match?text=${encodeURIComponent(String(raw).slice(0, 1200))}`, { signal: ac.signal });
+        clearTimeout(t);
+        const j = r.ok ? await r.json() : null;
+        if (j?.place?.id) return { id: String(j.place.id), name: j.place.name };
+    } catch { /* */ }
+    // ٢) احتياطيّ: بحثٌ تقريبيّ بما بعد «بلدة/قرية/في»
+    const probe = { area: '', layers: [], __raw: raw };
+    await refineStaticTown(probe, pn, DATA_API);
+    return probe.pnArea ? { id: String(probe.pnArea.id), name: probe.pnArea.name } : null;
+}
+/* المكتبةُ وحدها: preset/osm (ما لم يُطلب OSM صراحةً) يُحوَّل لطبقة الكتالوج المقابلة بالمعنى، وإلّا يُحذف ويُذكر «غير متوفّر» */
+const SM_OSM_RE = /\bosm\b|openstreetmap|open street map|(أ|ا)وبن\s*ستريت/i;
+const SM_FAMILY = {
+    buildings: /مبان|مباني|building/i, mosques: /مساجد|mosque/i, schools: /مدارس|school/i, heritage: /اثري|أثري|archaeolog/i,
+    roads_major: /طرق|road/i, roads: /طرق|road/i, rivers: /اودية|أودية|stream/i, water: /ابار|آبار|well/i, places: /تجمّعات|التجمعات|communit/i,
+    industrial: /صناعي|industrial/i, government: /مرافق|facilit/i, hospitals: /مرافق|facilit/i, clinics: /مرافق|facilit/i,
+};
+function enforceLibrary(plan, raw, cat, review) {
+    const allowOSM = SM_OSM_RE.test(String(raw || ''));
+    const bySlug = new Map(cat.map((l) => [l.slug, l]));
+    const out = [];
+    for (const l of plan.layers || []) {
+        if (l.dataset) { out.push(l); continue; }
+        if (l.pn) {
+            if (bySlug.has(l.pn)) { out.push(l); continue; }
+            const base = l.pn.replace(/_in\d+$/, '');
+            const alt = cat.find((c) => c.slug.replace(/_in\d+$/, '') === base);
+            if (alt) { out.push({ ...l, pn: alt.slug }); review.fixes.push(`استُبدلت «${l.name || l.pn}» بنسختها الصحيحة من المكتبة`); continue; }
+            review.missing.push(l.name || l.pn); review.fixes.push(`حُذفت طبقةٌ غير موجودة في المكتبة: ${l.name || l.pn}`); continue;
+        }
+        if ((l.preset || l.osm) && allowOSM) { out.push(l); continue; }
+        const fam = l.preset && SM_FAMILY[l.preset];
+        const hit = fam && cat.find((c) => fam.test(c.name) || fam.test(c.slug));
+        const label = l.name || l.preset || 'طبقة OSM';
+        if (hit) {
+            out.push({ pn: hit.slug, name: l.name || hit.name, color: l.color, label: l.label, kind: /Point/i.test(hit.geometry) ? 'point' : /Line/i.test(hit.geometry) ? 'line' : 'polygon' });
+            review.fixes.push(`«${label}» من المكتبة بدل OpenStreetMap`);
+        } else {
+            review.missing.push(label); review.fixes.push(`حُذفت «${label}»: ليست في مكتبة PalNovaa لهذه المنطقة`);
+        }
+    }
+    const seen = new Set();
+    plan.layers = out.filter((l) => { const k = l.pn || l.dataset || l.preset || JSON.stringify(l.osm || ''); if (seen.has(k)) return false; seen.add(k); return true; });
+    return plan;
+}
 function parseJSONLoose(txt) {
     const t = String(txt || '').replace(/^```[a-z]*\s*|\s*```$/gi, '').trim();
     try { return JSON.parse(t); } catch { /* */ }
@@ -1808,29 +1903,55 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
         const ds = Array.isArray(req.body?.datasets) ? req.body.datasets.slice(0, 8) : [];
         const dsTxt = ds.length ? '\n\nبياناتُ المستخدم المرفقة:\n' + ds.map((d) => `- slug=${String(d.slug).slice(0, 40)} · الاسم: ${String(d.name || '').slice(0, 80)} · النوع: ${String(d.kind || '')}` +
             (d.meta ? ` · الهندسة: ${(d.meta.geometryTypes || []).join('/')} · الحقول: ${(d.meta.propertyKeys || []).slice(0, 25).join(', ')} · العدد: ${d.meta.featureCount || '?'}` : '')).join('\n') : '';
-        // بياناتُ PalNovaa الرسميّة لهذا الطلب: حدودُ البلدة وطبقاتُها المنقّحة (مهلةٌ قصيرة — مساعدٌ لا شرط)
+        const DATA_API = require('../dataengine/library').DATA_API;
+        const review = { reviewer: null, issues: [], fixes: [], missing: [], town: null, catalog: 0 };
+        // ١) البلدةُ والمكتبةُ أوّلاً: الكتالوجُ الكامل مفلتراً لنسخ هذه البلدة (لا أعلى 8 نتائج بحثٍ تقريبيّ)
         let pn = null;
-        try {
-            const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 4000);
-            const r = await fetch(`${require('../dataengine/library').DATA_API}/data/resolve?max=8&text=${encodeURIComponent(raw.slice(0, 1000))}`, { signal: ac.signal });
-            clearTimeout(t);
-            if (r.ok) { const j = await r.json(); if (j && j.ok) pn = j; }
-        } catch { /* */ }
-        const pnLayers = (pn?.layers || []).filter((l) => !l.is_boundary);
-        const pnTxt = pn && (pn.place || pnLayers.length)
-            ? '\n\nبياناتُ PalNovaa الرسميّة المطابقة:' + (pn.place ? `\n- المنطقة: «${pn.place.name}» (حدودٌ رسميّة — تُستعمل تلقائيّاً)` : '') +
-              (pnLayers.length ? '\n- طبقاتٌ متاحة (استعمل "pn" فقط لما طلبه المستخدم):\n' + pnLayers.map((l) => `  • pn=${l.slug} · ${l.name} · ${l.geometry || ''} · ${l.count ?? '?'} معلم${(l.fields || []).length ? ` · الحقول: ${l.fields.slice(0, 10).join(', ')}` : ''}`).join('\n') : '')
-            : '';
-        const out = await quickComplete(KEY, STATIC_MAP_SYS, `طلب المستخدم:\n${raw}${dsTxt}${pnTxt}`, 1800);
-        const plan = parseJSONLoose(out);
+        const [resolved, rows] = await Promise.all([
+            (async () => { try {
+                const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 4000);
+                const r = await fetch(`${DATA_API}/data/resolve?max=8&text=${encodeURIComponent(raw.slice(0, 1000))}`, { signal: ac.signal });
+                clearTimeout(t); if (r.ok) { const j = await r.json(); if (j && j.ok) return j; }
+            } catch { /* */ } return null; })(),
+            pnCatalog(DATA_API).catch(() => []),
+        ]);
+        pn = resolved;
+        let town = await findTownFromText(raw, pn, DATA_API).catch(() => null);
+        let cat = catalogFor(rows, town?.id);
+        const libTxt = `\n\nمكتبة PalNovaa${town ? ` — المنطقة: «${town.name}» (حدودها الرسميّة تُرسم تلقائيّاً)` : ''} — الطبقات المتاحة (المصدر الوحيد):\n${catalogText(cat) || '(لا شيء)'}`;
+        const userMsg = `طلب المستخدم:\n${raw}${dsTxt}${libTxt}`;
+
+        // ٢) المخطِّط
+        const out = await quickComplete(KEY, STATIC_MAP_SYS, userMsg, 2000);
+        let plan = parseJSONLoose(out);
         if (!plan || typeof plan !== 'object') return res.json({ ok: false, reason: 'bad_plan' });
-        if (Array.isArray(plan.layers)) plan.layers = plan.layers.filter((l) => l && typeof l === 'object').slice(0, 12);
-        else plan.layers = [];
+        plan.layers = Array.isArray(plan.layers) ? plan.layers.filter((l) => l && typeof l === 'object').slice(0, 12) : [];
+
+        // ٣) المراجِع الكارتوغرافيّ — Claude إن توفّر (نموذجٌ مختلف يرى ما فات المخطِّط)، وإلّا مفتاحٌ آخر
+        try {
+            const RK = USE_OAI ? KEY : (CLAUDE_POOL.length ? nextKey('think') : (nextKey('plan', [KEY]) || KEY));
+            const rv = parseJSONLoose(await quickComplete(RK, STATIC_REVIEW_SYS,
+                `${userMsg}\n\nالمخطّط المطلوب مراجعته:\n${JSON.stringify(plan)}`, 2400));
+            if (rv && rv.plan && typeof rv.plan === 'object' && Array.isArray(rv.plan.layers)) {
+                plan = { ...plan, ...rv.plan, layers: rv.plan.layers.filter((l) => l && typeof l === 'object').slice(0, 12) };
+                review.issues = (Array.isArray(rv.issues) ? rv.issues : []).map((x) => String(x).slice(0, 200)).slice(0, 10);
+                review.reviewer = isClaudeKey(RK) ? 'Claude' : 'AI';
+            }
+        } catch { /* المراجعةُ تحسينٌ لا شرط */ }
+
+        // ٤) الحرّاسُ الحتميّون: ما لم يُطلب لا يظهر، والمكتبةُ وحدها مصدرٌ
         guardStaticPlan(plan, raw, pn);
         plan.__raw = raw;
-        await refineStaticTown(plan, pn, require('../dataengine/library').DATA_API);
+        await refineStaticTown(plan, town ? { place: town } : pn, DATA_API);
         delete plan.__raw;
-        return res.json({ ok: true, plan });
+        if (plan.pnArea && (!town || String(plan.pnArea.id) !== town.id)) { town = { id: String(plan.pnArea.id), name: plan.pnArea.name }; cat = catalogFor(rows, town.id); }
+        if (rows.length) enforceLibrary(plan, raw, cat, review);
+        for (const m of Array.isArray(plan.missing) ? plan.missing : []) if (m && !review.missing.includes(String(m))) review.missing.push(String(m).slice(0, 80));
+        delete plan.missing;
+        review.town = town ? town.name : null;
+        review.catalog = cat.length;
+        review.layers = plan.layers.map((l) => ({ name: l.name || l.pn || l.dataset || l.preset, source: l.pn ? 'library' : l.dataset ? 'user' : 'osm' }));
+        return res.json({ ok: true, plan, review });
     } catch (err) {
         return res.json({ ok: false, reason: String(err.message || 'error') });
     }
@@ -3866,5 +3987,5 @@ router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
 router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
-router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _invoice: { invoiceMail, genInvoiceNo }, _static: { guardStaticPlan, refineStaticTown }, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
+router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _invoice: { invoiceMail, genInvoiceNo }, _static: { guardStaticPlan, refineStaticTown, enforceLibrary, catalogFor, pnCatalog, findTownFromText }, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
 module.exports = router;

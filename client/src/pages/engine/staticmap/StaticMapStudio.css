@@ -184,3 +184,25 @@
   .sms-tabs { grid-template-columns: repeat(6, auto); overflow-x: auto; }
   .sms-tip { display: none; }
 }
+
+/* ---- تقريرُ المراجِع الكارتوغرافيّ + مكتبة PalNovaa في «إضافة طبقة» ---- */
+.sms-review { position: absolute; top: 14px; left: 16px; width: min(380px, calc(100% - 32px)); z-index: 5; background: var(--s1); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 12px 34px rgba(0,0,0,.45); overflow: hidden; }
+.sms-review-h { display: flex; align-items: stretch; }
+.sms-review-h > button:first-child { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; background: none; border: 0; color: var(--tx); text-align: start; cursor: pointer; }
+.sms-review-h b { font-size: .84rem; color: var(--ac2); }
+.sms-review-h span { font-size: .72rem; color: var(--mut); }
+.sms-review-h .x { width: 38px; background: none; border: 0; border-inline-start: 1px solid var(--line); color: var(--mut); cursor: pointer; }
+.sms-review-h .x:hover { color: var(--tx); }
+.sms-review-b { padding: 4px 14px 12px; display: grid; gap: 8px; border-top: 1px solid var(--line); max-height: 46vh; overflow: auto; }
+.sms-review-b .row { display: grid; gap: 3px; font-size: .76rem; color: var(--tx2); padding-top: 8px; }
+.sms-review-b .row small { font-size: .68rem; color: var(--faint); }
+.sms-review-b .row span { display: flex; flex-wrap: wrap; gap: 5px; }
+.sms-review-b .row.warn span { color: #f0b54f; }
+.sms-review-b .src { font-style: normal; font-size: .7rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line2); background: var(--s2); }
+.sms-review-b .src.library { border-color: rgba(61,179,126,.35); color: #5fd49d; }
+.sms-review-b .src.osm { border-color: rgba(240,181,79,.4); color: #f0b54f; }
+.sms-review-b ul { margin: 2px 0 0; padding-inline-start: 18px; font-size: .74rem; color: var(--tx2); line-height: 1.7; }
+.sms-add-toggle { display: block; width: 100%; text-align: start; background: none; border: 0; cursor: pointer; padding: 0; margin-top: 12px; }
+.sms-add-toggle:hover { color: var(--tx2); }
+.sms-town { font-style: normal; font-size: .62rem; margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; background: rgba(224,123,57,.15); color: var(--ac2); }
+.sms-muted { font-size: .74rem; color: var(--faint); }

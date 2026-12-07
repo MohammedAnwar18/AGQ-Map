@@ -85,7 +85,7 @@ export function heuristicPlan(prompt) {
     zone: detectZone(p),
     basemap: sat ? 'satellite' : vec ? 'vector' : 'plain',
     background: '#ffffff',
-    layers,                      // ما طُلب فقط — لا طبقاتِ سياقٍ تلقائيّة
+    layers: [],                  // بلا ذكاء: لا نخمّن طبقاتٍ من خارج المكتبة — تُضاف يدويّاً من «مكتبة PalNovaa»
   };
 }
 
@@ -156,7 +156,15 @@ export function applyPlan(base, plan, datasets = []) {
       layers.push({
         id: newId(), name: L.name || L.pn, kind, visible: true, legend: true,
         source: { type: 'pn', slug: L.pn },
-        style: { color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : QUAL[qi++ % QUAL.length], radius: 4, width: 1.6, opacity: 0.7, strokeWidth: 0.5 },
+        // تصميمُ المراجِع الكارتوغرافيّ: شفافيّة/عرض/نصف قطر/لون الحدّ — ضمن حدودٍ مقروءة
+        style: {
+          color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : QUAL[qi++ % QUAL.length],
+          radius: +L.radius > 0 ? Math.min(12, Math.max(1.5, +L.radius)) : 4,
+          width: +L.width > 0 ? Math.min(8, Math.max(0.3, +L.width)) : 1.6,
+          opacity: +L.opacity > 0 ? Math.min(1, Math.max(0.1, +L.opacity)) : 0.7,
+          strokeWidth: 0.5,
+          ...(/^#[0-9a-f]{6}$/i.test(L.stroke || '') ? { stroke: L.stroke } : {}),
+        },
         label: { on: !!L.label, field: L.labelField || 'name', size: 9.5, bold: true }, classify: planClassify(L),
       });
     } else if (L.dataset) {
