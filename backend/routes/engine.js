@@ -1811,6 +1811,7 @@ const STATIC_REVIEW_SYS = `أنت مراجعٌ كارتوغرافيّ صارم �
 1) المطابقة: كلُّ ما طلبه المستخدم موجودٌ، ولا توجد طبقةٌ واحدة لم يطلبها (لا «سياق» ولا «إثراء»). حدودُ المنطقة تُرسم تلقائيّاً فلا تُضِف لها طبقة.
 2) المصدر: كلُّ طبقةٍ "pn" من الكتالوج حرفيّاً (slug موجود)، أو "dataset" من بيانات المستخدم المرفقة — لا غير. احذف أيّ "preset"/"osm" (OpenStreetMap ملغى)، وضع المطلوبَ الذي لا مقابل له في "missing".
 3) الاختيار: الطبقةُ الأنسب للمطلوب (المعنى والهندسة)؛ نسخةُ البلدة المذكورة إن وُجدت في الكتالوج.
+   «التجمّعات/البلدات/القرى» داخل محافظة ⇒ طبقةُ حدود البلدات والقرى (مضلّعات بأسمائها) — لا تستبدلها بنقاط التجمّعات إلّا إن طلب المستخدم «مواقع/نقاط».
 4) الحقول: labelField/classifyField موجودةٌ فعلاً في حقول تلك الطبقة؛ «كلّ فئة بلون» ⇒ classifyField؛ «مع أسمائها» ⇒ label:true مع حقل الاسم العربيّ.
 5) الألوان والرموز: ما سمّاه المستخدم يُنفَّذ حرفيّاً؛ وإلّا ألوانٌ دلاليّة متباينة؛ شفافيّةُ المضلّعات الواسعة 0.25–0.45، والمباني 0.85؛ عرضُ الخطوط ونصفُ قطر النقاط مقروءان عند الطباعة.
 6) التخطيط: العنوانُ دقيقٌ يذكر الموضوع والمكان بلا مبالغة؛ الورقُ واتّجاهُه كما طُلب وإلّا ما يناسب شكل المنطقة؛ "zone" فقط لقصّ منطقة أوسلو واحدة؛ الخلفيّة بيضاء "plain" ما لم تُطلب غيرها.
@@ -1957,6 +1958,19 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
         if (plan.pnArea && (!town || String(plan.pnArea.id) !== town.id)) { town = { id: String(plan.pnArea.id), name: plan.pnArea.name }; cat = catalogFor(rows, town.id); }
         if (town && plan.pnArea) plan.pnArea.name = town.name;
         if (rows.length) enforceLibrary(plan, raw, cat, review);
+        /* «التجمّعات في محافظة X» تعني حدودَ البلدات والقرى نفسها (مضلّعات بأسمائها) لا نقاطاً مبعثرة —
+           حتميٌّ بعد الذكاء لأنّ المراجِع قد يفضّل طبقة «التجمّعات» النقطيّة لتشابه الاسم. */
+        const wantsTowns = /تجمّع|تجمع|بلدات|قرى|القرى|الهيئات المحل|localit|communit|village|towns/i.test(raw);
+        const wantsPoints = /مواقع|نقاط|نقطي|points?\b|locations?/i.test(raw);
+        const B = cat.find((c) => /^boundaries/i.test(c.slug));
+        if (wantsTowns && B && town?.level === 'governorate') {
+            const before = plan.layers.length;
+            if (!wantsPoints) plan.layers = plan.layers.filter((l) => !/^communities/i.test(l.pn || ''));
+            if (!plan.layers.some((l) => l.pn === B.slug)) {
+                plan.layers.unshift({ pn: B.slug, name: 'حدود البلدات والقرى', kind: 'polygon', color: '#f1e4d3', stroke: '#8d6e63', opacity: 0.55, width: 0.6, label: true, labelField: 'CommunityName_Arabic' });
+                review.fixes.push(before > plan.layers.length - 1 && !wantsPoints ? 'التجمّعات تُعرض بحدود البلدات والقرى (مضلّعات بأسمائها) بدل النقاط' : 'أُضيفت حدود البلدات والقرى (مضلّعات بأسمائها)');
+            }
+        }
         for (const m of Array.isArray(plan.missing) ? plan.missing : []) if (m && !review.missing.includes(String(m))) review.missing.push(String(m).slice(0, 80));
         delete plan.missing;
         review.town = town ? town.name : null;
