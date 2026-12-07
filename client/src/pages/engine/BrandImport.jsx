@@ -13,14 +13,9 @@ const ROLES = ['primary', 'secondary', 'accent', 'extra'];
 const FONTS = ['', 'IBM Plex Sans Arabic', 'Tajawal', 'Cairo', 'Almarai', 'Noto Kufi Arabic', 'Readex Pro'];
 const STEPS = ['نفتح الموقع…', 'نقرأ الألوان من التصميم…', 'نلتقط الشعار…', 'نرتّب لوحة الهويّة…'];
 
+/* أيقونةٌ واحدة في كلّ الميزة: الكرة الأرضيّة */
 const I = {
   globe: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>,
-  x: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>,
-  check: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>,
-  upload: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg>,
-  plus: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
-  wand: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4V2M15 10V8M11 6h2M17 6h2M4 20 14 10" /><path d="M18.5 13.5l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z" /></svg>,
-  pen: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>,
 };
 
 const luminance = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
@@ -57,7 +52,7 @@ export function BrandTab({ open, kit, onToggle }) {
   return (
     <button type="button" className={`bk-tab ${open ? 'open' : ''} ${kit ? 'has' : ''}`} onClick={onToggle}
       aria-expanded={open} title={kit ? 'الهويّة المستوردة — اضغط للتعديل' : 'استورد هويّة بصريّة من موقع'}>
-      <span className="bk-tab-ico">{kit ? I.check : I.globe}</span>
+      <span className="bk-tab-ico">{I.globe}</span>
       <span className="bk-tab-t">{kit ? (kit.site?.name || 'هويّةٌ معتمدة') : 'هويّة من موقع'}</span>
       {sw.length > 0 && <span className="bk-tab-sw">{sw.map((c) => <i key={c.hex} style={{ background: c.hex }} />)}</span>}
     </button>
@@ -69,10 +64,10 @@ export function BrandChip({ kit, onEdit, onRemove }) {
   if (!kit) return null;
   return (
     <span className="chip bk-chip">
-      {kit.useLogo !== false && kit.logo?.url ? <img src={kit.logo.url} alt="" /> : <span className="ct">هويّة</span>}
+      <span className="bk-chip-g">{I.globe}</span>
       <button type="button" className="bk-chip-n" onClick={onEdit} title="تعديل الهويّة">{kit.site?.name || kit.site?.host || 'هويّةٌ مستوردة'}</button>
       {kit.useColors !== false && <span className="bk-chip-sw">{(kit.colors || []).slice(0, 4).map((c) => <i key={c.hex} style={{ background: c.hex }} />)}</span>}
-      <button type="button" title="إزالة الهويّة" onClick={onRemove}>{I.x}</button>
+      <button type="button" className="bk-chip-rm" title="إزالة الهويّة" onClick={onRemove}>إزالة</button>
     </span>
   );
 }
@@ -166,28 +161,28 @@ export function BrandPanel({ kit, onApply, onClose }) {
     <div className="bk-panel" role="region" aria-label="استيراد هويّة من موقع">
       <div className="bk-head">
         <div className="bk-title">
-          <span className="bk-badge">{I.wand}</span>
+          <span className="bk-badge">{I.globe}</span>
           <div>
             <b>استورد هويّة من موقع</b>
             <small>الصق رابط موقع جهتك، ونستخرج الشعار والألوان والخطّ لنبني بها تطبيقك.</small>
           </div>
         </div>
-        <button type="button" className="bk-x" onClick={onClose} title="إغلاق (Esc)">{I.x}</button>
+        <button type="button" className="bk-x" onClick={onClose} title="إغلاق (Esc)">إغلاق</button>
       </div>
 
       <form className="bk-url" onSubmit={extract}>
         <span className="bk-url-ico">{I.globe}</span>
-        <input ref={inputRef} dir="ltr" inputMode="url" autoComplete="off" spellCheck={false} placeholder="birzeit.edu" value={url}
+        <input ref={inputRef} dir="ltr" inputMode="url" autoComplete="off" spellCheck={false} placeholder="www.example.com" value={url}
           onChange={(e) => setUrl(e.target.value)} disabled={phase === 'loading'} aria-label="رابط الموقع" />
         <button type="submit" className="bk-go" disabled={phase === 'loading' || !url.trim()}>
-          {phase === 'loading' ? <span className="bk-spin" /> : I.wand}<span>{phase === 'loading' ? 'نستخرج…' : 'استخراج'}</span>
+          <span className={phase === 'loading' ? 'bk-pulse' : ''}>{I.globe}</span><span>{phase === 'loading' ? 'نستخرج…' : 'استخراج'}</span>
         </button>
       </form>
 
       {phase === 'idle' && (
         <div className="bk-hint">
           <span>مثال: موقع جامعة، بلديّة، شركة، أو مؤسّسة.</span>
-          <button type="button" className="bk-link" onClick={startManual}>{I.pen}أدخل الهويّة يدويّاً</button>
+          <button type="button" className="bk-link" onClick={startManual}>أدخل الهويّة يدويّاً</button>
         </div>
       )}
 
@@ -207,7 +202,7 @@ export function BrandPanel({ kit, onApply, onClose }) {
           <p>{err}</p>
           <div className="bk-err-act">
             {errCode !== 'blocked' && <button type="button" className="bk-btn ghost" onClick={extract}>إعادة المحاولة</button>}
-            <button type="button" className="bk-btn" onClick={startManual}>{I.pen}أدخل الهويّة يدويّاً</button>
+            <button type="button" className="bk-btn" onClick={startManual}>أدخل الهويّة يدويّاً</button>
           </div>
         </div>
       )}
@@ -218,7 +213,7 @@ export function BrandPanel({ kit, onApply, onClose }) {
             <div className={`bk-logo ${draft.useLogo === false ? 'off' : ''}`}>
               {draft.logo?.url ? <img src={draft.logo.url} alt="الشعار" /> : <span className="bk-nologo">بلا شعار</span>}
               <button type="button" className="bk-up" onClick={() => fileRef.current?.click()} disabled={upBusy} title="رفع شعارٍ آخر">
-                {upBusy ? <span className="bk-spin" /> : I.upload}<span>{draft.logo?.url ? 'تغيير' : 'رفع الشعار'}</span>
+                <span>{upBusy ? 'يرفع…' : (draft.logo?.url ? 'تغيير الشعار' : 'رفع الشعار')}</span>
               </button>
               <input ref={fileRef} type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden onChange={(e) => upload(e.target.files?.[0])} />
             </div>
@@ -226,9 +221,9 @@ export function BrandPanel({ kit, onApply, onClose }) {
               <input className="bk-name" value={draft.site?.name || ''} onChange={(e) => setName(e.target.value)} placeholder="اسم الجهة" maxLength={80} aria-label="اسم الجهة" />
               {draft.site?.host && <span className="bk-host" dir="ltr">{draft.site.host}</span>}
               <div className="bk-toggles">
-                <button type="button" className={draft.useLogo !== false && draft.logo?.url ? 'on' : ''} disabled={!draft.logo?.url} onClick={() => toggle('useLogo')}>{I.check}الشعار</button>
-                <button type="button" className={draft.useColors !== false && draft.colors?.length ? 'on' : ''} disabled={!draft.colors?.length} onClick={() => toggle('useColors')}>{I.check}الألوان</button>
-                <button type="button" className={draft.useFonts && draft.fonts?.length ? 'on' : ''} disabled={!draft.fonts?.length} onClick={() => toggle('useFonts')}>{I.check}الخطّ</button>
+                <button type="button" className={draft.useLogo !== false && draft.logo?.url ? 'on' : ''} disabled={!draft.logo?.url} onClick={() => toggle('useLogo')}>الشعار</button>
+                <button type="button" className={draft.useColors !== false && draft.colors?.length ? 'on' : ''} disabled={!draft.colors?.length} onClick={() => toggle('useColors')}>الألوان</button>
+                <button type="button" className={draft.useFonts && draft.fonts?.length ? 'on' : ''} disabled={!draft.fonts?.length} onClick={() => toggle('useFonts')}>الخطّ</button>
               </div>
             </div>
           </div>
@@ -238,13 +233,13 @@ export function BrandPanel({ kit, onApply, onClose }) {
               <label key={i} className="bk-sw" title="اضغط لتعديل اللون">
                 <span className="bk-sw-c" style={{ background: c.hex, color: onColor(c.hex) }}>
                   <input type="color" value={c.hex} onChange={(e) => setColor(i, e.target.value)} />
-                  {draft.colors.length > 1 && <button type="button" className="bk-sw-x" onClick={(e) => { e.preventDefault(); rmColor(i); }} title="إزالة">{I.x}</button>}
+                  {draft.colors.length > 1 && <button type="button" className="bk-sw-x" onClick={(e) => { e.preventDefault(); rmColor(i); }} title="إزالة اللون">حذف</button>}
                 </span>
                 <b>{ROLE[c.role] || 'لون'}</b>
                 <code dir="ltr">{c.hex.toUpperCase()}</code>
               </label>
             ))}
-            {(draft.colors || []).length < 4 && <button type="button" className="bk-sw-add" onClick={addColor} title="إضافة لون">{I.plus}</button>}
+            {(draft.colors || []).length < 4 && <button type="button" className="bk-sw-add" onClick={addColor}>إضافة لون</button>}
           </div>
 
           <div className="bk-row">
@@ -265,7 +260,7 @@ export function BrandPanel({ kit, onApply, onClose }) {
             <small>استخدم شعار جهةٍ تملك حقّ استخدامه.</small>
             <div>
               {phase === 'result' && !kit && <button type="button" className="bk-btn ghost" onClick={() => { setPhase('idle'); setDraft(null); }}>رابطٌ آخر</button>}
-              <button type="button" className="bk-btn primary" disabled={!canApply} onClick={apply}>{I.check}{kit ? 'تحديث الهويّة' : 'اعتماد الهويّة'}</button>
+              <button type="button" className="bk-btn primary" disabled={!canApply} onClick={apply}>{kit ? 'تحديث الهويّة' : 'اعتماد الهويّة'}</button>
             </div>
           </div>
         </div>

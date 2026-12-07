@@ -2570,3 +2570,27 @@
 .pne-root .app.lite .composer .chips .chip.bk-chip .bk-chip-n{color:var(--lt-text)}
 .pne-root .bk-tab-sw{margin-inline-start:6px;padding-inline-start:4px}
 .pne-root .bk-chip-n,.pne-root .bk-tab-t{unicode-bidi:plaintext}
+/* ---- الورقة v2: مخفيّةٌ خلف البطاقة بلا نصٍّ ولا ظلّ؛ تطلع وتضيء عند التحديد فقط ---- */
+.pne-root .bk-tab{background:var(--bk);box-shadow:none;transform:translateY(17px);transition:transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .25s,background .25s}
+.pne-root .bk-tab::before{display:none}
+.pne-root .bk-tab::after{opacity:0;transition:opacity .2s}
+.pne-root .bk-tab>span{opacity:0;transform:translateY(6px);transition:opacity .2s ease,transform .28s cubic-bezier(.2,.8,.2,1)}
+.pne-root .bk-tab:hover,.pne-root .bk-tab:focus-visible,.pne-root .bk-tab.open{transform:translateY(-1px);background:linear-gradient(160deg,var(--bk-2),var(--bk) 70%);box-shadow:0 -1px 0 rgba(255,255,255,.25) inset,0 -8px 22px -8px rgba(108,92,231,.75);filter:none}
+.pne-root .bk-tab:hover>span,.pne-root .bk-tab:focus-visible>span,.pne-root .bk-tab.open>span{opacity:1;transform:none}
+.pne-root .bk-tab:hover::after,.pne-root .bk-tab.open::after{opacity:1}
+.pne-root .bk-tab.has{background:var(--bk)}
+.pne-root .bk-tab.has:hover,.pne-root .bk-tab.has.open{background:linear-gradient(160deg,#8E80FF,#5B4BD8 70%)}
+/* أزرارٌ نصّيّة بدل الأيقونات */
+.pne-root .bk-x{width:auto;height:28px;padding:0 11px;font-family:inherit;font-size:12px}
+.pne-root .bk-go>span:first-child{display:grid;place-items:center}
+.pne-root .bk-pulse{animation:bk-pulse 1s ease-in-out infinite}
+@keyframes bk-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.86)}}
+.pne-root .bk-toggles button{padding:0 12px}
+.pne-root .bk-sw-x{width:auto;height:18px;padding:0 6px;border-radius:6px;font-family:inherit;font-size:10.5px;font-weight:600}
+.pne-root .bk-sw-add{width:auto;height:46px;padding:0 14px;font-family:inherit;font-size:12px;font-weight:600}
+.pne-root .bk-chip-g{display:grid;place-items:center;color:var(--bk-2)}
+.pne-root .bk-chip-g svg{width:14px;height:14px}
+.pne-root .chip.bk-chip .bk-chip-rm,.pne-root .app.lite .composer .chips .chip.bk-chip .bk-chip-rm{width:auto;height:20px;padding:0 6px;border-radius:5px;font-family:inherit;font-size:11px;font-weight:600}
+.pne-root .app.lite .bk-chip-g{color:#5B4BD8}
+@media (hover:none){.pne-root .bk-tab{transform:translateY(12px)}}
+@media (prefers-reduced-motion:reduce){.pne-root .bk-tab>span{transition:none}}
