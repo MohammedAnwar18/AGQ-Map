@@ -34,7 +34,7 @@ async function resolveLibrary(text) {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), TIMEOUT);
     try {
-        const r = await fetch(`${DATA_API}/data/resolve?text=${encodeURIComponent(String(text).slice(0, 1000))}`,
+        const r = await fetch(`${DATA_API}/data/resolve?max=6&text=${encodeURIComponent(String(text).slice(0, 1000))}`,
             { signal: ac.signal, headers: { Accept: 'application/json' } });
         clearTimeout(t);
         if (r.ok) {
@@ -117,6 +117,13 @@ function buildLibraryInjection(ctx) {
     L.push('- لا ترسم حدوداً ولا مساحاتٍ تقريبيّةً من إحداثيّات النقاط (لا دائرةً ولا مُغلَّفاً محدّباً).');
     L.push('  الحدُّ الحقيقيّ يُجلَب من طبقة الحدود أعلاه كمضلّع GeoJSON ويُرسَم كما هو حرفيّاً.');
     L.push('- bbox (إن عاد مع البيانات) للتكبير والتوسيط فقط — لا تَرسمه مستطيلاً على الخريطة.');
+    const blocks = layers.filter((l) => /^blocks/i.test(l.slug) || /أحواض|احواض|حوض/.test(l.name || ''));
+    if (blocks.length) {
+        L.push('- الأحواض (إلزاميّ): ارسمها من طبقة الأحواض الرسميّة أعلاه (' + blocks.map((b) => b.slug).join('، ') + ') كمضلّعاتٍ كما هي.');
+        L.push('  ممنوعٌ اشتقاقُها من القطع بمستطيلٍ محيط (turf.bbox/bboxPolygon) أو مُغلَّفٍ محدّب — تُنتج مربّعاتٍ متداخلةً خاطئة.');
+        L.push('  الطبقة قد تحوي أطراف أحواض القرى المجاورة: رشّحها بحقل القرية (VILLAGE_A/VILLAGE_NO أو CommunityName_Arabic) على البلدة المطلوبة.');
+        L.push('  اربطها بالقطع: رقم الحوض BLOCK_NO ↔ BlockNumber في القطع (قارن كنصّ String) لعدّ القطع وللبحث والتكبير.');
+    }
 
     buildPlacesBlock(places, L);
     return L.join('\n');

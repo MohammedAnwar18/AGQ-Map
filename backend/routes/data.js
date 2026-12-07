@@ -573,7 +573,16 @@ router.get('/resolve', async (req, res) => {
         const text = (req.query.text || '').toString().slice(0, 1200);
         if (!text.trim()) return bad(res, 400, 'أرسِل text');
         const max = Math.min(num(req.query.max, 4), 8);
-        const words = tokens(text).slice(0, 24);
+        const raw = tokens(text).slice(0, 24);
+        // سوابق عربيّة ملتصقة («لبيرزيت»، «والأحواض»، «بالقطع») تمنع المطابقة — نضيف الجذع بجانب الكلمة
+        const words = [...new Set(raw.flatMap((w) => {
+            const v = [w];
+            const a = w.replace(/^(و|ف)(?=..)/, '');
+            const b = a.replace(/^(ل|ب|ك)(?=...)/, '');
+            const c = b.replace(/^(ال|لل)(?=...)/, '');
+            for (const x of [a, b, c]) if (x.length >= 3 && x !== w && !STOP.has(x)) v.push(x);
+            return v;
+        }))].slice(0, 40);
         res.set('Access-Control-Allow-Origin', '*');
         if (!words.length) return res.json({ ok: true, layers: [], place: null, words: [] });
 
@@ -618,11 +627,31 @@ router.get('/resolve', async (req, res) => {
              ORDER BY score DESC, area_km2 ASC
              LIMIT 1`, [words]);
 
+        /* ٣) طبقاتٌ مرافِقة: الأحواض حدودٌ رسميّةٌ لمجموعات القطع. إن اختيرت طبقة قطعٍ ولم تُختر
+              أحواضُ الاستيراد نفسه، نضمّها مهما كان max — وإلّا يقرّب النموذج الأحواض بمستطيلاتٍ حول
+              القطع (حدث في تطبيق بيرزيت). */
+        const rows = lr.rows.slice();
+        const isParcels = (l) => /^parcels/i.test(l.slug) || /قطع|parcel/i.test(`${l.name_ar} ${l.name_en || ''}`)
+            || (l.fields || []).some((f) => /^(BlockNumber|PARCEL_NO|ParcelNumber)$/i.test(f.name || ''));
+        const suffixes = [...new Set(rows.filter(isParcels).map((l) => (String(l.slug).match(/_in\d+$/) || [''])[0]).filter(Boolean))];
+        if (suffixes.length) {
+            try {
+                const cr = await pool.query(
+                    `SELECT slug, name_ar, name_en, description, category, geometry_type, feature_count,
+                            fields, is_boundary, name_field, minzoom, 0.5 AS score
+                     FROM geo_layers
+                     WHERE status = 'ready' AND (slug ILIKE 'blocks%' OR name_ar ~ '(أحواض|احواض|حوض)')
+                       AND slug ~ ('(' || array_to_string($1::text[], '|') || ')$')
+                     ORDER BY (slug ILIKE 'blocks_02_0%') DESC, feature_count DESC LIMIT 3`, [suffixes]);
+                for (const r of cr.rows) if (!rows.some((x) => x.slug === r.slug)) rows.push(r);
+            } catch { /* مساعدٌ لا شرط */ }
+        }
+
         return res.json({
             ok: true,
             words,
             place: pr.rows[0] || null,
-            layers: lr.rows.map((l) => ({
+            layers: rows.map((l) => ({
                 slug: l.slug, name: l.name_ar, name_en: l.name_en, category: l.category,
                 geometry: l.geometry_type, count: l.feature_count,
                 is_boundary: l.is_boundary, name_field: l.name_field, minzoom: l.minzoom,
