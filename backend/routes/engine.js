@@ -127,6 +127,7 @@ const keyForTask = (task) => nextKey(task) || (CLAUDE_TASKS.has(task)
     : (CODE_KEY || CLAUDE_KEY || SERVER_KEY));
 const isTransientErr = (m) => /high demand|overload|unavailable|try again|temporar|503|502|429|rate limit|quota|exhausted|resource_exhausted/i.test(String(m || ''));
 const buildQueue = require('../services/buildQueue');
+const brandKit = require('../engine-brand');   // «استورد هويّة من موقع»
 const KEY_POOL_INTERNAL = { nextKey, markKeyBusy, keyReady, get code() { return CODE_POOL; }, get claude() { return CLAUDE_POOL; } };
 /* سقف الإخراج لكلّ جولة. هذا أهمّ موفّرٍ للتوكِنز: السقف المنخفض (8192) كان يقطع
    الكود فتبدأ دوراتُ إكمالٍ متتالية، وكلّ دورةٍ تُعيد إرسال المحادثة كاملةً —
@@ -1533,6 +1534,8 @@ async function runBuildPipeline(b, ctx, send) {
     const { ident, metered, acct } = ctx;
     const isPro = !metered || isProAcct(acct);   // الأدمن/المفتاح الخاصّ يُعامَل كـPro
     const userPrompt = prompt;                    // نصُّ المستخدم قبل الحقن — للمراجِع
+    const brand = brandKit.validBrand(b.brand);   // هويّةٌ مستوردة من موقع (اختياريّة)
+    if (brand) prompt += '\n\n' + brandKit.brandBlock(brand, { editing: !!currentHtml || !!(b.files && Object.keys(b.files || {}).length) });
     /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
        والكودُ الحاليّ مُخزّنٌ مؤقّتاً عنده فالكلفةُ معقولة. للـPro دائماً، ولإصلاح الأخطاء للجميع.
        إن ازدحم Claude، حلقةُ التبديل أدناه تعود لمفاتيح الكود تلقائيّاً. */
@@ -1785,6 +1788,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             expanded: b.expanded === true,
             files: b.files && typeof b.files === 'object' && !Array.isArray(b.files) ? b.files : undefined,
             design: b.design || undefined, slug: typeof b.slug === 'string' ? b.slug.slice(0, 40) : undefined,
+            brand: brandKit.validBrand(b.brand) ? b.brand : undefined,
         };
         if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
         const id = await jobs.create({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, payload });
@@ -1852,6 +1856,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     if (!prompt) return res.status(400).json({ ok: false, reason: 'empty prompt' });
+    { const br = brandKit.validBrand(b.brand); if (br) prompt += '\n\n' + brandKit.brandBlock(br, { editing: !!currentHtml }); }
 
     // المفاتيح من الخادم حصراً — لا يُقبل أيّ مفتاحٍ من المتصفّح.
     let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');          // التصميم وكتابة الكود (قد يتبدّل عند الازدحام)
@@ -2356,6 +2361,59 @@ router.get('/hdx/search', optionalAuth, async (req, res) => {
 });
 
 // POST /api/engine/hdx/attach  { url, name, format }  — ينزّل مورد GeoJSON/CSV ويحفظه كمصدر بيانات
+/* ============================ استيراد هويّة من موقع ============================ */
+/* POST /api/engine/brand/extract  { url } → { ok, brand } — يقرأ الموقع من الخادم (آمن ضدّ SSRF)
+   ويستخرج الاسم والألوان والشعار والخطوط. الشعار يُنسخ إلى R2 برابطٍ ثابت تستعمله التطبيقات. */
+const brandUse = new Map();   // ident → { hour, n }
+const brandCache = new Map(); // url → { at, brand }
+async function storeBrandLogo(img) {
+    if (!R2_ON || !r2Base) return null;
+    const key = `brand/${crypto.createHash('sha1').update(img.buf).digest('hex').slice(0, 20)}.${img.ext}`;
+    await r2Client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: img.buf, ContentType: img.mime, CacheControl: 'public, max-age=31536000, immutable' }));
+    return `${r2Base}/${key}`;
+}
+router.post('/brand/extract', optionalAuth, async (req, res) => {
+    const ident = identOf(req);
+    const hour = Math.floor(Date.now() / 3600000);
+    const u = brandUse.get(ident);
+    const n = u && u.hour === hour ? u.n : 0;
+    if (n >= 30) return res.status(429).json({ ok: false, reason: 'محاولاتٌ كثيرة — حاول بعد قليل' });
+    brandUse.set(ident, { hour, n: n + 1 });
+    if (brandUse.size > 5000) brandUse.clear();
+    const url = String((req.body && req.body.url) || '').trim().slice(0, 500);
+    const ck = url.toLowerCase().replace(/\/+$/, '');
+    const hit = brandCache.get(ck);
+    if (hit && Date.now() - hit.at < 6 * 3600000) return res.json({ ok: true, brand: hit.brand, cached: true });
+    try {
+        const brand = await Promise.race([
+            brandKit.extractBrand(url, { store: storeBrandLogo }),
+            new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('استغرق الموقع وقتاً طويلاً — جرّب مجدّداً أو أدخل الهويّة يدويّاً'), { code: 'timeout' })), 40000)),
+        ]);
+        brandCache.set(ck, { at: Date.now(), brand });
+        if (brandCache.size > 300) brandCache.delete(brandCache.keys().next().value);
+        return res.json({ ok: true, brand });
+    } catch (e) {
+        return res.json({ ok: false, code: e.code || 'error', reason: String(e.message || 'تعذّر استيراد الهويّة').slice(0, 200) });
+    }
+});
+/* POST /api/engine/brand/logo  { data: dataURL } — الوضع اليدويّ: شعارٌ يرفعه المستخدم ← رابطٌ ثابت + ألوانه */
+router.post('/brand/logo', optionalAuth, async (req, res) => {
+    const ident = identOf(req);
+    const hour = Math.floor(Date.now() / 3600000);
+    const u = brandUse.get(ident); const n = u && u.hour === hour ? u.n : 0;
+    if (n >= 30) return res.status(429).json({ ok: false, reason: 'محاولاتٌ كثيرة — حاول بعد قليل' });
+    brandUse.set(ident, { hour, n: n + 1 });
+    try {
+        const { img, colors } = await brandKit.processUpload(req.body && req.body.data);
+        let url = await storeBrandLogo(img).catch(() => null);
+        if (!url && img.kind === 'svg' && img.buf.length <= 11000) url = `data:image/svg+xml;base64,${img.buf.toString('base64')}`;
+        if (!url) return res.json({ ok: false, code: 'no_storage', reason: 'رفع الشعار يتطلّب التخزين السحابيّ — جرّب شعار SVG صغيراً' });
+        return res.json({ ok: true, logo: { url, kind: 'logo', mime: img.mime, w: img.w || null, h: img.h || null, source: null }, colors });
+    } catch (e) {
+        return res.json({ ok: false, code: e.code || 'error', reason: String(e.message || 'تعذّر رفع الشعار').slice(0, 200) });
+    }
+});
+
 router.post('/hdx/attach', optionalAuth, async (req, res) => {
     try {
         await ensureTable();

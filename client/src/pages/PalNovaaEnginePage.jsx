@@ -8,6 +8,7 @@ import './PalNovaaEngine.css';
 import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
 import StyleStudio, { readStyle, applyStyle } from './engine/StyleStudio';
 import NasaModal from './engine/NasaModal';
+import { BrandTab, BrandPanel, BrandChip } from './engine/BrandImport';
 import { creditsOf, CreditMeter, CreditAlert, projTxt, editsTxt } from './engine/Credits';
 // استوديو الخرائط الثابتة يُحمَّل عند الطلب فقط (MapLibre + jsPDF ثقيلان)
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
@@ -812,6 +813,9 @@ export default function PalNovaaEnginePage() {
     } catch { finishError('خطأ في الاتصال بالخادم. جرّب مجدّداً.', isEdit, bId); }
   };
 
+  // «استورد هويّة من موقع»: حزمةٌ تُرفَق بالبناء الجديد القادم فقط
+  const [brand, setBrand] = useState(null);
+  const [brandOpen, setBrandOpen] = useState(false);
   const runBuild = async (rawText, isEdit) => {
     if (busy || !rawText.trim()) return;
     setBusy(true); setView('workspace'); setIframeErr(''); setLivePin(null); stickRef.current = true;
@@ -835,7 +839,7 @@ export default function PalNovaaEnginePage() {
 
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
-    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined };
+    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined };
     // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
     jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
       .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })
@@ -911,7 +915,7 @@ export default function PalNovaaEnginePage() {
     // «خريطة ثابتة»: مُخرَجٌ للطباعة — يُخطّطها الذكاءُ ويرسمها الاستوديو بدقّة، لا تطبيقَ ويب
     if (mode === STATIC_MODE) { setStaticReq({ prompt: prompt.trim(), datasets: [...datasets], key: Date.now() }); setPrompt(''); return; }
     if (adminRef.current) leaveAdmin();   // بناءٌ جديد من الرئيسيّة لا يُكتَب فوق مشروع مستخدمٍ آخر
-    resetHeal(); runBuild(prompt, false); setPrompt('');
+    resetHeal(); runBuild(prompt, false); setPrompt(''); setBrand(null); setBrandOpen(false);
   };
   const sendEdit = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } if (prompt2.trim() && html) { resetHeal(); runBuild(prompt2, true); setPrompt2(''); } };
   const autoFix = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } resetHeal(); const msg = iframeErr; setIframeErr(''); runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء.`, true); };
@@ -1886,13 +1890,20 @@ export default function PalNovaaEnginePage() {
                 </div>
 
                 {!crHide.project && <CreditAlert credits={credits} scope="project" onUpgrade={goPro} onDismiss={() => setCrHide((h) => ({ ...h, project: true }))} />}
-                <div className="composer">
+                <div className={`bk-wrap ${mode !== STATIC_MODE ? 'with-tab' : ''}`}>
+                {mode !== STATIC_MODE && <BrandTab open={brandOpen} kit={brand} onToggle={() => setBrandOpen((o) => !o)} />}
+                <div className={`composer ${brandOpen && mode !== STATIC_MODE ? 'bk-explore' : ''}`}>
                   <div className="cmp-head">
                     <span className="cmp-file"><i />وصف المشروع</span>
                     <span className="cmp-state"><i />{balance ? (balance.plan === 'pro' ? 'المحرّك جاهز · Pro' : 'المحرّك جاهز · مجّاني') : 'المحرّك جاهز'}</span>
                   </div>
-                  {allChips.length > 0 && (
+                  {brandOpen && mode !== STATIC_MODE && (
+                    <BrandPanel kit={brand} onClose={() => setBrandOpen(false)}
+                      onApply={(k) => { setBrand(k); setBrandOpen(false); showToast('اعتُمدت الهويّة — ستُطبَّق على التطبيق القادم'); setTimeout(() => homeTaRef.current?.focus(), 50); }} />
+                  )}
+                  {(allChips.length > 0 || (brand && mode !== STATIC_MODE)) && (
                     <div className="chips">
+                      {brand && mode !== STATIC_MODE && <BrandChip kit={brand} onEdit={() => setBrandOpen(true)} onRemove={() => setBrand(null)} />}
                       {allChips.map((c) => (
                         <span className="chip" key={c.kind + c.k}><span className="ct">{c.t}</span>{c.n}
                           <button title="إزالة" onClick={() => (c.kind === 'ds' ? rmDataset(c.k) : rmSrc(c.k))}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
@@ -1923,6 +1934,7 @@ export default function PalNovaaEnginePage() {
                     <span className="cmp-count">{prompt.length}/4000 · Enter</span>
                     <button className="send build" disabled={!prompt.trim() || busy} title={mode === STATIC_MODE ? 'أنشئ الخريطة' : 'ابنِ التطبيق'} onClick={sendHome}>{Ico.send}<span>{mode === STATIC_MODE ? 'أنشئ الخريطة' : 'ابنِ التطبيق'}</span></button>
                   </div>
+                </div>
                 </div>
                 <div className="hm-stats">
                   <div className="hm-stat"><div className="hs-top"><span>المشاريع</span>{Ico.folder}</div><b>{nfmt(projects.length)}</b></div>
