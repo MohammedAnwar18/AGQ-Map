@@ -11,8 +11,9 @@ export function defaultSpec(lang = 'ar') {
     paper: { series: 'A', size: 'A3', orientation: 'landscape', dpi: 300, margin: null },
     layout: { panel: 'auto', panelSide: 'auto' },
     view: { center: [35.2, 31.9], zoom: 8, bearing: 0, scaleLock: null },
-    aoi: { query: '', name: '', geojson: null, mask: true, maskColor: '#ffffff', maskOpacity: 0.55, outline: true, color: '#111827', width: 2, legend: '' },
-    basemap: { kind: 'vector', color: '#ffffff', labels: true, poi: false, labelScale: 1, satSaturation: -0.05, satBrightness: 1 },
+    // الافتراضيّ: ورقةٌ بيضاء وحدودُ المنطقة فقط — لا خريطةَ أساس ولا طبقاتٍ لم تُطلب
+    aoi: { query: '', name: '', geojson: null, pn: null, mask: false, maskColor: '#ffffff', maskOpacity: 0.55, outline: true, color: '#111827', width: 2, legend: '' },
+    basemap: { kind: 'plain', color: '#ffffff', labels: true, poi: false, labelScale: 1, satSaturation: -0.05, satBrightness: 1 },
     grid: { crs: 'both', style: 'ticks', interval: 0, unit: 'deg', labels: true, color: '#1b1f24', color2: '#1d4ed8', opacity: 0.5, labelSize: 6.5, font: 'Roboto Condensed', kmLabels: true },
     title: { text: lang === 'ar' ? 'خريطة' : 'Map', subtitle: '', font: lang === 'ar' ? 'Cairo' : 'Montserrat', size: null, subSize: null, weight: 800, color: '#111827', subColor: '#4b5563', align: 'center' },
     texts: { source: '', author: '', date: '', notes: '' },
@@ -40,6 +41,19 @@ export function layerFromPreset(id, lang, over = {}) {
   };
 }
 
+/* ---------- مناطق أوسلو: «منطقة بي»، «مناطق ب»، «area B» ← B ---------- */
+const ZONE_RE = /(?:منطق[ةه]|مناطق|المصنّف[ةه]|المصنف[ةه]|area|zone)\s*["«(]?\s*(أ|ا|اي|إي|ايه|a|ب|بي|b|ج|جيم|سي|c)(?![\u0600-\u06FFa-z])/i;
+export function detectZone(text) {
+  const m = String(text || '').match(ZONE_RE);
+  if (!m) return null;
+  const v = m[1].toLowerCase();
+  if (/^(ب|بي|b)$/.test(v)) return 'B';
+  if (/^(ج|جيم|سي|c)$/.test(v)) return 'C';
+  return 'A';
+}
+// طلبٌ صريحٌ لخريطة أساس؟ (وإلّا فالخلفيّة بيضاء)
+export const wantsBasemap = (t) => /ستلايت|ساتلايت|فضائي|قمر صناع|satellite|imagery|خريطة أساس|خريطة اساس|خلفي[ةه]\s*(شوارع|طرق|خريطة|ملوّن|ملون|osm)|basemap|osm\s*background|street\s*map/i.test(String(t || ''));
+
 /* ---------- تحليلٌ محلّيٌّ احتياطيّ (حين يتعذّر الذكاء) ---------- */
 const KW = [
   [/مدارس|مدرسة|تعليم|school/i, 'schools'], [/جامع|كلّي|كلي|universit|college/i, 'universities'],
@@ -63,13 +77,15 @@ export function heuristicPlan(prompt) {
   let area = place ? (gov && lang === 'ar' ? `محافظة ${place}` : place) : '';
   if (area && !/فلسطين|Palestine/.test(area)) area += lang === 'ar' ? '، فلسطين' : ', Palestine';
   const sat = /ستلايت|ساتلايت|فضائي|قمر صناع|satellite|imagery/i.test(p);
-  const plain = /بدون خلفي|خلفية بيضاء|بيضاء|سادة|plain|no basemap/i.test(p);
+  const vec = wantsBasemap(p) && !sat;
   return {
     lang,
     title: p.replace(/^(اعمل|أنشئ|انشئ|ارسم|بدي|أريد|اريد|make|create|draw)\s+(لي\s+)?/i, '').slice(0, 70) || (lang === 'ar' ? 'خريطة' : 'Map'),
     area: area || (lang === 'ar' ? 'فلسطين' : 'Palestine'),
-    basemap: sat ? 'satellite' : plain ? 'plain' : 'vector',
-    layers: layers.length ? layers : [{ preset: 'places' }],
+    zone: detectZone(p),
+    basemap: sat ? 'satellite' : vec ? 'vector' : 'plain',
+    background: '#ffffff',
+    layers,                      // ما طُلب فقط — لا طبقاتِ سياقٍ تلقائيّة
   };
 }
 
@@ -83,12 +99,17 @@ export function applyPlan(base, plan, datasets = []) {
   if (plan.subtitle) s.title.subtitle = String(plan.subtitle).slice(0, 160);
   if (plan.area) s.aoi.query = String(plan.area).slice(0, 160);
   if (plan.areaLegend) s.aoi.legend = String(plan.areaLegend).slice(0, 60);
-  if (plan.mask === false) s.aoi.mask = false;
+  // حدودٌ رسميّة من PalNovaa (والمنطقة أ/ب/ج إن طُلبت): أدقّ من Nominatim وتقصّ كلّ الطبقات
+  const zone = ['A', 'B', 'C', 'H1', 'H2'].includes(plan.zone) ? plan.zone : null;
+  if (plan.pnArea && (plan.pnArea.id || plan.pnArea.place)) s.aoi.pn = { id: plan.pnArea.id || null, place: plan.pnArea.place || null, zone, name: plan.pnArea.name || '' };
+  else if (zone) s.aoi.pn = { id: null, place: String(plan.area || '').replace(/[،,]\s*(فلسطين|Palestine)\s*$/i, '').trim(), zone, name: '' };
+  s.aoi.mask = plan.mask === true;
   if (plan.paper?.size && /^[AB][0-5]$/.test(plan.paper.size)) { s.paper.size = plan.paper.size; s.paper.series = plan.paper.size[0]; }
   if (plan.paper?.orientation === 'portrait' || plan.paper?.orientation === 'landscape') s.paper.orientation = plan.paper.orientation;
   if (['vector', 'light', 'satellite', 'plain'].includes(plan.basemap)) s.basemap.kind = plan.basemap;
   else if (plan.basemap === 'hybrid') s.basemap.kind = 'satellite';   // الصورة الفضائيّة سادةٌ دائماً — بلا أسماء
   if (plan.background && /^#[0-9a-f]{6}$/i.test(plan.background)) s.basemap.color = plan.background;
+  if (s.basemap.kind === 'plain' && !plan.background) s.basemap.color = '#ffffff';
   if (['none', 'wgs84', 'pal', 'both'].includes(plan.grid)) s.grid.crs = plan.grid;
   if (['lines', 'ticks', 'crosses'].includes(plan.gridStyle)) s.grid.style = plan.gridStyle;
   if (plan.source) s.texts.source = String(plan.source).slice(0, 200);
@@ -107,6 +128,15 @@ export function applyPlan(base, plan, datasets = []) {
       if (L.width && ly.kind === 'line') ly.style.width = Math.min(8, Math.max(0.3, +L.width));
       if (L.radius && ly.kind === 'point') ly.style.radius = Math.min(12, Math.max(1.5, +L.radius));
       layers.push(ly);
+    } else if (L.pn && /^[a-z0-9_]{2,80}$/i.test(L.pn)) {
+      // طبقةٌ من بيانات PalNovaa الرسميّة — تُجلب مقصوصةً على الخادم بحدود المنطقة (والمنطقة أ/ب/ج)
+      const kind = ['point', 'line', 'polygon'].includes(L.kind) ? L.kind : 'auto';
+      layers.push({
+        id: newId(), name: L.name || L.pn, kind, visible: true, legend: true,
+        source: { type: 'pn', slug: L.pn },
+        style: { color: /^#[0-9a-f]{6}$/i.test(L.color || '') ? L.color : QUAL[qi++ % QUAL.length], radius: 4, width: 1.6, opacity: 0.7, strokeWidth: 0.5 },
+        label: { on: !!L.label, field: L.labelField || 'name', size: 9.5, bold: true }, classify: null,
+      });
     } else if (L.dataset) {
       const d = datasets.find((x) => x.slug === L.dataset);
       if (!d) continue;
@@ -136,6 +166,6 @@ export function applyPlan(base, plan, datasets = []) {
     layers.push({ id: newId(), name: d.name, kind: 'auto', visible: true, legend: true, source: { type: 'dataset', slug: d.slug },
       style: { color: QUAL[qi++ % QUAL.length], radius: 4.5, width: 2.2, opacity: 0.55 }, label: { on: false, field: '', size: 10.5, bold: true }, classify: null });
   }
-  if (layers.length) s.layers = layers;
+  s.layers = layers;
   return s;
 }

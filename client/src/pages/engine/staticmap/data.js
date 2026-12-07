@@ -296,6 +296,30 @@ export async function fetchOMTPoints(presetId, bbox) {
   return { type: 'FeatureCollection', features: feats };
 }
 
+/* ---------- بياناتُ PalNovaa الرسميّة (data.palnovaa.com) ----------
+   حدودُ البلدات الرسميّة، ومناطقُ أوسلو، ونسخُ الطبقات المنقّحة لكلّ بلدة — كلّها مقصوصةٌ على الخادم. */
+const DATA_BASE = String(import.meta.env.VITE_DATA_API || '');
+export const PN_DATA = (/^https?:\/\//.test(DATA_BASE) ? DATA_BASE.replace(/\/+$/, '') : 'https://data.palnovaa.com/api') + '/data';
+export const ZONE_AR = { A: 'منطقة أ', B: 'منطقة ب', C: 'منطقة ج', H1: 'منطقة H1', H2: 'منطقة H2' };
+export async function fetchPNArea({ id, place, zone }, signal) {
+  const q = new URLSearchParams();
+  if (id) q.set('in', id); else if (place) q.set('place', place);
+  if (zone) q.set('zone', zone);
+  const r = await fetch(`${PN_DATA}/area?${q}`, { signal });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.reason || j.error || 'area ' + r.status);
+  return j;
+}
+export async function fetchPNLayer(slug, aoi, bbox, signal) {
+  const q = new URLSearchParams({ layer: slug, limit: '20000' });
+  if (aoi?.id) { q.set('in', aoi.id); if (aoi.zone) q.set('zone', aoi.zone); }
+  else if (bbox) q.set('bbox', bbox.map((x) => x.toFixed(5)).join(','));
+  const r = await fetch(`${PN_DATA}/query?${q}`, { signal });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.reason || j.error || 'pn ' + r.status);
+  return { type: 'FeatureCollection', features: (j.features || []).filter((f) => f.geometry) };
+}
+
 /* ---------- مجموعاتُ بيانات المستخدم ---------- */
 export async function fetchDataset(apiBase, slug) {
   const r = await fetch(`${apiBase}/engine/datasets/${slug}/data`);
@@ -434,7 +458,7 @@ export async function buildStyle(spec, layerData, aoiFC) {
       labelLayers.push({
         id: sid + '-t', type: 'symbol', ...src,
         layout: {
-          'text-field': ly.label.field === 'name' ? ['coalesce', ['get', spec.lang === 'en' ? 'name:en' : 'name:ar'], ['get', 'name']] : ['to-string', ['get', ly.label.field]],
+          'text-field': ly.label.field === 'name' ? ['coalesce', ['get', spec.lang === 'en' ? 'name:en' : 'name:ar'], ['get', 'name'], ['get', '_name']] : ['to-string', ['get', ly.label.field]],
           'text-font': glyphFont(ly.label.bold !== false), 'text-size': ly.label.size || 11,
           ...(ly.kind === 'line' ? { 'symbol-placement': 'line', 'text-max-angle': 30 } : { 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': ly.kind === 'point' ? 0.75 : 0, 'text-justify': 'auto' }),
           'text-padding': 3, 'text-max-width': 9,
@@ -442,6 +466,14 @@ export async function buildStyle(spec, layerData, aoiFC) {
         paint: { 'text-color': ly.label.color || '#111827', 'text-halo-color': ly.label.halo || 'rgba(255,255,255,.95)', 'text-halo-width': 1.5 },
       });
     }
+  }
+  // طبقاتُ البلاطات الاحتياطيّة لا تُقصّ ⇒ على الخلفيّة السادة نغطّي ما خارج المنطقة بلونها (لا شيء خارج الحدود)
+  if (aoiFC && bk === 'plain' && vis.some((l) => tileLayers.includes(l) && !layerData[l.id])) {
+    const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+    const holes = [];
+    for (const f of aoiFC.features) { const g = f.geometry; for (const pl of (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [])) holes.push(pl[0]); }
+    style.sources.aoicut = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [world, ...holes] } } };
+    style.layers.push({ id: 'aoi-cut', type: 'fill', source: 'aoicut', paint: { 'fill-color': spec.basemap.color || '#ffffff', 'fill-opacity': 1 } });
   }
   if (aoiFC && spec.aoi?.outline) {
     style.layers.push({ id: 'aoi-casing', type: 'line', source: 'aoi', paint: { 'line-color': '#ffffff', 'line-width': (spec.aoi.width || 2) + 2, 'line-opacity': 0.8 } });

@@ -6,7 +6,8 @@ import {
   PAPER, paperMM, computeLayout, drawSheet, CSS_PX_PER_MM, FONTS, ensureFonts, scaleDenominator, zoomForScale,
   STD_SCALES, roundRF, groupNum, NORTH_STYLES, pngWithDpi, jpegWithDpi, legendItems,
 } from './carto';
-import { PRESETS, loadMapLibre, loadProj4, geocode, countryOutline, fetchOSM, fetchOMTPoints, fetchDataset, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
+import { PRESETS, loadMapLibre, loadProj4, geocode, countryOutline, fetchOSM, fetchOMTPoints, fetchDataset, fetchPNArea, fetchPNLayer, ZONE_AR, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
+import { clipToAOI, aoiPolygon } from './clip';
 import { defaultSpec, applyPlan, heuristicPlan, layerFromPreset, newId } from './spec';
 import './StaticMapStudio.css';
 
@@ -82,11 +83,31 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
 
   /* ---------- 2) منطقة الدراسة ---------- */
   const aoiQuery = spec?.aoi.query;
+  const aoiPnKey = spec?.aoi.pn ? `${spec.aoi.pn.id || spec.aoi.pn.place}|${spec.aoi.pn.zone || ''}` : '';
   useEffect(() => {
     if (!spec) return;
     let alive = true;
     (async () => {
       if (spec.aoi.geojson) { setAoiFC({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: spec.aoi.geojson }] }); return; }
+      // ١) الحدودُ الرسميّة من PalNovaa (وتقاطعُها مع منطقة أوسلو المطلوبة)
+      if (spec.aoi.pn) {
+        try {
+          const a = await fetchPNArea(spec.aoi.pn);
+          if (!alive) return;
+          const nm = a.zone ? `${a.name} — ${spec.lang === 'en' ? a.zoneName : ZONE_AR[a.zone]}` : a.name;
+          setSpec((s) => {
+            s.aoi.pn = { ...s.aoi.pn, id: a.id, name: a.name };
+            s.aoi.name = nm; s.aoi.geojson = a.geometry; s.aoi.bbox = a.bbox;
+            if (!s.aoi.legend) s.aoi.legend = spec.lang === 'en' ? `${nm} boundary` : `حدود ${nm}`;
+            return s;
+          });
+          return;
+        } catch (e) {
+          if (!alive) return;
+          if (spec.aoi.pn.zone) { flash(String(e.message || 'تعذّر جلب حدود المنطقة')); setSpec((s) => { s.aoi.pn = null; return s; }); return; }
+          setSpec((s) => { s.aoi.pn = null; return s; });   // بلدةٌ خارج بيانات PalNovaa ⇒ Nominatim
+        }
+      }
       if (!aoiQuery) { setAoiFC(null); return; }
       try {
         const res = await geocode(aoiQuery, spec.lang);
@@ -96,14 +117,17 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
       } catch { if (alive) flash('تعذّر البحث عن المكان الآن'); }
     })();
     return () => { alive = false; };
-  }, [aoiQuery, spec?.aoi.geojson]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [aoiQuery, aoiPnKey, spec?.aoi.geojson]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- 3) بياناتُ الطبقات ---------- */
   const dataKey = spec ? spec.layers.map((l) => `${l.id}:${l.source.type}:${l.source.preset || l.source.slug || JSON.stringify(l.source.custom || '')}`).join('|') + `@${(spec.aoi.bbox || []).map((x) => x.toFixed(3)).join(',')}` : '';
   useEffect(() => {
-    if (!spec || (spec.aoi.query && !spec.aoi.bbox && !spec.aoi.geojson)) return;
+    if (!spec || ((spec.aoi.query || spec.aoi.pn) && !spec.aoi.bbox && !spec.aoi.geojson)) return;
     const ac = new AbortController();
     const bbox = spec.aoi.bbox || viewBBox();
+    // كلُّ طبقةٍ تُقصّ بحدود منطقة الدراسة: لا شيء خارجها
+    const aoiPoly = spec.aoi.geojson ? aoiPolygon({ features: [{ geometry: spec.aoi.geojson }] }) : null;
+    const pnArea = spec.aoi.pn?.id ? { id: spec.aoi.pn.id, zone: spec.aoi.pn.zone } : null;
     for (const ly of spec.layers) {
       if (dataRef.current[ly.id]) continue;
       setStatus((st) => ({ ...st, [ly.id]: { state: 'loading' } }));
@@ -111,10 +135,14 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
         try {
           let fc;
           if (ly.source.type === 'dataset') fc = await fetchDataset(apiBase, ly.source.slug);
-          else {
+          else if (ly.source.type === 'pn') {
+            fc = await fetchPNLayer(ly.source.slug, pnArea, bbox, ac.signal);   // مقصوصةٌ على الخادم
+            if (!pnArea && aoiPoly) fc = clipToAOI(fc, aoiPoly);
+          } else {
             const pr = PRESETS[ly.source.preset];
             if (pr?.heavy && bbox && (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) > 0.02) throw new Error('heavy');
             fc = await fetchOSM(ly.source.custom || ly.source.preset, padBBox(bbox, 0.02), ac.signal);
+            if (aoiPoly) fc = clipToAOI(fc, aoiPoly);
           }
           if (ac.signal.aborted) return;
           if (ly.kind === 'auto') {
@@ -129,7 +157,8 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
           // بديلٌ أوّل للنقاط: فكُّ بلاطات z14 (كاملة) ضمن المنطقة
           if (ly.source.type === 'osm' && PRESETS[ly.source.preset]?.omt?.layer === 'poi') {
             try {
-              const fc = await fetchOMTPoints(ly.source.preset, padBBox(bbox, 0.005));
+              let fc = await fetchOMTPoints(ly.source.preset, padBBox(bbox, 0.005));
+              if (aoiPoly) fc = clipToAOI(fc, aoiPoly);
               if (ac.signal.aborted) return;
               setLayerData((d) => ({ ...d, [ly.id]: fc }));
               setStatus((st) => ({ ...st, [ly.id]: { state: 'ok', n: fc.features.length, err: 'من بلاطات OpenFreeMap (خوادم Overpass مشغولة)' } }));
@@ -415,9 +444,9 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
     setAreaRes(null);
     fitPending.current = true;
     setLayerData({});
-    setSpec((s) => { s.aoi.query = r.name; s.aoi.name = r.short; s.aoi.geojson = r.geojson; s.aoi.bbox = r.bbox; return s; });
+    setSpec((s) => { s.aoi.pn = null; s.aoi.query = r.name; s.aoi.name = r.short; s.aoi.geojson = r.geojson; s.aoi.bbox = r.bbox; return s; });
   };
-  const clearArea = () => setSpec((s) => { s.aoi.query = ''; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.name = ''; return s; });
+  const clearArea = () => { setLayerData({}); setSpec((s) => { s.aoi.pn = null; s.aoi.query = ''; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.name = ''; return s; }); };
 
   if (!spec) {
     return (

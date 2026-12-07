@@ -66,6 +66,8 @@ export default defineConfig({
     // process.browser لتختار مسار المتصفّح؛ نُثبّته true عند البناء.
     define: {
         'process.browser': true,
+        // polygon-clipping (عبر @turf/intersect) يقرأ process.env — في Electron يوجد process بلا env فينهار
+        'process.env.POLYGON_CLIPPING_MAX_QUEUE_SIZE': '1000000',
     },
     build: {
         target: 'esnext',
