@@ -190,6 +190,48 @@ const areaSql = (ap, zp) => zp
          WHERE t.id = $${ap} GROUP BY t.geom)`
     : `(SELECT geom FROM geo_features WHERE id = $${ap})`;
 
+/* GET /api/data/places/match?text=نصٌّ حرّ
+   أيُّ حدٍّ رسميّ يَرِد اسمُه داخل النصّ؟ «خريطة مستشفيات بيرزيت» ← بيرزيت، «المباني في سردا ابو قش» ← سردا ابو قش.
+   تطبيعٌ عربيّ (همزات/تاء/ألف مقصورة/تشكيل، «و» داخل الاسم، سوابق و/ل/ب/في)، والأطولُ اسماً يفوز (الأدقّ)،
+   ثمّ الأصغرُ مساحة. الأسماءُ تُخزَّن 10 دقائق — ~430 اسماً فقط. */
+const arNorm = (x) => String(x || '').normalize('NFKC').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\u0600-\u06FFa-z0-9\s]/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+let bnames = { at: 0, rows: null };
+router.get('/places/match', async (req, res) => {
+    try {
+        await ensureSchema();
+        res.set('Access-Control-Allow-Origin', '*');
+        const text = arNorm((req.query.text || '').toString().slice(0, 1500));
+        if (!text) return bad(res, 400, 'أرسِل text');
+        if (!bnames.rows || Date.now() - bnames.at > 10 * 60e3) {
+            const r = await pool.query(
+                `SELECT f.id, f.name, l.slug AS layer, ST_Area(f.geom::geography) AS area,
+                        ARRAY[ST_XMin(f.geom), ST_YMin(f.geom), ST_XMax(f.geom), ST_YMax(f.geom)] AS bbox
+                 FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id
+                 WHERE l.is_boundary = TRUE AND f.name IS NOT NULL AND length(f.name) >= 3`);
+            bnames = { at: Date.now(), rows: r.rows.map((x) => {
+                const n = arNorm(x.name);
+                return { ...x, n, n2: n.replace(/\s+و(?=\S)/g, ' ') };
+            }) };
+        }
+        const t2 = ' ' + text.replace(/\s+و(?=\S)/g, ' ') + ' ';
+        const tx = ' ' + text + ' ';
+        const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const hits = [];
+        for (const b of bnames.rows) {
+            if (b.n.replace(/\s/g, '').length < 3) continue;
+            for (const [src, name] of [[tx, b.n], [t2, b.n2]]) {
+                const re = new RegExp(`\\s(?:و|ف|ل|ب|ك|في\\s|لبلده\\s|بلده\\s|قريه\\s|مدينه\\s)?(?:ال)?${esc(name)}(?=\\s)`);
+                if (re.test(src) || (name.startsWith('ال') && new RegExp(`\\s(?:و|ل|ب)?${esc(name.slice(2))}(?=\\s)`).test(src) && false)) { hits.push(b); break; }
+            }
+        }
+        hits.sort((a, b) => b.n.length - a.n.length || Number(a.area) - Number(b.area));
+        const top = hits[0];
+        return res.json({ ok: true, place: top ? { id: String(top.id), name: top.name, layer: top.layer, bbox: top.bbox.map(Number),
+            area_km2: Math.round(Number(top.area) / 1e6) } : null, candidates: hits.slice(0, 5).map((h) => h.name) });
+    } catch (e) { return bad(res, 500, String(e.message || e)); }
+});
+
 /* ===================== ٣) الاستعلام الذكيّ (القلب) =====================
    GET /api/data/query
      layer   = slug الطبقة المطلوبة          (إلزاميّ)
