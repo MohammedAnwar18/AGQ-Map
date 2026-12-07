@@ -1713,7 +1713,7 @@ const SM_CONTEXT = {
     residential: /سكني|residential/i, farmland: /زراع|farm|agric/i, forest: /غاب|أحراش|forest|wood/i,
 };
 const SM_ZL = '(?:أ|ا|اي|إي|ايه|a|ب|بي|b|ج|جيم|سي|c)';
-const SM_ZONE_LIST_RE = new RegExp(`(?:منطق[ةه]|مناطق|area|zone)s?\\s*["«(]?\\s*${SM_ZL}(?:\\s*(?:،|,|و|او|أو|and|&|/|-)\\s*${SM_ZL})+(?![\\u0600-\\u06FFa-z])`, 'i');
+const SM_ZONE_LIST_RE = new RegExp(`(?:منطق[ةه]|مناطق|area|zone)s?\\s*["«(]?\\s*${SM_ZL}(?:(?:\\s*(?:،|,|و|او|أو|and|&|/|-)\\s*|\\s+)${SM_ZL}(?![\\u0600-\\u06FFa-z]))+`, 'i');   // «أ و ب و ج» و«أ، ب» و«أ ب ج»
 const smZoneOf = (v) => (/^(ب|بي|b)$/i.test(v) ? 'B' : /^(ج|جيم|سي|c)$/i.test(v) ? 'C' : 'A');
 function smZone(t) {
     if (SM_ZONE_LIST_RE.test(t)) return null;                       // «مناطق أ و ب و ج» ⇒ عرضٌ لا قصّ
