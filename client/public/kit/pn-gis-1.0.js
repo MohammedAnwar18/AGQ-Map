@@ -1,5 +1,5 @@
 /* PalNovaa GIS kit 1.0 — pn-gis-1.0.js  (needs Leaflet 1.9.x loaded first)
-   Basemaps: satellite (Esri) · google · hybrid · osm
+   Basemaps: satellite (Esri) · google · osm — الصورة الفضائيّة سادةٌ دائماً (hybrid اسمٌ قديم = google سادة)
    API: PN.map · PN.loadIcons · PN.marker · PN.line · PN.area · PN.layer · PN.legend
         PN.popup · PN.choropleth · PN.exportCSV · PN.icon · PN.pin
    Data: PN.points · PN.lines · PN.areas · PN.cats  */
@@ -13,11 +13,10 @@
                  attr: 'Tiles &copy; Esri — Maxar, Earthstar Geographics', max: 19 },
     google:    { url: 'https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', attr: '&copy; Google',
                  subs: ['mt0', 'mt1', 'mt2', 'mt3'], max: 20 },
-    hybrid:    { url: 'https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', attr: '&copy; Google',
-                 subs: ['mt0', 'mt1', 'mt2', 'mt3'], max: 20 },
     osm:       { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attr: '&copy; OpenStreetMap', max: 19 }
   };
   BASEMAPS.esri = BASEMAPS.satellite;
+  BASEMAPS.hybrid = BASEMAPS.google;   /* سياسة المنصّة: لا أسماء فوق الصورة الفضائيّة */
   /* مفتاحان قديمان يبقيان ليعملا في أيّ تطبيقٍ بُني قبل هذا التغيير */
   BASEMAPS.dark = BASEMAPS.satellite;
   BASEMAPS.light = BASEMAPS.osm;

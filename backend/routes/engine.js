@@ -155,7 +155,7 @@ const GEO_LINES = [
     '• ألوانُ الفئات للطبقات: #7A5AC0 #E07B39 #2563EB #D63A3A #6E9D5A #3A80C2 #B07A2A.',
     '• بنيةُ الخريطة: .gp>.gp-head+.gp-body(aside.gp-side+main.gp-main>.gp-map)+.gp-foot — ترويسةٌ فيها العلامةُ والبحثُ وأدواتُ القياس والإعدادات، لوحُ طبقاتٍ بمجموعاتٍ ومفاتيحَ، وتذييلٌ فيه نظامُ الإسناد والإحداثيّاتُ الحيّة وشريطُ المقياس والتكبير.',
     '• الأصناف: .ib .gp-btn(--ghost|--sm|--block) .mi .seg-group>.seg .sw .gp-input .gp-select .gp-field .srch .srch-pop>.res .gp-side .lgroup>.lrow .gp-float(--ts|te|bs|be) .ctl-stack>.ctl .gp-card .gp-read .gp-kpis>.gp-kpi .gp-panel .gp-table .gp-tag .gp-dot .gp-drop .gp-scrim>.gp-modal .gp-grid2 .mono.',
-    "• الواجهة البرمجيّة: GP.init(el,{center,zoom,basemap}) · GP.addLayers(defs) · GP.toggle(id,on) · GP.toggleAll(on) · GP.search(q) · GP.goTo(hit) · GP.measure('dist'|'area') · GP.measureValue() · GP.setCrs('wgs'|'grid'|'belt') · GP.readout(latlng) · GP.scaleBar() · GP.setBasemap('light'|'satellite'|'hybrid') · GP.fit().",
+    "• الواجهة البرمجيّة: GP.init(el,{center,zoom,basemap}) · GP.addLayers(defs) · GP.toggle(id,on) · GP.toggleAll(on) · GP.search(q) · GP.goTo(hit) · GP.measure('dist'|'area') · GP.measureValue() · GP.setCrs('wgs'|'grid'|'belt') · GP.readout(latlng) · GP.scaleBar() · GP.setBasemap('light'|'satellite') · GP.fit().",
     "• الطبقة: {id,name,group,geom:'point'|'line'|'polygon',color,on,count,published,data:GeoJSON}. المجموعات: الحدود الإدارية · البنية التحتية · الخدمات العامة · البيئة والموارد.",
     '• الإسناد: WGS 84 وفلسطين 1923 Grid (EPSG:28191) وBelt (EPSG:28192) — التحويلُ جاهزٌ في GP، لا تُعِد كتابته.',
     '• gp-data-1.0.js بياناتٌ توضيحيّةٌ للقالب وحده: إن توفّرت طبقاتٌ حقيقيّةٌ من المكتبة فاجلبها بدلها، ولا تشحن التوضيحيّة في مُخرَجٍ نهائيّ.',
@@ -391,7 +391,7 @@ const canEdit = (project, req) => {
 async function publishToR2(slug, html) {
     if (!R2_ON) return null;
     try {
-        const published = String(html).replace(/<!--PNE:[\s\S]*?-->\s*/, '');
+        const published = polishHtml(String(html).replace(/<!--PNE:[\s\S]*?-->\s*/, ''));   // الحرّاس عند كلّ نشر — حتى للتطبيقات القديمة والمعدّلة يدوياً
         await r2Client.send(new PutObjectCommand({
             Bucket: R2_BUCKET, Key: appKey(slug), Body: published,
             ContentType: 'text/html; charset=utf-8', CacheControl: 'public, max-age=60'
@@ -413,7 +413,9 @@ async function publishFilesToR2(slug, files) {
     try {
         for (const [path, content] of entries) {
             const key = cleanRel(path);
-            const body = key === 'index.html' ? String(content).replace(/<!--PNE:[\s\S]*?-->\s*/, '') : String(content);
+            let body = key === 'index.html' ? String(content).replace(/<!--PNE:[\s\S]*?-->\s*/, '') : String(content);
+            if (/\.html?$/i.test(key)) body = polishHtml(body);
+            else if (/\.m?js$/i.test(key)) body = plainSatText(body);
             await r2Client.send(new PutObjectCommand({
                 Bucket: R2_BUCKET, Key: `apps/${slug}/${key}`, Body: body,
                 ContentType: ctForPath(key), CacheControl: /\.html?$/i.test(key) ? 'public, max-age=60' : 'public, max-age=3600'
@@ -594,6 +596,8 @@ const SYSTEM_INSTRUCTION = [
     "  const map=L.map('map').setView([31.95,35.23],9); const _s=['mt0','mt1','mt2','mt3']; const sat=L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',{subdomains:_s,maxZoom:21,attribution:'Google'}); const streets=L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{subdomains:_s,maxZoom:21,attribution:'Google'}); const esriImg=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}); sat.addTo(map); const layerControl=L.control.layers({'أقمار صناعيّة':sat,'شوارع':streets,'Esri صور':esriImg},{},{position:'topright'}).addTo(map); L.control.scale({imperial:false}).addTo(map);",
     "  الأساس الافتراضيّ أقمار صناعيّة (sat). عند إضافة أيّ طبقة بيانات: layer.addTo(map); layerControl.addOverlay(layer,'اسم الطبقة'); وبعد التحميل map.fitBounds(layer.getBounds().pad(0.1)). ملاحظة إلزاميّة: L.control.layers تملك addBaseLayer/addOverlay/removeLayer فقط — لا توجد refresh()/update().",
     '• أيّ تطبيقٍ فيه خريطة يجب أن يحوي هذا الأساس + مبدّل الطبقات + المقياس؛ لا تبدأ خريطةً بلا أساسٍ وتحكّم. هيّئ الخريطة بعد DOMContentLoaded. لا تستخدم أيّ خدمةٍ تتطلّب مفتاح API.',
+    '• سياسةٌ ثابتة: صورةُ القمر الصناعيّ سادةٌ دائماً (lyrs=s أو Esri World_Imagery) — ممنوعٌ الهجين (lyrs=y أو s,h) وممنوعةٌ أيّ طبقة أسماء/حدود فوقها (lyrs=h، Esri Reference)، حتى لو طُلب ذلك ضمناً.',
+    '• متانة الرسم (إلزاميّ): محتوى bindTooltip/bindPopup/setContent نصٌّ دائماً — حوِّل قيم البيانات بـ String(v ?? "") لأنّ الحقول قد تكون أرقاماً أو null فيرمي Leaflet خطأ appendChild. ارسم كلّ طبقة داخل try/catch مستقلّ كي لا يُسقط فشلُ طبقةٍ بقيّةَ الطبقات والواجهة، ولا تستدعِ fitBounds إلّا إذا كانت الحدود صالحة (bounds.isValid()).',
     '• تنسيقٌ موحّد للطبقات: استعمل ألوان CONFIG (حدّ/تعبئة/وزن ثابتة)، حالة hover وselected مميّزة، popup بقالبٍ موحّد (عنوان + جدول حقول)، وأضِف legend دائمة للطبقات المعروضة. نقاطٌ كثيرة → markerCluster؛ بياناتٌ كبيرة → VectorGrid.',
     '• لا تستخدم أيّ خدمةٍ تتطلّب مفتاح API. للترميز الجغرافيّ استخدم Nominatim العامّ باعتدال.',
     '',
@@ -607,7 +611,7 @@ const SYSTEM_INSTRUCTION = [
     ...(KIT_ON ? [
     '— طقم PalNovaa الجاهز (استعمله، ولا تُعِد كتابة ما فيه) —',
     `KIT=${KIT_BASE} — في <head>: leaflet 1.9.4 (css+js) ثمّ KIT+'pn-ui-1.0.css' ثمّ KIT+'pn-gis-1.0.js'. وأوّلَ سطرٍ في التشغيل: await PN.loadIcons(KIT+'pn-icons-1.0.svg') — الأيقوناتُ لا تعمل بدونها لأنّ <use> عبر نطاقٍ آخرَ ممنوع.`,
-    '• الخريطة: m=PN.map(el,{center,zoom,basemap:"satellite|google|hybrid|osm"}) · PN.layer(url,{map:m,symbol:id|f=>id,status:"#s"}) تجلب وتُظهر التحميلَ والخطأ وتعمل fitBounds.',
+    '• الخريطة: m=PN.map(el,{center,zoom,basemap:"satellite|google|osm"}) · PN.layer(url,{map:m,symbol:id|f=>id,status:"#s"}) تجلب وتُظهر التحميلَ والخطأ وتعمل fitBounds.',
     '• الرسم: PN.marker([lat,lng],"pn-*") · PN.line(geo,"ln-*") · PN.area(geo,"pg-*") · PN.choropleth(geo,{field,map}) · PN.legend([ids]) · PN.popup(props,title) · PN.exportCSV(rows,name).',
     '• الأيقونة: <svg class="pn-i"><use href="#ID"/></svg> · والدبّوس: PN.pin(id).',
     '• الواجهة: .pn-app>.pn-head+.pn-side+.pn-main>.pn-map · .pn-float--ts|te|bs|be · .pn-card .pn-btn(--ghost|--icon|--sm) .pn-input .pn-search .pn-chip.is-on .pn-badge .pn-tabs>.pn-tab.is-on .pn-layer .pn-kpis>.pn-kpi .pn-table .pn-empty .pn-spinner .pn-status .pn-bar .pn-grid.',
@@ -666,24 +670,126 @@ const MAP_FOCUS_FIX = '<style data-pn="map-focus">.leaflet-interactive:focus,.le
    ظاهرةٍ عرضُها > 100 وارتفاعُها < 40 تُعطى المساحة المتاحة من أعلى إلى أسفل. لا يمسّ خريطةً سليمة
    ولا خريطةً في تبويبٍ مخفيّ (offsetParent=null). */
 const MAP_SIZE_GUARD = '<script data-pn="map-size">(function(){function fix(){try{var q=document.querySelectorAll(\'#map,[id$="-map"],[id^="map-"],[id$="Map"],.map,[data-map]\');for(var i=0;i<q.length;i++){var m=q[i];if(!m.offsetParent||m.clientWidth<100||m.clientHeight>=40)continue;var ch=[],e=m.parentElement;while(e&&e!==document.body&&e.clientHeight<40){ch.unshift(e);e=e.parentElement}for(var j=0;j<ch.length;j++){var a=ch[j];a.style.height="auto";if(a.clientHeight<40){var p=a.parentElement;a.style.minHeight=Math.max(p&&p.clientHeight||0,360)+"px"}}if(m.clientHeight<40){var pp=m.parentElement;m.style.height=Math.max(pp&&pp.clientHeight||0,360)+"px"}}}catch(_){}}document.addEventListener("DOMContentLoaded",fix);addEventListener("load",function(){var b=document.querySelectorAll(".leaflet-container,.maplibregl-map,.mapboxgl-map");for(var i=0;i<b.length;i++)if(b[i].offsetParent&&b[i].clientHeight<40){fix();dispatchEvent(new Event("resize"));break}})})();</script>';
+/* حارسُ Leaflet (يعمل في المتصفّح، يُحقن في <head>) — جذرُ أعطالٍ متكرّرة في المولَّد:
+   1) bindTooltip/bindPopup/setContent بقيمةٍ ليست نصّاً ولا عنصراً (رقمٌ من البيانات، null، كائن jQuery)
+      فيرمي Leaflet «appendChild: parameter 1 is not of type Node» ويُسقط بقيّة رسم الطبقات. ← نحوّلها نصّاً.
+   2) fitBounds بحدودٍ فارغة («Bounds are not valid») حين لا تُرجع طبقةٌ معالم. ← نتجاهلها بتحذير.
+   3) سياسة المنصّة: صورةُ القمر الصناعيّ سادةٌ دائماً — لا هجين ولا طبقة أسماء فوقها.
+      lyrs=y / s,h → lyrs=s، وطبقاتُ الأسماء وحدها (lyrs=h، مراجع Esri) تصير شفّافة.
+   يرقّع فوراً إن كان L محمّلاً، وإلّا يترصّد لحظة تعريف window.L (Leaflet يعيّنه بعد اكتمال المكتبة). */
+function pnLeafletGuard() {
+    var BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    function fixC(c) {
+        if (c === null || c === undefined) return '';
+        if (typeof c === 'string' || c.nodeType) return c;
+        if (c.jquery && c[0] && c[0].nodeType) return c[0];
+        return String(c);
+    }
+    function isLabelsOnly(u) {
+        return /[?&/]lyrs=h(&|$)/.test(u) || /arcgisonline[.]com.*(Reference|World_Boundaries_and_Places|World_Transportation)/i.test(u);
+    }
+    function plainUrl(u) { return typeof u === 'string' ? u.replace(/([?&/]lyrs=)(y|s,h|y,h|h,s)(?=&|$)/, '$1s') : u; }
+    function patch(L) {
+        if (!L || L.__pnGuard) return;
+        try { L.__pnGuard = 1; } catch (e) { return; }
+        try {
+            var D = L.DivOverlay && L.DivOverlay.prototype;
+            if (D && D._updateContent) {
+                var U = D._updateContent;
+                D._updateContent = function () {
+                    var c = this._content;
+                    if (typeof c === 'function') {
+                        if (!c.__pn) { var f = c; c = function () { return fixC(f.apply(this, arguments)); }; c.__pn = 1; this._content = c; }
+                    } else if (c !== null && c !== undefined && typeof c !== 'string' && !c.nodeType) {
+                        this._content = fixC(c);
+                    }
+                    return U.apply(this, arguments);
+                };
+            }
+        } catch (e) { }
+        try {
+            var M = L.Map && L.Map.prototype;
+            if (M && M.fitBounds) {
+                var FB = M.fitBounds;
+                M.fitBounds = function (b, o) {
+                    try { var bb = L.latLngBounds(b); if (!bb || !bb.isValid()) { console.warn('PalNovaa: fitBounds skipped (empty bounds)'); return this; } }
+                    catch (e) { console.warn('PalNovaa: fitBounds skipped', e && e.message); return this; }
+                    return FB.apply(this, arguments);
+                };
+            }
+        } catch (e) { }
+        try {
+            var T = L.TileLayer && L.TileLayer.prototype;
+            if (T && T.initialize) {
+                var TI = T.initialize, SU = T.setUrl;
+                var fix = function (layer) {
+                    if (isLabelsOnly(layer._url || '')) { layer._url = BLANK; layer.options.opacity = 0; }
+                    else layer._url = plainUrl(layer._url);
+                };
+                T.initialize = function () { var r = TI.apply(this, arguments); try { fix(this); } catch (e) { } return r; };
+                if (SU) T.setUrl = function (u, n) { return SU.call(this, isLabelsOnly(u || '') ? BLANK : plainUrl(u), n); };
+            }
+        } catch (e) { }
+    }
+    if (window.L && window.L.version) patch(window.L);
+    else {
+        try {
+            var cur = window.L;
+            Object.defineProperty(window, 'L', {
+                configurable: true, enumerable: true,
+                get: function () { return cur; },
+                set: function (v) { cur = v; try { if (v && v.version) patch(v); } catch (e) { } }
+            });
+        } catch (e) { }
+    }
+    document.addEventListener('DOMContentLoaded', function () { try { patch(window.L); } catch (e) { } });
+}
+const LEAFLET_GUARD_VER = '1';
+const LEAFLET_GUARD = `<script data-pn="leaflet-guard" data-v="${LEAFLET_GUARD_VER}">(${pnLeafletGuard.toString()})();</script>`;
+// نصّيّاً أيضاً (يغطّي MapLibre/Mapbox وأيّ مكتبة): لا هجين في روابط القمر الصناعيّ
+function plainSatText(s) {
+    if (typeof s !== 'string' || !s) return s;
+    return s.replace(/([?&/]lyrs=)(?:y|s,h|y,h|h,s)(?=[&'"`\s]|$)/g, '$1s')
+            .replace(/mapbox\/satellite-streets-v\d+/g, 'mapbox/satellite-v9');
+}
 function injectHead(html, tag) {
     if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, tag + '</head>');
     if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, (m) => m + tag);
     return tag + html;
 }
+/* السمة hidden تسقط أمام أيّ display في CSS المؤلِّف (.toast{display:flex}) فتبقى رسائل الخطأ
+   والنوافذ «المخفيّة» ظاهرةً دائماً — عطلٌ متكرّر في المولَّد. قاعدةٌ واحدة تعيد للسمة معناها. */
+const HIDDEN_FIX = '<style data-pn="hidden-fix">[hidden]:not([hidden="until-found"]){display:none!important}</style>';
 function polishHtml(html) {
     if (typeof html !== 'string' || !html) return html;
+    if (/<html|<head|<body/i.test(html) && !html.includes('data-pn="hidden-fix"')) html = injectHead(html, HIDDEN_FIX);
     if (!/leaflet|maplibre|mapbox/i.test(html)) return html;
+    html = plainSatText(html);
     if (!html.includes('data-pn="map-focus"')) html = injectHead(html, MAP_FOCUS_FIX);
     if (!html.includes('data-pn="map-size"')) html = injectHead(html, MAP_SIZE_GUARD);
+    if (/leaflet/i.test(html) && !html.includes(`data-pn="leaflet-guard" data-v="${LEAFLET_GUARD_VER}"`)) {
+        // نسخةٌ أقدم من الحارس تُستبدل بالأحدث؛ ويُحقن قبل سكربت Leaflet إن كان في <head> ليشمل كلّ الحالات
+        html = html.replace(/<script data-pn="leaflet-guard"[^>]*>[\s\S]*?<\/script>/g, '');
+        const lt = html.match(/<script\b[^>]*\bsrc=["'][^"']*leaflet(?:-src)?(?:\.min)?\.js[^"']*["'][^>]*>\s*<\/script>/i);
+        if (lt) html = html.replace(lt[0], lt[0] + LEAFLET_GUARD);   // مباشرةً بعد المكتبة: قبل أيّ كود تطبيق
+        else html = injectHead(html, LEAFLET_GUARD);                  // وإلّا يترصّد window.L
+    }
     return html;
+}
+// تلميعُ ملفّات مشروعٍ موسّع: HTML بالحرّاس، وJS بسياسة القمر الصناعيّ السادة
+function polishFiles(files) {
+    if (!files || typeof files !== 'object') return files;
+    for (const k of Object.keys(files)) {
+        if (typeof files[k] !== 'string') continue;
+        if (/\.html?$/i.test(k)) files[k] = polishHtml(files[k]);
+        else if (/\.(m?js)$/i.test(k) && !/^server\//i.test(k)) files[k] = plainSatText(files[k]);
+    }
+    return files;
 }
 function polishOut(out) {
     if (!out) return out;
     out.html = polishHtml(out.html);
-    if (out.files && typeof out.files === 'object') {
-        for (const k of Object.keys(out.files)) if (/\.html?$/i.test(k)) out.files[k] = polishHtml(out.files[k]);
-    }
+    if (out.files && typeof out.files === 'object') polishFiles(out.files);
     return out;
 }
 
@@ -1467,7 +1573,7 @@ const STATIC_MAP_SYS = `أنت كارتوغرافيٌّ خبير تُخطّط خ
  "areaLegend": "اسمُ حدود المنطقة في المفتاح، مثال: 'حدود محافظة نابلس'",
  "mask": true,                               // تعتيمُ ما خارج المنطقة لإبرازها
  "paper": { "size": "A4|A3|A2|A1|A0|B4|B3|B2|B1|B0", "orientation": "landscape|portrait" },  // اختر حسب شكل المنطقة وكثافة المحتوى
- "basemap": "vector|light|satellite|hybrid|plain",   // light للخرائط الموضوعيّة الهادئة، satellite عند طلب صورة فضائيّة، plain للبيانات وحدها
+ "basemap": "vector|light|satellite|plain",   // light للخرائط الموضوعيّة الهادئة، satellite عند طلب صورة فضائيّة، plain للبيانات وحدها
  "background": "#ffffff",                    // لون الخلفيّة عند plain
  "grid": "none|wgs84|pal|both",              // pal = Palestine 1923 Grid (EPSG:28191) للخرائط الفلسطينيّة الهندسيّة/التخطيطيّة، both افتراضيّاً لفلسطين
  "gridStyle": "ticks|lines|crosses",
@@ -3283,5 +3389,5 @@ router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
 router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
-router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
+router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
 module.exports = router;

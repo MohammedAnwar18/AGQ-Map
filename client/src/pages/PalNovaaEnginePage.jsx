@@ -392,15 +392,46 @@ export default function PalNovaaEnginePage() {
     if (busy && el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, [streamCode, busy]);
 
-  /* autosave: بعد ضبط slug، كلّ تغيير كود يُحفَظ ويُنشَر وتُسجَّل نسخة */
+  /* autosave موثوق: كلّ تغيير كود يُحفَظ ويُنشَر وتُسجَّل نسخة —
+     لا يُعلَن «محفوظ» إلّا بعد ردٍّ ناجحٍ من الخادم؛ الفشل يُعاد بتراجعٍ أُسّيّ؛ ويُحفظ فوراً عند
+     إخفاء التبويب، ويُنبَّه المستخدم قبل المغادرة إن بقي تغييرٌ لم يُحفظ. */
+  const [saveState, setSaveState] = useState('idle');   // idle | saving | saved | error
+  const pendingSave = useRef(null);      // آخرُ حمولةٍ لم تُؤكَّد بعد
+  const saveSeq = useRef(0);
+  const retryTimer = useRef(null);
+  const flushSave = useCallback(async (attempt = 0) => {
+    const job = pendingSave.current; if (!job) return;
+    clearTimeout(retryTimer.current);
+    const seq = ++saveSeq.current;
+    setSaveState('saving');
+    let d = null;
+    try { d = await jput(`/engine/projects/${job.slug}`, job.body); } catch { d = null; }
+    if (seq !== saveSeq.current) return;              // حفظٌ أحدث بدأ — هو صاحب الكلمة
+    if (d && d.ok) {
+      if (pendingSave.current === job) pendingSave.current = null;
+      if (d.public_url) setPublicUrl(d.public_url);
+      setDirty(false); setSaveState('saved');
+      return;
+    }
+    if (d && (d.reason === 'forbidden' || d.reason === 'not found')) { setSaveState('error'); return; }
+    setSaveState('error');
+    if (attempt < 5) retryTimer.current = setTimeout(() => flushSave(attempt + 1), Math.min(30000, 1500 * 2 ** attempt));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {   // مشروعٌ آخر ⇒ لا نحمل حمولة السابق (قبل autosave عمداً: ترتيب التأثيرات)
+    pendingSave.current = null; clearTimeout(retryTimer.current); setSaveState('idle'); }, [slug]);
   useEffect(() => {
     if (!slug || !html || adminRef.current) return;   // العرضُ الإداريّ للقراءة فقط
-    const t = setTimeout(() => {
-      jput(`/engine/projects/${slug}`, { html, title, summary, thread: serializeThread(messagesRef.current), files: files || undefined })
-        .then((d) => { if (d?.public_url) setPublicUrl(d.public_url); setDirty(false); }).catch(() => {});
-    }, 1100);
+    pendingSave.current = { slug, body: { html, title, summary, thread: serializeThread(messagesRef.current), files: files || undefined } };
+    const t = setTimeout(() => flushSave(0), 1100);
     return () => clearTimeout(t);
-  }, [html, slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [html, files, slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden' && pendingSave.current) flushSave(0); };
+    const onLeave = (e) => { if (pendingSave.current) { flushSave(0); e.preventDefault(); e.returnValue = ''; } };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('beforeunload', onLeave);
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('beforeunload', onLeave); clearTimeout(retryTimer.current); };
+  }, [flushSave]);
 
   const onHomeMove = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -1872,6 +1903,11 @@ export default function PalNovaaEnginePage() {
               <button className="icon-btn only-mob" title="المزيد" data-menu-anchor onClick={(e) => openMenu('more', e)} disabled={!slug}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
               </button>
+              {slug && saveState !== 'idle' && (
+                saveState === 'error'
+                  ? <button className="save-st error" onClick={() => flushSave(0)} title="تعذّر الحفظ — يُعاد تلقائيّاً">تعذّر الحفظ · أعِد</button>
+                  : <span className={`save-st ${saveState}`} aria-live="polite">{saveState === 'saving' ? 'يُحفظ…' : 'محفوظ'}</span>
+              )}
               <button className="btn" onClick={onShare} disabled={!html}>{Ico.share}<span>حفظ</span></button>
               <button className="btn primary" onClick={onDeploy} disabled={!html || busy}>{Ico.rocket}<span>{slug && !dirty ? 'منشور' : 'نشر التطبيق'}</span></button>
             </div>

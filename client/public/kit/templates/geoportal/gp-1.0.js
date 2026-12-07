@@ -17,10 +17,9 @@
     light: { label: 'شارع', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
              attr: '&copy; OpenStreetMap', max: 19 },
     satellite: { label: 'صورة فضائية', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-             attr: 'Tiles &copy; Esri — Maxar, Earthstar Geographics', max: 19 },
-    hybrid: { label: 'صورة بالأسماء', url: 'https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-             attr: '&copy; Google', subs: ['mt0', 'mt1', 'mt2', 'mt3'], max: 20 }
+             attr: 'Tiles &copy; Esri — Maxar, Earthstar Geographics', max: 19 }
   };
+  BASEMAPS.hybrid = BASEMAPS.satellite;   /* اسمٌ قديم — الصورة الفضائيّة سادةٌ دائماً بلا أسماء */
 
   var S = {
     map: null, base: null, labels: null, layers: [], groups: {},
@@ -58,9 +57,7 @@
   /* طبقةُ الأسماء فوق الصور الفضائيّة فقط — الشارعُ يحمل أسماءه أصلاً */
   function syncLabels() {
     if (S.labels) { S.map.removeLayer(S.labels); S.labels = null; }
-    if (!S.showLabels || S.basemap !== 'satellite') return;
-    S.labels = L.tileLayer('https://{s}.google.com/vt/lyrs=h&x={x}&y={y}&z={z}',
-      { subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], maxZoom: 20, attribution: '' }).addTo(S.map);
+    /* سياسة المنصّة: الصورة الفضائيّة سادةٌ دائماً — لا طبقة أسماء فوقها (setLabels تبقى للتوافق فقط) */
   }
   function setLabels(on) { S.showLabels = !!on; syncLabels(); return S.showLabels; }
 

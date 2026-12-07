@@ -86,7 +86,8 @@ export function applyPlan(base, plan, datasets = []) {
   if (plan.mask === false) s.aoi.mask = false;
   if (plan.paper?.size && /^[AB][0-5]$/.test(plan.paper.size)) { s.paper.size = plan.paper.size; s.paper.series = plan.paper.size[0]; }
   if (plan.paper?.orientation === 'portrait' || plan.paper?.orientation === 'landscape') s.paper.orientation = plan.paper.orientation;
-  if (['vector', 'light', 'satellite', 'hybrid', 'plain'].includes(plan.basemap)) s.basemap.kind = plan.basemap;
+  if (['vector', 'light', 'satellite', 'plain'].includes(plan.basemap)) s.basemap.kind = plan.basemap;
+  else if (plan.basemap === 'hybrid') s.basemap.kind = 'satellite';   // الصورة الفضائيّة سادةٌ دائماً — بلا أسماء
   if (plan.background && /^#[0-9a-f]{6}$/i.test(plan.background)) s.basemap.color = plan.background;
   if (['none', 'wgs84', 'pal', 'both'].includes(plan.grid)) s.grid.crs = plan.grid;
   if (['lines', 'ticks', 'crosses'].includes(plan.gridStyle)) s.grid.style = plan.gridStyle;

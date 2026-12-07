@@ -52,12 +52,7 @@
           <div class="seg-group">
             <button class="seg" data-bm="light" aria-pressed="true">شارع</button>
             <button class="seg" data-bm="satellite" aria-pressed="false">صورة</button>
-            <button class="seg" data-bm="hybrid" aria-pressed="false">مُركّبة</button>
           </div>
-        </div>
-        <div class="gp-menu__row">
-          <span>أسماء المدن</span>
-          <input class="sw" type="checkbox" id="swLabels" checked aria-label="أسماء المدن">
         </div>
         <div class="gp-menu__row">
           <span>وحدات القياس</span>
@@ -219,7 +214,7 @@
       menu.querySelectorAll('[data-bm]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
     };
   });
-  $('#swLabels').onchange = function () { GP.setLabels(this.checked); };
+
 
   /* ───── البحث ───── */
   var pop = $('#srchPop');

@@ -16,7 +16,6 @@ const BASEMAPS = [
   { id: 'vector', ar: 'خريطة متّجهة', en: 'Vector map', sw: 'linear-gradient(135deg,#f3efe6 0 45%,#cfe3f3 45% 60%,#e9e4d8 60%)' },
   { id: 'light', ar: 'فاتحة هادئة', en: 'Light', sw: 'linear-gradient(135deg,#fafafa 0 50%,#e5e7eb 50%)' },
   { id: 'satellite', ar: 'صورةٌ فضائيّة', en: 'Satellite', sw: 'linear-gradient(135deg,#3f4f2e,#6b6e44 40%,#2c3a2a 70%,#8a7f5a)' },
-  { id: 'hybrid', ar: 'فضائيّة + أسماء', en: 'Satellite + labels', sw: 'linear-gradient(135deg,#3f4f2e,#6b6e44 40%,#2c3a2a 70%,#8a7f5a)' },
   { id: 'plain', ar: 'خلفيّةٌ سادة', en: 'Plain color', sw: 'repeating-linear-gradient(45deg,#fff 0 6px,#eef0f3 6px 12px)' },
 ];
 const TABS = [
