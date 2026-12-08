@@ -308,7 +308,7 @@
 .pne-root .pn-build-bar span{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--accent),var(--accent-2,#e9a06b));transition:width .55s cubic-bezier(.4,0,.2,1)}
 @keyframes pnSegPulse{0%,100%{opacity:.3}50%{opacity:.85}}
 .pne-root .suggests{display:flex;flex-wrap:wrap;gap:10px 8px;margin-top:9px}
-.pne-root .msg-ai .body .pa-card{max-width:580px;width:100%}
+.pne-root .msg-ai .body .pa-card{max-width:560px;width:100%}
 .pne-root .tool.chip.expand.on{background:var(--accent-soft,rgba(224,123,57,.14));border-color:var(--accent-line);color:var(--accent-2)}
 .pne-root .suggest{font-size:12.5px;border:1px solid var(--line-2);border-radius:999px;padding:4px 12px;color:var(--text-2)}
 .pne-root .suggest:hover{border-color:#3b424c;color:var(--text);background:var(--surface)}

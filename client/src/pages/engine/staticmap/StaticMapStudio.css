@@ -210,6 +210,5 @@
 /* أسئلةُ الوكيل قبل التخطيط */
 .sms.sms-ask-wrap{overflow-y:auto;justify-content:flex-start;align-items:center;padding:clamp(20px,6vh,64px) 20px}
 .sms-ask{width:min(640px,100%);margin:auto 0;display:grid;gap:12px;justify-items:center;flex:none}
-.sms-ask .pa-card{width:100%;padding:22px 24px 16px;border-radius:18px;border-color:var(--line2);
-  background:linear-gradient(180deg,var(--s2),var(--s1) 160px);box-shadow:0 0 0 1px rgba(255,255,255,.02),0 24px 60px -30px rgba(0,0,0,.8)}
+.sms-ask div.pa-card{width:100%;padding:20px 22px 16px}
 .sms-ask-x{background:none;border:0;color:#6b7280;font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}

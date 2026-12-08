@@ -92,12 +92,12 @@ export default function AgentAsk({ understood, questions, onDone, onCancel, fini
   if (!q) return null;
   return (
     <div className="pa-card pa-ask" dir="rtl">
-      <span className="pa-bar" aria-hidden="true">{questions.map((x, i) => <i key={x.id} className={i < idx ? 'on' : i === idx ? 'cur' : ''} />)}</span>
       <div className="pa-head">
         <span className="pa-mark" aria-hidden="true">{SPARK}</span>
         <b>{head}</b>
         <span className="pa-step">{idx + 1} من {questions.length}</span>
       </div>
+      <span className="pa-bar" aria-hidden="true">{questions.map((x, i) => <i key={x.id} className={i < idx ? 'on' : i === idx ? 'cur' : ''} />)}</span>
       {idx === 0 && understood && <p className="pa-und">{understood}</p>}
       <h4 className="pa-q">{q.q}</h4>
       {q.why && <p className="pa-why">{q.why}</p>}
