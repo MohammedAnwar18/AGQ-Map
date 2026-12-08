@@ -141,7 +141,7 @@ const MAX_OUT = parseInt(process.env.PALNOVAA_MAX_OUT, 10) || 32768;
    المنشورةُ سابقاً لا تنكسر حين يُحدَّث الطقم.
    PALNOVAA_KIT=0 يُعيد الإرشادَ النثريَّ القديم فوراً إن تعطّل المسار. */
 const KIT_BASE = ((process.env.PALNOVAA_KIT_BASE || 'https://palnovaa.com/kit').trim()).replace(/\/+$/, '') + '/';
-const KIT_ON = String(process.env.PALNOVAA_KIT || '1') !== '0';
+const KIT_ON = String(process.env.PALNOVAA_KIT || '0') === '1';   // القوالبُ الجاهزة مُطفأة: كثيرةُ الأخطاء وتقيّد التصميم (قرار المستخدم 2026-12-08)
 
 /* ---- القالبُ الافتراضيُّ للبوّابات الجغرافيّة ----
    طلبُ «جيوبورتال» له تصميمٌ مُقرَّرٌ سلفاً: لا يخترعه النموذجُ في كلّ مرّة،
@@ -605,7 +605,8 @@ const SYSTEM_INSTRUCTION = [
     '',
     '— البيانات والموصّلات —',
     '• إن زُوِّدت بروابط بياناتٍ حقيقيّة (datasets) فاجلبها فعليّاً عبر fetch واعرضها، وعالِج الفشل بلُطف (رسالة + زرّ إعادة).',
-    '• إن لم تُزوَّد ببيانات: ولّد بياناتٍ تجريبيّة واقعيّة ومتنوّعة مناسبة للسياق بأسماءٍ عربيّة صحيحة.',
+    '• إن لم تُزوَّد ببيانات: ولّد بياناتٍ تجريبيّة واقعيّة ومتنوّعة مناسبة للسياق بأسماءٍ عربيّة صحيحة — بإيجاز: 12–25 عنصراً تكفي للعرض (لا مئات الأسطر المكرّرة؛ كلّ سطرٍ زائدٍ توكِنز مهدورة).',
+    '• «قرارات المستخدم» إن أُرفقت بالطلب (أجاب عنها في أسئلة الوكيل قبل البناء) مُلزِمةٌ حرفيّاً وتتقدّم على أيّ افتراضٍ عامّ هنا: الاسم، الألوان، طريقة الدخول وحقوله، البيانات، الميزات.',
     '• موصّلات مجّانيّة بلا مفتاح: OpenStreetMap Overpass API (amenities, buildings, roads)، Open-Meteo (طقس)، Open-Elevation، Nominatim (ترميز جغرافيّ).',
     '• خدمات ArcGIS REST (مثل GeoMOLG الفلسطينيّ): الطريقة الموثوقة هي استعلام الطبقة كـGeoJSON (نقطة query تدعم CORS وتعيد الإسقاط إلى 4326): fetch("<svc>/<MapServer|FeatureServer>/<layerId>/query?where=1=1&outFields=*&outSR=4326&returnGeometry=true&f=geojson&resultRecordCount=4000") ثمّ L.geoJSON(data,{style,pointToLayer:circleMarker,onEachFeature:bindPopup}).addTo(map) وmap.fitBounds. تجنّب esri featureLayer وdynamicMapLayer الافتراضيّ (f:json) لأنّ نقطة export في هذه الخوادم بلا CORS فتظهر فارغة؛ للطبقات النقطيّة التي لا تدعم query فقط استعمل L.esri.dynamicMapLayer({url,f:"image",useCors:false}).',
     '• لوّن الطبقات المكانيّة ترميزاً متدرّجاً (choropleth) وأضِف popup لخصائص كلّ عنصر.',
@@ -628,7 +629,7 @@ const SYSTEM_INSTRUCTION = [
     '• نظام تصميم موحّد: عرّف كلّ الألوان والمسافات والخطوط والظلال والحواف كمتغيّرات CSS في :root (مصدر حقيقةٍ واحد)، واستعملها في كلّ مكان بدل القيم المبعثرة.',
     '• مقياس المسافات (شبكة 4/8): استعمل مضاعفات 4px فقط — 4·8·12·16·24·32·48·64. ابدأ بمسافاتٍ سخيّة ثمّ قلّل؛ الفراغ الأبيض الوافر (داخل العناصر وبينها) هو أكبر فارقٍ بين تصميمٍ هاوٍ ومحترف. padding البطاقات ≥20px، الفجوات بين الأقسام ≥32px.',
     '• التدرّج الطباعيّ (type scale): 12·14·16·20·24·30·36·48. جسم النصّ 15–16px، سطرٌ 1.5–1.7 للنصّ و1.15–1.25 للعناوين. ابنِ التسلسل بالوزن واللون لا بالحجم وحده: عنوانٌ 600–700 بلونٍ قويّ، وثانويّ بلونٍ أخفت وحجمٍ مقارب. خطّ نصٍّ واحد نظيف (system-ui أو Inter من Google Fonts)؛ تجنّب الخطوط العموميّة الباهتة.',
-    '• اللون (أضِفه أخيراً): ابنِ الهيكل والتسلسل بالمسافة والتباين والوزن أوّلاً، ثمّ لوّن. لوحةٌ منضبطة بـHSL: سلسلة رماديّات متدرّجة (≈8–10 درجات) + لونٌ أساسٌ بدرجاته + لون تمييزٍ واحد #E07B39 يُستعمَل بقلّةٍ لنقاط الفعل فقط + ألوان دلاليّة (نجاح #3DB37E، تحذير #E0A33E، خطأ #E0574B، معلومة #4C8DE0).',
+    '• اللون (أضِفه أخيراً): ابنِ الهيكل والتسلسل بالمسافة والتباين والوزن أوّلاً، ثمّ لوّن. لوحةٌ منضبطة بـHSL: سلسلة رماديّات متدرّجة (≈8–10 درجات) + لونٌ أساسٌ بدرجاته + لون تمييزٍ واحد يناسب موضوع التطبيق يُستعمَل بقلّةٍ لنقاط الفعل فقط + ألوان دلاليّة (نجاح #3DB37E، تحذير #E0A33E، خطأ #E0574B، معلومة #4C8DE0).',
     '• التباين (WCAG AA إلزاميّ): نصّ عاديّ ≥4.5:1، كبير/عناصر ≥3:1. النصّ الثانويّ يخفت باللون لا بحجمٍ غير مقروء. لا تضع رماديّاً فاتحاً على أبيض.',
     '• العمق والفصل: ظلالٌ خفيفةٌ متدرّجة (طبقتان ناعمتان) للارتفاع، وحدود 1px خافتة. افصل الأسطح بالخلفيّة/الظلّ لا بالحدود الثقيلة. لا ظلالٌ سوداء فجّة.',
     '• التركيز البصريّ: نقطةٌ واحدة بارزة لكلّ شاشة، وأبرِزها «بتخفيت» ما حولها بدل تضخيمها. حاذِ كلّ شيءٍ على الشبكة بدقّة؛ المحاذاة غير الدقيقة تُفسد الانطباع فوراً.',
@@ -638,7 +639,7 @@ const SYSTEM_INSTRUCTION = [
     '• حركةٌ بذوق: انتقالاتٌ لطيفةٌ عند hover والظهور، مع احترام prefers-reduced-motion.',
     '• التخطيط للحاسوب أوّلاً (إلزاميّ): صمّم أساساً لشاشات اللابتوب والحاسوب من 1366×768 حتى 1920×1080. التطبيق يملأ نافذة المتصفّح كاملةً (height:100dvh، بلا تمرير للصفحة كلّها): ترويسةٌ مدمجة 56–64px، ولوحةٌ جانبيّة ثابتة العرض clamp(320px,24vw,400px) تتمرّر من داخلها، والخريطة/المحتوى الرئيس يملأ كلّ المساحة الباقية. استغلّ العرض: لا تكدّس الأقسام عموديّاً، ولا تحصر الواجهة في عمودٍ ضيّق في الوسط، ولا تُخفِ اللوحة الجانبيّة على الشاشات ≥1024px. كثافةُ الحاسوب: نصّ 14–15px، أزرار وحقول 36–40px، جداولُ ولوحاتٌ متعدّدة الأعمدة حيث تفيد، وتلميحاتٌ عند المرور (hover). اختبر ذهنيّاً على 1366×768 أوّلاً: كلّ الأدوات المهمّة ظاهرةٌ بلا تمرير للصفحة.',
     '• الجوّال (<768px) تكييفٌ ثانويّ لا يكسر شيئاً: الخريطة تملأ الشاشة تحت الترويسة، واللوحة الجانبيّة درجٌ منزلق يطفو فوقها (position:fixed) ويُفتح بزرّ ☰ — لا تحجز لها صفّاً أو مساحةً فارغة في الشبكة — وبعد فتحه/إغلاقه نفّذ map.invalidateSize(). أهداف اللمس ≥44px على الجوّال فقط، وبلا تمرير أفقيّ.',
-    '• الوضع الافتراضيّ: داكنٌ أنيق عبر المتغيّرات — خلفيّة #0A0B0D، سطوح #12151A/#1A1E24، حدود #2B3038، نصّ #C8CDD4 وثانويّ #8A9099، تمييز #E07B39. واجهةٌ عربيّة RTL. إن ناسب السياق قدّم وضعاً فاتحاً نظيفاً بنفس المنظومة.',
+    '• الهويّة: التطبيقُ ملكُ صاحبه — اسمُه وألوانُه وشعارُه هو، لا PalNovaa. لا تكتب «PalNovaa» ولا تستعمل لونها البرتقاليّ #E07B39 في واجهة التطبيق إلّا إن طُلب صراحةً. اختر لوحةً تناسب موضوع التطبيق (أو ما اختاره المستخدم في قراراته): فاتحةً نظيفة أو داكنةً أنيقة. واجهةٌ عربيّة RTL.',
     '• عناصر متخصّصة: بطاقات KPI (أيقونة + قيمة بارزة + تغيّر ↑↓ ملوّن)، ومفتاح ألوان (legend) أنيق لكلّ خريطة.',
     '',
     ]),
@@ -656,6 +657,7 @@ const SYSTEM_INSTRUCTION = [
     '• نفّذ أفضل تصميمٍ وميزاتٍ للطلب بإتقان. الكود سليمٌ متماسكٌ خالٍ من الأخطاء.',
     '• لا متغيّرات غير معرّفة. ترتيب تحميل صحيح للمكتبات. min-height:100vh. لا شريط تمرير أفقيّ.',
     '• كلّ عنصرٍ تفاعليّ يعمل فعلاً: أزرار، فلاتر، بحث، ترتيب، تبويبات.',
+    '• إيجازُ الإخراج (كلّ حرفٍ توكِنز مدفوعة): إزاحةٌ بمسافتين فقط، بلا تعليقاتٍ إلّا سطراً لمنطقٍ غير بديهيّ، ولا تكرّر HTML متشابهاً (بطاقات/صفوف/خيارات) — ولّده بـJS من مصفوفة، وCSS بلا قواعد مكرّرة (متغيّرات + أصناف مشتركة). الهدف تطبيقٌ كاملٌ متقن بأقلّ كودٍ ممكن، لا تطبيقٌ ناقص.',
     '',
     'عند التعديل على تطبيقٍ قائم: أعِد إخراج المستند الكامل بعد تطبيق التغيير المطلوب فقط، محافظاً على بقيّة الكود والميزات كما هي.'
 ].join('\n');
@@ -1641,6 +1643,136 @@ router.post('/enhance', optionalAuth, async (req, res) => {
     }
 });
 
+/* ============================ الوكيل: اسأل قبل أن تبني ============================
+   بدل أن يخمّن المحرّكُ ثمّ يدفع المستخدمُ تعديلاتٍ (توكِنز ووقت)، يسأله الوكيلُ قبل البناء
+   أسئلةً قصيرة بخياراتٍ جاهزة عن كلّ قرارٍ يغيّر النتيجة: الدخولُ وحقولُه، الهويّة، البيانات
+   الحقيقيّة الموجودة في مكتبتنا، الميزات. نموذجٌ سريعٌ رخيص (~سنتٌ واحد)، وأيُّ فشلٍ ⇒ لا أسئلة
+   ويكمل البناء كما كان. الأجوبةُ تصل البناءَ «قراراتٍ» مُلزِمة (decisionsBlock) في آخر الطلب. */
+const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات ويب جغرافيّة. قبل البناء تسأل صاحب الطلب عن القرارات التي تغيّر النتيجة فعلاً، كي يخرج التطبيق من المرّة الأولى كما يريد بلا تعديلاتٍ لاحقة.
+أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر:
+{"understood":"ما فهمتَه من الطلب في جملةٍ واحدة","questions":[{"id":"latin_snake","q":"السؤال؟","why":"لماذا يهمّ — قصير جدّاً (اختياريّ)","type":"single|multi|text","options":[{"label":"خيارٌ قصير","hint":"توضيحٌ قصير (اختياريّ)"}],"rec":0}]}
+قواعد:
+- لا تسأل عمّا ذكره الطلب صراحةً، ولا أسئلةً تقنيّة (مكتبات، أطر، لغات برمجة). اسأل كما يسأل مصمّمٌ محترف عميلَه.
+- سؤالٌ واحد لكلّ قرار — لا تدمج قرارين في سؤال. والاقتراحات نصوصٌ حقيقيّة كاملة (لا «اقتراح 1»).
+- بناءٌ جديد: 3–5 أسئلة مرتّبة من الأهمّ، وأقلّ إن كان الطلب مفصّلاً.
+- تعديلٌ على تطبيقٍ قائم: 0 في الغالب. اسأل (سؤالاً واحداً) فقط إن استحال التنفيذ بلا معلومة. أمثلة: «غيّر لون الأزرار إلى الأخضر» ⇒ 0 · «أضِف فلتر» ⇒ 0 (اختر الأنسب) · «أضِف صفحة» بلا أيّ تحديد ⇒ سؤالٌ عن محتواها.
+- كلّ سؤال 2–5 خيارات ملموسة (لا «أخرى» — المستخدم يكتب ما يشاء بنفسه)، و"rec" = رقمُ الخيار الأنسب (أو مصفوفة أرقام في multi). type "text" للاسم والعنوان، مع خياراتٍ مقترحة.
+- الأولويّات:
+ 1) الدخول والحسابات — فقط إن ذكر الطلب أو اقتضى مستخدمين/حسابات/تسجيلاً/بياناتٍ شخصيّة/إدارةً/حجوزات/طلبات/إضافةَ محتوى من الزوّار (خريطةٌ أو لوحةُ عرضٍ عامّة لا تحتاج دخولاً ⇒ لا تسأل). حينها اسأل عن طريقة الدخول بهذه الخيارات تحديداً:
+    «حساباتٌ خاصّة بالتطبيق (بريد وكلمة مرور) بواجهةٍ تحمل اسم تطبيقك» (الموصى به) · «الدخول بحساب PalNovaa» · «بلا تسجيل دخول».
+    ثمّ (إن لزم) حقولُ التسجيل multi (الاسم الكامل، رقم الهاتف، البلدة/المدينة، الجهة أو المؤسّسة، المسمّى الوظيفيّ…) والصلاحيّات (الجميع سواء / مديرٌ ومستخدمون / أدوارٌ متعدّدة).
+ 2) الهويّة: اسمُ التطبيق كما يظهر في الترويسة وشاشة الدخول (text مع 2–3 اقتراحات)، والطابع البصريّ بخياراتٍ ملموسة بالاسم واللون (مثل «رسميّ حكوميّ — كحليّ وأبيض»، «طبيعيّ — أخضر زيتونيّ»، «داكنٌ احترافيّ»، «فاتحٌ بسيط»). لا تقترح ألوان PalNovaa.
+ 3) البيانات: إن وُجدت في «مكتبة PalNovaa» أدناه طبقاتٌ أو أماكن مطابقة فاسأل multi أيّها يدخل — خياراتُه هي تلك الأسماء والأعداد حرفيّاً ولا شيء غيرها (ممنوعٌ اختراع طبقةٍ غير مذكورة). وإن لم يوجد شيءٌ ولم يُرفق المستخدم بيانات: «بياناتٌ تجريبيّة واقعيّة الآن» أو «سأرفع بياناتي لاحقاً».
+ 4) الميزات الأساسيّة multi — الملائمة للطلب فقط (بحث، فلترة، لوحة إحصاءات، جداول، تصدير CSV/PDF، طباعة، قياس ورسم، إضافة عناصر من المستخدم…).
+ 5) التخطيط/الصفحات فقط إن كان غامضاً فعلاً.
+- العربيّة الفصيحة الواضحة، والتسميات ≤ 60 حرفاً والتوضيحات ≤ 90.`;
+
+const AGENT_STATIC_SYS = `أنت «وكيل» كارتوغرافيّ يخطّط خريطةً مطبوعة من «مكتبة PalNovaa» وحدها. قبل الرسم تسأل صاحب الطلب عن القرارات التي تغيّر الخريطة، بعد أن تقرأ الكتالوج المرفق (طبقات المنطقة الحقيقيّة بأعدادها وحقولها).
+أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر:
+{"understood":"ما فهمتَه في جملة","questions":[{"id":"latin_snake","q":"السؤال؟","why":"قصير (اختياريّ)","type":"single|multi|text","options":[{"label":"…","hint":"…"}],"rec":0}]}
+قواعد:
+- 2–5 أسئلة، لا تسأل عمّا ذكره الطلب صراحةً. سؤالٌ واحد لكلّ قرار — لا تدمج الطابع والخلفيّة والورق في سؤالٍ واحد. الاقتراحات نصوصٌ حقيقيّة (لا «اقتراح 1»).
+- أسماءُ الطبقات في الخيارات بالعربيّة كما في الكتالوج مع عددها، بلا رموزٍ تقنيّة.
+- الطبقات: إن كان للمطلوب أكثرُ من طبقةٍ مرشّحة في الكتالوج، أو ذُكر موضوعٌ عامّ («البنية التحتيّة»، «الخدمات»)، فاسأل multi أيّها تُرسم — بأسمائها وأعدادها من الكتالوج حرفيّاً. لا تقترح طبقةً غير موجودة فيه.
+- التسميات: هل تُكتب أسماء المعالم على الخريطة (وأيّ حقلٍ للاسم إن تعدّد)؟ والتصنيف: تلوينٌ حسب حقلٍ فئويّ موجود (اذكر الحقل بمعناه العربيّ) أم لونٌ واحد؟
+- التصميم (بالأولويّة، وتخطَّ ما ذُكر): الطابع اللونيّ («كلاسيكيّ رسميّ»، «هادئ باستيل»، «تباينٌ عالٍ للطباعة»، «أحاديّ اللون»)، الورق («A4 أفقي»، «A3 أفقي»، «A3 عمودي»، «A2 أفقي»)، عنوان الخريطة (text مع اقتراحين حقيقيّين من الموضوع والمكان). الخلفيّةُ بيضاء والشبكةُ تلقائيّة — لا تسأل عنهما إلّا إن لمّح الطلب لصورةٍ فضائيّة أو إحداثيّات.
+- إن لم تكن المنطقة في المكتبة فاجعل السؤال الأوّل عن المنطقة الدقيقة باقتراح أسماءٍ قريبة.
+- العربيّة، التسميات ≤ 60 حرفاً.`;
+
+const GEOM_AR = (g) => (/point/i.test(g || '') ? 'نقاط' : /line/i.test(g || '') ? 'خطوط' : /polygon/i.test(g || '') ? 'مضلّعات' : '');
+function arName(n) {   // «Roads - Source: Ministry | شبكات الطرق –» ⇒ «شبكات الطرق»
+    const parts = String(n || '').split(/\s*[|—–]\s*/).map((x) => x.replace(/source\s*:.*$/i, '').replace(/[-–—\s]+$/, '').trim()).filter(Boolean);
+    const ar = parts.filter((x) => /[؀-ۿ]/.test(x));
+    return (ar.length ? ar.join(' — ') : parts[0] || String(n || '')).slice(0, 90);
+}
+const catalogBrief = (cat) => cat.map((l) => `• ${arName(l.name)} — ${Number(l.count || 0).toLocaleString('en')} معلماً (${GEOM_AR(l.geometry)})${l.fields.length ? ' — حقول: ' + l.fields.slice(0, 8).join(', ') : ''}`).join('\n');
+const AGENT_RL = new Map();   // ident → { t, n } — كبحٌ خفيف للنداءات
+function agentAllowed(ident) {
+    const now = Date.now(), r = AGENT_RL.get(ident);
+    if (!r || now - r.t > 3600e3) { AGENT_RL.set(ident, { t: now, n: 1 }); if (AGENT_RL.size > 20000) AGENT_RL.clear(); return true; }
+    r.n++; return r.n <= 60;
+}
+const clip = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+function cleanQuestions(raw, max) {
+    const qs = Array.isArray(raw?.questions) ? raw.questions : [];
+    const out = [];
+    for (const q of qs) {
+        if (!q || typeof q !== 'object') continue;
+        const text = clip(q.q, 220); if (!text) continue;
+        const type = ['single', 'multi', 'text'].includes(q.type) ? q.type : 'single';
+        const options = (Array.isArray(q.options) ? q.options : []).map((o) => (typeof o === 'string' ? { label: o } : o))
+            .filter((o) => o && clip(o.label, 80)).slice(0, 6).map((o) => ({ label: clip(o.label, 80), hint: clip(o.hint, 120) || undefined }));
+        if (type !== 'text' && options.length < 2) continue;
+        const okIdx = (i) => Number.isInteger(i) && i >= 0 && i < options.length;
+        let rec = Array.isArray(q.rec) ? q.rec.filter(okIdx) : (okIdx(q.rec) ? [q.rec] : []);
+        if (type === 'single' && rec.length > 1) rec = rec.slice(0, 1);
+        out.push({ id: clip(q.id, 40).replace(/[^\w-]/g, '_') || `q${out.length + 1}`, q: text, why: clip(q.why, 140) || undefined, type, options, rec });
+        if (out.length >= max) break;
+    }
+    return out;
+}
+/* قراراتُ المستخدم: [{q,a}] نصوصٌ قصيرة فقط */
+function cleanDecisions(d) {
+    if (!Array.isArray(d)) return null;
+    const out = d.filter((x) => x && typeof x === 'object').slice(0, 10)
+        .map((x) => ({ q: clip(x.q, 220), a: clip(Array.isArray(x.a) ? x.a.join('، ') : x.a, 400) })).filter((x) => x.q && x.a);
+    return out.length ? out : null;
+}
+function decisionsBlock(d) {
+    const c = cleanDecisions(d);
+    if (!c) return '';
+    return '\n\n[قراراتُ صاحب التطبيق — أجاب عنها في أسئلة الوكيل قبل البناء. نفّذها حرفيّاً ولا تخالف أيّاً منها:]\n'
+        + c.map((x) => `• ${x.q} ← ${x.a}`).join('\n');
+}
+/* ما في مكتبتنا لهذا الطلب — ليسأل الوكيلُ عن بياناتٍ حقيقيّة لا عن افتراضات */
+function libSummary(lib) {
+    if (!lib) return '';
+    const L = [];
+    if (lib.place) L.push(`المنطقة المذكورة: ${lib.place.name}`);
+    for (const l of (lib.layers || []).slice(0, 10)) L.push(`• طبقة: ${l.name} — ${Number(l.count || 0).toLocaleString('en')} معلماً (${l.geometry || '?'})${(l.fields || []).length ? ' — حقول: ' + l.fields.slice(0, 8).join(', ') : ''}`);
+    const cats = lib.places?.categories || lib.places?.cats || [];
+    for (const c of (Array.isArray(cats) ? cats : []).slice(0, 8)) if (c && c.category) L.push(`• أماكن: ${c.category} — ${c.count} موقعاً`);
+    return L.length ? '\n\nمكتبة PalNovaa — ما وجدناه لهذا الطلب (بياناتٌ حقيقيّة جاهزة):\n' + L.join('\n') : '\n\nمكتبة PalNovaa: لا طبقاتٍ مطابقة لهذا الطلب.';
+}
+
+// POST /api/engine/agent/ask { prompt, mode:'app'|'static', isEdit, title, summary, datasets:[{name,kind}] } → { ok, understood, questions }
+router.post('/agent/ask', optionalAuth, async (req, res) => {
+    const none = (why) => res.json({ ok: true, questions: [], skipped: why });
+    try {
+        const b = req.body || {};
+        const raw = clip(b.prompt, 3000);
+        if (!raw) return none('empty');
+        if (/^التطبيق يُصدر خطأ JavaScript/.test(raw)) return none('heal');
+        const ident = identOf(req);
+        if (!agentAllowed(ident)) return none('rate');
+        const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('plan'));
+        if (!KEY) return none('missing_key');
+        const isStatic = b.mode === 'static';
+        const isEdit = !!b.isEdit && !isStatic;
+        const ds = (Array.isArray(b.datasets) ? b.datasets : []).slice(0, 8).map((d) => `- ${clip(d?.name, 80)} (${clip(d?.kind, 20)})`).join('\n');
+        let ctxTxt = '';
+        if (isStatic) {
+            const DATA_API = require('../dataengine/library').DATA_API;
+            const rows = await pnCatalog(DATA_API).catch(() => []);
+            const town = await findTownFromText(raw, null, DATA_API).catch(() => null);
+            const cat = catalogFor(rows, town?.id);
+            ctxTxt = `\n\nالمنطقة في المكتبة: ${town ? `«${town.name}»` : 'لم تُعرف من النصّ'}\nكتالوج مكتبة PalNovaa لهذه المنطقة:\n${catalogBrief(cat).slice(0, 10000) || '(فارغ)'}`;
+        } else {
+            const lib = await Promise.race([resolveLibrary(raw).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), 5000))]);
+            ctxTxt = libSummary(lib);
+        }
+        const user = (isEdit ? `تطبيقٌ قائم: «${clip(b.title, 120)}» — ${clip(b.summary, 300)}\nطلبُ التعديل:\n${raw}` : `الطلب:\n${raw}`)
+            + (ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : '') + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) من موقعه — لا تسأل عن الألوان.' : '') + ctxTxt;
+        const out = await quickComplete(KEY, isStatic ? AGENT_STATIC_SYS : AGENT_ASK_SYS, user, 1400);
+        const j = parseJSONLoose(out);
+        if (!j) return none('bad_json');
+        const questions = cleanQuestions(j, isEdit ? 2 : 6);
+        return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions });
+    } catch (e) {
+        return none('error');
+    }
+});
+
 // GET /api/engine/queue — حالة طابور البناء ومجموعة المفاتيح (للأدمن؛ لا تُكشف المفاتيح)
 router.get('/queue', optionalAuth, async (req, res) => {
     if (!req.user || req.user.role !== 'admin') return res.status(403).json({ ok: false });
@@ -1907,8 +2039,10 @@ function parseJSONLoose(txt) {
 // POST /api/engine/staticmap/plan  { prompt, datasets:[{slug,name,kind,meta}] } → { ok, plan }
 router.post('/staticmap/plan', optionalAuth, async (req, res) => {
     try {
-        const raw = (req.body?.prompt || '').toString().trim().slice(0, 2000);
-        if (!raw) return res.json({ ok: false, reason: 'empty' });
+        const raw0 = (req.body?.prompt || '').toString().trim().slice(0, 2000);
+        if (!raw0) return res.json({ ok: false, reason: 'empty' });
+        const decs = cleanDecisions(req.body?.decisions);
+        const raw = decs ? `${raw0}\n${decs.map((x) => x.a).join('\n')}` : raw0;   // للحرّاس: الطلبُ + الأجوبة
         const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');
         if (!KEY) return res.json({ ok: false, reason: 'missing_key' });
         const ds = Array.isArray(req.body?.datasets) ? req.body.datasets.slice(0, 8) : [];
@@ -1930,7 +2064,7 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
         let town = await findTownFromText(raw, pn, DATA_API).catch(() => null);
         let cat = catalogFor(rows, town?.id);
         const libTxt = `\n\nمكتبة PalNovaa${town ? ` — المنطقة: «${town.name}» (حدودها الرسميّة تُرسم تلقائيّاً)` : ''} — الطبقات المتاحة (المصدر الوحيد):\n${catalogText(cat) || '(لا شيء)'}`;
-        const userMsg = `طلب المستخدم:\n${raw}${dsTxt}${libTxt}`;
+        const userMsg = `طلب المستخدم:\n${raw0}${decisionsBlock(decs)}${dsTxt}${libTxt}`;
 
         // ٢) المخطِّط
         const out = await quickComplete(KEY, STATIC_MAP_SYS, userMsg, 2000);
@@ -1991,6 +2125,8 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
 async function runBuildPipeline(b, ctx, send) {
     const tStart = Date.now();
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
+    const decTxt = decisionsBlock(b.decisions);
+    if (prompt && decTxt) prompt += decTxt;
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');
     const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('plan'));
@@ -2261,6 +2397,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             files: b.files && typeof b.files === 'object' && !Array.isArray(b.files) ? b.files : undefined,
             design: b.design || undefined, slug: typeof b.slug === 'string' ? b.slug.slice(0, 40) : undefined,
             brand: brandKit.validBrand(b.brand) ? b.brand : undefined,
+            decisions: cleanDecisions(b.decisions) || undefined,
         };
         if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
         const id = await jobs.create({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, payload });

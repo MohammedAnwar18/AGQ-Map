@@ -18,6 +18,7 @@ import {
 } from './engine/kit';
 import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
+import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
 
 const ADMIN_RO = 'عرضٌ إداريّ للقراءة فقط — انسخه إلى حسابك لتعديله';
 
@@ -236,6 +237,11 @@ export default function PalNovaaEnginePage() {
   const latRef = useRef(null); const lonRef = useRef(null); const arrowRef = useRef(null);
   const threadRef = useRef(null);
   const buildIdRef = useRef(0);
+  /* وضعُ الوكيل (افتراضيّ): يسأل قبل أن يبني — القراراتُ تمنع جولاتِ تعديلٍ لاحقة */
+  const [agentOn, setAgentOn] = useState(() => { try { return localStorage.getItem('pne_agent') !== '0'; } catch { return true; } });
+  const toggleAgent = () => setAgentOn((v) => { const n = !v; try { localStorage.setItem('pne_agent', n ? '1' : '0'); } catch { /* */ } return n; });
+  const askWait = useRef({});   // id ← resolve(decisions|null|'__abort')
+  const cancelAsks = () => { Object.values(askWait.current).forEach((f) => { try { f('__abort'); } catch { /* */ } }); askWait.current = {}; };
   const timerRef = useRef(null);
   const toastTimer = useRef(null);
   const fileRef = useRef(null);
@@ -859,11 +865,28 @@ export default function PalNovaaEnginePage() {
     const chipsSnap = isEdit ? [] : [...attached];
     const dsSnap = isEdit ? [] : datasets.map((d) => ({ slug: d.slug, name: d.name }));
     const bId = ++buildIdRef.current;
-    setMessages((m) => [...m,
-      { id: `u${bId}`, role: 'user', text: rawText.trim(), chips: chipsSnap, ds: dsSnap },
-      { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'think', done: [], think: '', startAt: Date.now() },
-    ]);
+    setMessages((m) => [...m, { id: `u${bId}`, role: 'user', text: rawText.trim(), chips: chipsSnap, ds: dsSnap }]);
     setTab('app');
+
+    /* الوكيل: أسئلةٌ قصيرة قبل البناء (والإصلاحُ الذاتيّ لا يُسأل عنه). أيُّ فشلٍ ⇒ بناءٌ مباشر كما كان */
+    let decisions = null;
+    const isHealMsg = /^التطبيق يُصدر خطأ JavaScript/.test(rawText);
+    if (agentOn && !isHealMsg) {
+      const qId = `q${bId}`;
+      setMessages((m) => [...m, { id: qId, role: 'ai', kind: 'ask', state: 'loading' }]);
+      const d = await jpost('/engine/agent/ask', { prompt: rawText.trim(), mode: 'app', isEdit, title, summary,
+        hasBrand: !isEdit && !!brand, datasets: isEdit ? [] : datasets.map((x) => ({ name: x.name, kind: x.kind })) }).catch(() => null);
+      if (d?.ok && Array.isArray(d.questions) && d.questions.length) {
+        setMessages((m) => m.map((x) => (x.id === qId ? { ...x, state: 'asking', questions: d.questions, understood: d.understood || '' } : x)));
+        decisions = await new Promise((ok) => { askWait.current[qId] = ok; });
+        delete askWait.current[qId];
+        if (decisions === '__abort') { setBusy(false); return; }   // غادر المحادثة أثناء الأسئلة
+        setMessages((m) => m.map((x) => (x.id === qId ? { ...x, state: 'done', decisions: decisions || [] } : x)));
+      } else {
+        setMessages((m) => m.filter((x) => x.id !== qId));
+      }
+    }
+    setMessages((m) => [...m, { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'think', done: [], think: '', startAt: Date.now() }]);
 
     // لا مؤقّتٌ وهميّ: المراحل تُدفَع من الخادم عبر أحداث SSE (stage/think).
     // يبقى مؤقّتٌ احتياطيٌّ واحدٌ فقط لمسار عدم البثّ، ينقل المرحلة إلى «كتابة الكود».
@@ -874,7 +897,7 @@ export default function PalNovaaEnginePage() {
 
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
-    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined };
+    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined };
     // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
     jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
       .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })
@@ -950,7 +973,7 @@ export default function PalNovaaEnginePage() {
     // «خريطة ثابتة»: مُخرَجٌ للطباعة — يُخطّطها الذكاءُ ويرسمها الاستوديو بدقّة، لا تطبيقَ ويب
     if (mode === STATIC_MODE) { setStaticReq({ prompt: prompt.trim(), datasets: [...datasets], key: Date.now() }); setPrompt(''); return; }
     if (adminRef.current) leaveAdmin();   // بناءٌ جديد من الرئيسيّة لا يُكتَب فوق مشروع مستخدمٍ آخر
-    resetHeal(); runBuild(prompt, false); setPrompt(''); setBrand(null); setBrandOpen(false);
+    resetHeal(); const p0 = prompt; setPrompt(''); setBrandOpen(false); runBuild(p0, false).finally(() => setBrand(null));
   };
   const sendEdit = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } if (prompt2.trim() && html) { resetHeal(); runBuild(prompt2, true); setPrompt2(''); } };
   const autoFix = () => { if (adminRef.current) { showToast(ADMIN_RO); return; } resetHeal(); const msg = iframeErr; setIframeErr(''); runBuild(`التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "${msg}". أصلح السبب الجذريّ بأقلّ تعديلٍ دقيقٍ ممكن (حدِّد الموضع المكسور في الملفّ المعنيّ وأصلحه)، وأبقِ بقيّة التطبيق كما هو.`, true); };
@@ -1060,13 +1083,13 @@ export default function PalNovaaEnginePage() {
 
   const newProject = () => {
     clearTimeout(timerRef.current);
-    setView('home'); setMessages([]); setHtml(''); setFiles(null); setTitle('محادثة جديدة'); setSummary('');
+    cancelAsks(); setView('home'); setMessages([]); setHtml(''); setFiles(null); setTitle('محادثة جديدة'); setSummary('');
     setSlug(null); setPublicUrl(''); setDirty(false); setPrompt(''); setPrompt2(''); setMenu(null);
     setDatasets([]); setAttached([]); setIframeErr(''); setTplSearch(''); resetHeal();
     adminRef.current = null; setAdminView(null);
   };
   const openProject = async (p, asAdmin = null) => {
-    setMenu(null); setDrawer(false);
+    cancelAsks(); setMenu(null); setDrawer(false);
     adminRef.current = asAdmin; setAdminView(asAdmin);
     // فتحٌ متفائل: التبديل والاسم والمعاينة (بمؤشّر تحميل) فوراً، ثمّ يُملأ المحتوى عند وصوله — إحساسٌ فوريّ
     setView('workspace'); setTab('app');
@@ -1111,7 +1134,7 @@ export default function PalNovaaEnginePage() {
   const openAdminProject = (p) => openProject(p, p.owner || { id: 'guest', name: 'زائر بلا حساب' });
   const leaveAdmin = () => {
     adminRef.current = null; setAdminView(null);
-    setSlug(null); setHtml(''); setFiles(null); setPublicUrl(''); setMessages([]); setTitle('محادثة جديدة'); setSummary('');
+    cancelAsks(); setSlug(null); setHtml(''); setFiles(null); setPublicUrl(''); setMessages([]); setTitle('محادثة جديدة'); setSummary('');
   };
   const backToAdmin = () => { leaveAdmin(); setView('admin'); };
   const forkAsAdmin = async () => {
@@ -1966,6 +1989,11 @@ export default function PalNovaaEnginePage() {
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>
                       <span>خيارات</span>
                     </button>
+                    <button className={`tool chip agent-tool ${agentOn ? 'on' : ''}`} aria-pressed={agentOn} onClick={toggleAgent}
+                      title={agentOn ? 'وضع الوكيل مفعّل: يسألك عن التفاصيل المهمّة قبل البناء فيخرج كما تريد من أوّل مرّة' : 'وضع الوكيل متوقّف: يبني مباشرةً بلا أسئلة'}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a4 4 0 0 1 4 4v1h1a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3h1V7a4 4 0 0 1 4-4z" /><circle cx="9.5" cy="13" r="1" fill="currentColor" /><circle cx="14.5" cy="13" r="1" fill="currentColor" /></svg>
+                      <span>الوكيل</span><i className="agent-dot" />
+                    </button>
                     <span className="bar-sp" />
                     <button className={`tool enhance ${enhancing ? 'busy' : ''}`} title="حسّن الوصف تلقائياً قبل البناء" disabled={!prompt.trim() || enhancing || busy} onClick={enhancePrompt}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.4 2.4M15.3 15.3l2.4 2.4M17.7 6.3l-2.4 2.4M8.7 15.3l-2.4 2.4" /></svg>
@@ -2320,6 +2348,21 @@ export default function PalNovaaEnginePage() {
                   );
                   if (m.role === 'err') return (
                     <div className="msg-ai fade-in" key={m.id}><div className="ai-av">{Ico.cube}</div><div className="body"><div className="msg-err">⚠️ {m.text}</div></div></div>
+                  );
+                  if (m.kind === 'ask') return (
+                    <div className="msg-ai fade-in" key={m.id}>
+                      <div className="ai-av">{Ico.cube}</div>
+                      <div className="body">
+                        {m.state === 'loading' && <AgentLoading />}
+                        {m.state === 'asking' && (
+                          <AgentAsk understood={m.understood} questions={m.questions || []}
+                            finishLabel={html ? 'نفّذ التعديل' : 'ابدأ البناء'}
+                            onDone={(dec) => askWait.current[m.id]?.(dec)}
+                            onCancel={() => askWait.current[m.id]?.(null)} />
+                        )}
+                        {m.state === 'done' && <AgentSummary decisions={m.decisions} understood={m.understood} />}
+                      </div>
+                    </div>
                   );
                   if (m.kind === 'upgrade') return (
                     <div className="msg-ai fade-in" key={m.id}>

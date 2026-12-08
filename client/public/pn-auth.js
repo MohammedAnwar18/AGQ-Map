@@ -1,6 +1,6 @@
 /*! PalNovaa Auth SDK v1 — https://palnovaa.com/pn-auth.js
- *  تسجيلُ دخول زوّار تطبيقك بحساب PalNovaa + بياناتٌ سحابيّة بصلاحيّات (خاصّة / مشتركة).
- *  نظامُ الدخول كلُّه على palnovaa.com — التطبيق لا يرى كلمة المرور ولا البريد أبداً.
+ *  حساباتٌ خاصّة بتطبيقك (شاشتك وهويّتك: PN.auth.signUp/signIn) أو الدخول بحساب PalNovaa (PN.auth.login)،
+ *  + بياناتٌ سحابيّة بصلاحيّات (خاصّة / مشتركة). كلماتُ المرور تُحفَظ مشفّرةً على الخادم ولا يراها التطبيق.
  *
  *  <script src="https://palnovaa.com/pn-auth.js"></script>
  *  const user = await PN.auth.ready;          // المستخدم أو null
@@ -65,12 +65,78 @@
       session = null; auth.user = null; store.del(KEY); emit();
       return Promise.resolve();
     },
+    /* ---------- حساباتٌ خاصّة بالتطبيق: شاشتك أنت (اسمك وهويّتك)، بلا أيّ تحويلٍ لموقعٍ آخر ----------
+     *  await PN.auth.signUp({ email, password, name, profile:{ phone, city, … } })
+     *  await PN.auth.signIn({ email, password })
+     *  await PN.auth.requestReset(email)  →  await PN.auth.confirmReset({ email, code, password })
+     *  await PN.auth.updateProfile({ name, profile })
+     *  المستخدم: { id, name, email, role:'admin'|'user'|…, profile, provider:'local' } — أوّلُ حسابٍ في التطبيق admin.
+     *  الأخطاء: e.code ∈ invalid_email | weak_password | email_taken | bad_credentials | invalid_code | rate_limited | unauthenticated
+     *  وe.message رسالةٌ عربيّة جاهزة للعرض. */
+    signUp: function (o) { return local('signup', o); },
+    signIn: function (o) { return local('signin', o); },
+    requestReset: function (email) { return local('reset/request', { email: email }).then(function () { return true; }); },
+    confirmReset: function (o) { return local('reset/confirm', o); },
+    updateProfile: function (o) { return local('profile', o, true); },
+    admin: {
+      listUsers: function () { return local('users', {}, true).then(function (d) { return d.users || []; }); },
+      setRole: function (id, role) { return local('role', { id: id, role: role }, true).then(function (d) { return d.user; }); },
+      setDisabled: function (id, disabled) { return local('role', { id: id, disabled: !!disabled }, true).then(function (d) { return d.user; }); },
+    },
     onChange: function (f) { subs.push(f); return function () { subs = subs.filter(function (x) { return x !== f; }); }; },
     // يحمي صفحةً/قسماً: إن لم يكن مسجَّلاً يُحوَّل للدخول
     require: function (opts) {
       return auth.ready.then(function (u) { return u || auth.login(opts); });
     },
   };
+
+  var MSG = {
+    invalid_email: 'البريد الإلكترونيّ غير صالح', weak_password: 'كلمة المرور 8 أحرفٍ على الأقلّ', email_taken: 'هذا البريد مسجَّلٌ مسبقاً — سجّل الدخول بدلاً من ذلك',
+    bad_credentials: 'البريد أو كلمة المرور غير صحيحة', invalid_code: 'الرمز غير صحيح أو انتهت صلاحيّته', rate_limited: 'محاولاتٌ كثيرة — انتظر قليلاً ثمّ أعد المحاولة',
+    unauthenticated: 'يلزم تسجيل الدخول', forbidden: 'لا تملك صلاحيّة هذا الإجراء', not_found: 'غير موجود', cannot_demote_self: 'لا يمكنك سحب صلاحيّة المدير من نفسك', server: 'تعذّر الاتّصال بالخادم — أعد المحاولة',
+  };
+  function fail(code) { var e = new Error(MSG[code] || MSG.server); e.code = code || 'server'; return e; }
+  function setSession(d) { session = { token: d.token, expires: d.expires, user: d.user }; auth.user = d.user; store.set(KEY, JSON.stringify(session)); emit(); return d.user; }
+  /* المعاينة: حساباتٌ في الذاكرة بنفس السلوك (والرمز 123456 لاستعادة كلمة المرور) */
+  var pvAcc = {};
+  function pvUser(a) { return { id: a.id, name: a.name, email: a.email, role: a.role, profile: a.profile || {}, username: null, picture: null, provider: 'local' }; }
+  function previewLocal(op, o) {
+    o = o || {};
+    var email = String(o.email || '').trim().toLowerCase();
+    var EM = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    var ok = function (a) { setSession({ token: null, expires: Date.now() + 864e5, user: pvUser(a) }); return Promise.resolve(auth.user); };
+    if (op === 'signup') {
+      if (!EM.test(email)) return Promise.reject(fail('invalid_email'));
+      if (String(o.password || '').length < 8) return Promise.reject(fail('weak_password'));
+      if (pvAcc[email]) return Promise.reject(fail('email_taken'));
+      var first = !Object.keys(pvAcc).length;
+      pvAcc[email] = { id: 'u_pv' + Math.random().toString(16).slice(2, 12), email: email, password: o.password, name: o.name || email.split('@')[0], profile: o.profile || {}, role: first ? 'admin' : 'user' };
+      return ok(pvAcc[email]);
+    }
+    if (op === 'signin') { var a = pvAcc[email]; return a && a.password === o.password ? ok(a) : Promise.reject(fail('bad_credentials')); }
+    if (op === 'reset/request') return Promise.resolve({ ok: true });
+    if (op === 'reset/confirm') { var b = pvAcc[email]; if (!b || String(o.code) !== '123456') return Promise.reject(fail('invalid_code')); b.password = o.password; return ok(b); }
+    var me = auth.user && Object.keys(pvAcc).map(function (k) { return pvAcc[k]; }).find(function (x) { return x.id === auth.user.id; });
+    if (!me) return Promise.reject(fail('unauthenticated'));
+    if (op === 'profile') { if (o.name != null) me.name = o.name; if (o.profile) me.profile = Object.assign({}, me.profile, o.profile); return ok(me); }
+    if (me.role !== 'admin') return Promise.reject(fail('forbidden'));
+    var all = Object.keys(pvAcc).map(function (k) { return pvAcc[k]; });
+    if (op === 'users') return Promise.resolve({ ok: true, users: all.map(pvUser) });
+    if (op === 'role') { var t = all.find(function (x) { return x.id === o.id; }); if (!t) return Promise.reject(fail('not_found')); if (o.role) t.role = o.role; return Promise.resolve({ ok: true, user: pvUser(t) }); }
+    return Promise.reject(fail('server'));
+  }
+  function local(op, o, withToken) {
+    if (PREVIEW) return previewLocal(op, o);
+    var hd = { 'content-type': 'application/json' };
+    if (withToken) { var t = auth.token(); if (!t) return Promise.reject(fail('unauthenticated')); hd.authorization = 'Bearer ' + t; }
+    return fetch(AUTH + '/api/appauth/local/' + op, { method: 'POST', headers: hd, body: JSON.stringify(Object.assign({}, o || {}, { app: SLUG })) })
+      .then(function (r) { return r.json().catch(function () { return {}; }); }, function () { throw fail('server'); })
+      .then(function (d) {
+        if (!d || d.ok === false) throw fail(d && d.reason);
+        if (d.token && d.user) return setSession(d);
+        return d;
+      });
+  }
 
   auth.ready = (function () {
     session = load();

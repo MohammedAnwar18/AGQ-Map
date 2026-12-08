@@ -454,4 +454,6 @@ export function injectCatcher(h) {
   if (/<html[^>]*>/i.test(h)) return h.replace(/<html[^>]*>/i, (m) => m + s);
   return s + h;
 }
-export const serializeThread = (msgs) => msgs.map((m) => (m.kind === 'build' ? { ...m, state: m.state === 'running' ? 'done' : m.state, progress: STEPS.length } : m));
+export const serializeThread = (msgs) => msgs
+  .filter((m) => !(m.kind === 'ask' && m.state !== 'done'))
+  .map((m) => (m.kind === 'build' ? { ...m, state: m.state === 'running' ? 'done' : m.state, progress: STEPS.length } : m.kind === 'ask' ? { id: m.id, role: 'ai', kind: 'ask', state: 'done', decisions: m.decisions || [], understood: m.understood || '' } : m));

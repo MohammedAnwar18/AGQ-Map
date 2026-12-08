@@ -79,7 +79,15 @@ function ensure() {
                 revoked BOOLEAN DEFAULT false,
                 PRIMARY KEY (slug, user_id)
             );
-            CREATE INDEX IF NOT EXISTS app_users_slug ON app_users(slug);`);
+            CREATE INDEX IF NOT EXISTS app_users_slug ON app_users(slug);
+            CREATE TABLE IF NOT EXISTS app_accounts (
+                id SERIAL PRIMARY KEY, slug TEXT NOT NULL, email TEXT NOT NULL, pass_hash TEXT NOT NULL,
+                name TEXT, profile JSONB DEFAULT '{}'::jsonb, role TEXT DEFAULT 'user',
+                created_at TIMESTAMPTZ DEFAULT now(), last_at TIMESTAMPTZ, logins INTEGER DEFAULT 0, disabled BOOLEAN DEFAULT false,
+                reset_hash TEXT, reset_exp TIMESTAMPTZ, reset_tries INTEGER DEFAULT 0,
+                UNIQUE (slug, email)
+            );
+            CREATE INDEX IF NOT EXISTS app_accounts_slug ON app_accounts(slug);`);
     })().catch((e) => { ensured = null; throw e; });
     return ensured;
 }
@@ -195,6 +203,205 @@ router.post('/token', async (req, res) => {
     } catch (e) { return bad(res, 500, 'server'); }
 });
 
+/* ============================================================================
+   حساباتٌ خاصّة بالتطبيق (بلا أيّ أثرٍ لـ PalNovaa أمام الزائر)
+   ----------------------------------------------------------------------------
+   التطبيقُ يرسم شاشة الدخول/التسجيل بنفسه (اسمُه وشعارُه وألوانُه وحقولُه)، ويستدعي
+   PN.auth.signUp/signIn — فتُحفَظ الحسابات هنا مشفّرةً (bcrypt) لكلّ تطبيقٍ على حدة،
+   ويصدر نفسُ مفتاح الدخول ES256 (aud=app:<slug>) فتعمل صلاحيّات البيانات في الـWorker كما هي.
+   المعرّف u_<24hex> مشتقٌّ من (التطبيق، الحساب) — بنفس صيغة الحسابات الأخرى فلا يلزم تحديث الـWorker.
+   أوّلُ حسابٍ في التطبيق «admin» (صاحبه عادةً)، ويستطيع إدارة أدوار البقيّة.
+   ============================================================================ */
+const bcrypt = require('bcryptjs');
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
+const ROLE_RE = /^[a-z][a-z0-9_-]{1,19}$/;
+const localSub = (slug, id) => 'u_' + crypto.createHmac('sha256', keys().pairSecret).update(`local:${slug}:${id}`).digest('hex').slice(0, 24);
+const RL = new Map();   // كبحُ المحاولات (لكلّ نسخة) — key → { t, n }
+function limited(key, max, windowMs) {
+    const now = Date.now(), r = RL.get(key);
+    if (!r || now - r.t > windowMs) { RL.set(key, { t: now, n: 1 }); if (RL.size > 50000) RL.clear(); return false; }
+    r.n++; return r.n > max;
+}
+const ipOf = (req) => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+function cleanProfile(p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(p).slice(0, 15)) {
+        if (!/^[\w\u0600-\u06FF-]{1,40}$/.test(k) || ['password', 'pass', 'email', 'role'].includes(k.toLowerCase())) continue;
+        if (v == null) continue;
+        out[k] = typeof v === 'number' || typeof v === 'boolean' ? v : String(v).slice(0, 300);
+    }
+    return out;
+}
+function localUser(slug, a) {
+    return { id: localSub(slug, a.id), name: a.name || String(a.email).split('@')[0], username: null, picture: null,
+        email: a.email, role: a.role || 'user', profile: a.profile || {}, provider: 'local' };
+}
+function issueLocal(slug, a) {
+    const now = Math.floor(Date.now() / 1000);
+    const user = localUser(slug, a);
+    const token = signJWT({ iss: ISSUER, aud: `app:${slug}`, sub: user.id, name: user.name, username: null, picture: null,
+        email: user.email, role: user.role, prv: 'local', iat: now, exp: now + TOKEN_TTL_S });
+    return { ok: true, token, user, expires: (now + TOKEN_TTL_S) * 1000 };
+}
+function verifyJWT(tok, slug) {
+    try {
+        const m = /^([\w-]+)\.([\w-]+)\.([\w-]+)$/.exec(String(tok || ''));
+        if (!m) return null;
+        const pub = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: keys().jwk.x, y: keys().jwk.y }, format: 'jwk' });
+        const ok = crypto.verify('sha256', Buffer.from(`${m[1]}.${m[2]}`), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(m[3], 'base64url'));
+        if (!ok) return null;
+        const pl = JSON.parse(Buffer.from(m[2], 'base64url').toString('utf8'));
+        if (pl.aud !== `app:${slug}` || pl.iss !== ISSUER || !(pl.exp * 1000 > Date.now())) return null;
+        return pl;
+    } catch { return null; }
+}
+/* بوّابةٌ مشتركة: التطبيقُ موجود، والطلبُ من نطاقه هو */
+async function localGate(req, res) {
+    const origin = appCors(req, res);
+    await ensure();
+    const slug = String(req.body?.app || req.query?.app || '').toLowerCase();
+    if (!SLUG_RE.test(slug)) { bad(res, 400, 'bad_app'); return null; }
+    if (origin !== appOrigin(slug)) { bad(res, 403, 'origin_mismatch'); return null; }
+    const app = await appInfo(slug);
+    if (!app) { bad(res, 404, 'not_found'); return null; }
+    return { slug, app };
+}
+async function accountFromBearer(req, slug) {
+    const pl = verifyJWT(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''), slug);
+    if (!pl || pl.prv !== 'local') return null;
+    const r = await pool.query('SELECT * FROM app_accounts WHERE slug=$1 AND disabled=false', [slug]);
+    return r.rows.find((a) => localSub(slug, a.id) === pl.sub) || null;
+}
+for (const path of ['/local/signup', '/local/signin', '/local/reset/request', '/local/reset/confirm', '/local/profile', '/local/users', '/local/role']) {
+    router.options(path, (req, res) => { appCors(req, res); res.status(204).end(); });
+}
+
+router.post('/local/signup', async (req, res) => {
+    try {
+        const g = await localGate(req, res); if (!g) return;
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const password = String(req.body?.password || '');
+        const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (!EMAIL_RE.test(email)) return bad(res, 400, 'invalid_email');
+        if (password.length < 8 || password.length > 200) return bad(res, 400, 'weak_password');
+        if (limited(`su:${ipOf(req)}`, 12, 3600e3)) return bad(res, 429, 'rate_limited');
+        const hash = await bcrypt.hash(password, 10);
+        const first = (await pool.query('SELECT 1 FROM app_accounts WHERE slug=$1 LIMIT 1', [g.slug])).rows.length === 0;
+        let a;
+        try {
+            a = (await pool.query(`INSERT INTO app_accounts (slug, email, pass_hash, name, profile, role, last_at, logins)
+                                   VALUES ($1,$2,$3,$4,$5,$6, now(), 1) RETURNING *`,
+                [g.slug, email, hash, name || null, JSON.stringify(cleanProfile(req.body?.profile)), first ? 'admin' : 'user'])).rows[0];
+        } catch (e) { if (e.code === '23505') return bad(res, 409, 'email_taken'); throw e; }
+        return res.json(issueLocal(g.slug, a));
+    } catch (e) { return bad(res, 500, 'server'); }
+});
+
+router.post('/local/signin', async (req, res) => {
+    try {
+        const g = await localGate(req, res); if (!g) return;
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const password = String(req.body?.password || '');
+        if (!EMAIL_RE.test(email) || !password) return bad(res, 400, 'bad_credentials');
+        if (limited(`si:${g.slug}:${email}:${ipOf(req)}`, 8, 600e3)) return bad(res, 429, 'rate_limited');
+        const a = (await pool.query('SELECT * FROM app_accounts WHERE slug=$1 AND email=$2', [g.slug, email])).rows[0];
+        const ok = a && !a.disabled && await bcrypt.compare(password, a.pass_hash);
+        if (!ok) return bad(res, 401, 'bad_credentials');
+        pool.query('UPDATE app_accounts SET last_at=now(), logins=logins+1 WHERE id=$1', [a.id]).catch(() => {});
+        return res.json(issueLocal(g.slug, a));
+    } catch (e) { return bad(res, 500, 'server'); }
+});
+
+/* استعادةُ كلمة المرور: رمزٌ من 6 أرقام (15 دقيقة، 5 محاولات) يصل البريدَ باسم التطبيق نفسه */
+router.post('/local/reset/request', async (req, res) => {
+    try {
+        const g = await localGate(req, res); if (!g) return;
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        if (!EMAIL_RE.test(email)) return bad(res, 400, 'invalid_email');
+        if (limited(`rr:${g.slug}:${email}`, 3, 900e3) || limited(`rri:${ipOf(req)}`, 10, 3600e3)) return bad(res, 429, 'rate_limited');
+        const a = (await pool.query('SELECT id FROM app_accounts WHERE slug=$1 AND email=$2 AND disabled=false', [g.slug, email])).rows[0];
+        if (a) {
+            const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+            await pool.query("UPDATE app_accounts SET reset_hash=$2, reset_exp=now() + interval '15 minutes', reset_tries=0 WHERE id=$1", [a.id, sha(`${g.slug}:${code}`)]);
+            const title = String(g.app.title || 'التطبيق').replace(/[<>"]/g, '').slice(0, 60);
+            try {
+                await require('../utils/emailService').sendEmail({
+                    to: email, fromName: title, subject: `رمز استعادة كلمة المرور — ${title}`,
+                    text: `رمز استعادة كلمة المرور في ${title}: ${code}\nصالحٌ 15 دقيقة. إن لم تطلبه فتجاهل هذه الرسالة.`,
+                    html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:460px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px">
+                        <h2 style="margin:0 0 8px;font-size:18px;color:#111">${title}</h2>
+                        <p style="margin:0 0 16px;color:#444">رمز استعادة كلمة المرور:</p>
+                        <div style="font:700 30px/1 monospace;letter-spacing:8px;text-align:center;padding:14px;background:#f5f5f5;border-radius:10px;color:#111" dir="ltr">${code}</div>
+                        <p style="margin:16px 0 0;color:#777;font-size:13px">صالحٌ 15 دقيقة. إن لم تطلبه فتجاهل هذه الرسالة.</p></div>`,
+                });
+            } catch { /* البريد تحسينٌ — الجواب واحدٌ دائماً */ }
+        }
+        return res.json({ ok: true });   // الجوابُ نفسُه سواءٌ وُجد الحساب أم لا (لا كشف للحسابات)
+    } catch (e) { return bad(res, 500, 'server'); }
+});
+
+router.post('/local/reset/confirm', async (req, res) => {
+    try {
+        const g = await localGate(req, res); if (!g) return;
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const code = String(req.body?.code || '').replace(/\D/g, '');
+        const password = String(req.body?.password || '');
+        if (password.length < 8 || password.length > 200) return bad(res, 400, 'weak_password');
+        const a = (await pool.query('SELECT * FROM app_accounts WHERE slug=$1 AND email=$2 AND disabled=false', [g.slug, email])).rows[0];
+        if (!a || !a.reset_hash || !(new Date(a.reset_exp) > new Date()) || a.reset_tries >= 5) return bad(res, 400, 'invalid_code');
+        if (sha(`${g.slug}:${code}`) !== a.reset_hash) {
+            await pool.query('UPDATE app_accounts SET reset_tries=reset_tries+1 WHERE id=$1', [a.id]);
+            return bad(res, 400, 'invalid_code');
+        }
+        const hash = await bcrypt.hash(password, 10);
+        const u = (await pool.query('UPDATE app_accounts SET pass_hash=$2, reset_hash=NULL, reset_exp=NULL, reset_tries=0, last_at=now(), logins=logins+1 WHERE id=$1 RETURNING *', [a.id, hash])).rows[0];
+        return res.json(issueLocal(g.slug, u));
+    } catch (e) { return bad(res, 500, 'server'); }
+});
+
+/* الملفّ الشخصيّ: الاسم + حقولُ التسجيل الإضافيّة */
+router.post('/local/profile', async (req, res) => {
+    try {
+        const g = await localGate(req, res); if (!g) return;
+        const a = await accountFromBearer(req, g.slug);
+        if (!a) return bad(res, 401, 'unauthenticated');
+        const name = req.body?.name != null ? String(req.body.name).replace(/\s+/g, ' ').trim().slice(0, 80) : a.name;
+        const profile = req.body?.profile ? { ...(a.profile || {}), ...cleanProfile(req.body.profile) } : a.profile;
+        const u = (await pool.query('UPDATE app_accounts SET name=$2, profile=$3 WHERE id=$1 RETURNING *', [a.id, name || null, JSON.stringify(profile || {})])).rows[0];
+        return res.json(issueLocal(g.slug, u));
+    } catch (e) { return bad(res, 500, 'server'); }
+});
+
+/* لمدير التطبيق (role=admin): قائمةُ المستخدمين وتغييرُ أدوارهم */
+router.post('/local/users', async (req, res) => {
+    try {
+        const g = await localGate(req, res); if (!g) return;
+        const me = await accountFromBearer(req, g.slug);
+        if (!me) return bad(res, 401, 'unauthenticated');
+        if (me.role !== 'admin') return bad(res, 403, 'forbidden');
+        const r = await pool.query('SELECT * FROM app_accounts WHERE slug=$1 ORDER BY created_at LIMIT 2000', [g.slug]);
+        return res.json({ ok: true, users: r.rows.map((a) => ({ ...localUser(g.slug, a), created: a.created_at, last: a.last_at, disabled: a.disabled })) });
+    } catch (e) { return bad(res, 500, 'server'); }
+});
+router.post('/local/role', async (req, res) => {
+    try {
+        const g = await localGate(req, res); if (!g) return;
+        const me = await accountFromBearer(req, g.slug);
+        if (!me) return bad(res, 401, 'unauthenticated');
+        if (me.role !== 'admin') return bad(res, 403, 'forbidden');
+        const target = String(req.body?.id || ''), role = String(req.body?.role || '').toLowerCase();
+        const disabled = typeof req.body?.disabled === 'boolean' ? req.body.disabled : null;
+        if (role && !ROLE_RE.test(role)) return bad(res, 400, 'bad_role');
+        const rows = (await pool.query('SELECT id FROM app_accounts WHERE slug=$1', [g.slug])).rows;
+        const t = rows.find((a) => localSub(g.slug, a.id) === target);
+        if (!t) return bad(res, 404, 'not_found');
+        if (t.id === me.id && (role && role !== 'admin' || disabled)) return bad(res, 400, 'cannot_demote_self');
+        const u = (await pool.query('UPDATE app_accounts SET role=COALESCE($2, role), disabled=COALESCE($3, disabled) WHERE id=$1 RETURNING *', [t.id, role || null, disabled])).rows[0];
+        return res.json({ ok: true, user: localUser(g.slug, u) });
+    } catch (e) { return bad(res, 500, 'server'); }
+});
+
 /* ---------- لصاحب التطبيق: عددُ مستخدميه فقط (لا هويّات) ---------- */
 router.get('/stats/:slug', authenticateToken, async (req, res) => {
     try {
@@ -207,10 +414,12 @@ router.get('/stats/:slug', authenticateToken, async (req, res) => {
         const r = await pool.query(`SELECT COUNT(*)::int AS users, COALESCE(SUM(logins),0)::int AS logins,
                                     COUNT(*) FILTER (WHERE last_at > now() - interval '7 days')::int AS active7
                                     FROM app_users WHERE slug = $1 AND revoked = false`, [slug]);
-        return res.json({ ok: true, stats: r.rows[0] });
+        const l = await pool.query(`SELECT COUNT(*)::int AS accounts, COUNT(*) FILTER (WHERE last_at > now() - interval '7 days')::int AS active7
+                                    FROM app_accounts WHERE slug = $1 AND disabled = false`, [slug]).catch(() => ({ rows: [{ accounts: 0, active7: 0 }] }));
+        return res.json({ ok: true, stats: { ...r.rows[0], localAccounts: l.rows[0].accounts, localActive7: l.rows[0].active7 } });
     } catch (e) { return bad(res, 500, 'server'); }
 });
 
 // للاختبار والتحقّق المتقاطع (لا يُصدّر أسراراً)
-router._internal = { keys, signJWT, pairwise, validRedirect };
+router._internal = { keys, signJWT, pairwise, validRedirect, verifyJWT, localSub };
 module.exports = router;

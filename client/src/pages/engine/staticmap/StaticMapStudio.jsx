@@ -10,6 +10,7 @@ import { loadMapLibre, loadProj4, countryOutline, fetchDataset, fetchPNArea, fet
 import { clipToAOI, aoiPolygon } from './clip';
 import { defaultSpec, applyPlan, heuristicPlan, newId, fillClasses } from './spec';
 import './StaticMapStudio.css';
+import AgentAsk from '../AgentAsk';
 
 const LS_KEY = 'pne_static_map_v1';
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -36,6 +37,8 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   const [areaRes, setAreaRes] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [review, setReview] = useState(null);          // تقريرُ المراجِع الكارتوغرافيّ
+  const [ask, setAsk] = useState(null);                // أسئلةُ الوكيل قبل التخطيط: {questions, understood}
+  const askResolve = useRef(null);
   const [pnCat, setPnCat] = useState(null);            // كتالوجُ مكتبة PalNovaa للمنطقة
   const [scaleNow, setScaleNow] = useState(0);
   const [stage, setStage] = useState({ w: 800, h: 600 });
@@ -59,10 +62,22 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
       let s;
       if (prompt && prompt.trim()) {
         let plan = null;
+        /* الوكيل يقرأ كتالوج المنطقة الحقيقيّ ويسأل عمّا يغيّر الخريطة (الطبقات، التسميات، الطابع، الورق) */
+        let decisions = null;
+        try {
+          const q = await fetch(`${apiBase}/engine/agent/ask`, { method: 'POST', headers: authHeaders(),
+            body: JSON.stringify({ prompt, mode: 'static', datasets: attached.map((d) => ({ name: d.name, kind: d.kind })) }) }).then((x) => x.json());
+          if (alive && q?.ok && q.questions?.length) {
+            setAsk({ questions: q.questions, understood: q.understood || '' });
+            decisions = await new Promise((ok) => { askResolve.current = ok; });
+            if (!alive) return;
+            setAsk(null);
+          }
+        } catch { /* بلا أسئلة */ }
         try {
           const r = await fetch(`${apiBase}/engine/staticmap/plan`, {
             method: 'POST', headers: authHeaders(),
-            body: JSON.stringify({ prompt, datasets: attached.map((d) => ({ slug: d.slug, name: d.name, kind: d.kind, meta: d.meta ? { geometryTypes: d.meta.geometryTypes, propertyKeys: (d.meta.propertyKeys || []).slice(0, 30), featureCount: d.meta.featureCount } : null })) }),
+            body: JSON.stringify({ prompt, decisions: decisions && decisions.length ? decisions : undefined, datasets: attached.map((d) => ({ slug: d.slug, name: d.name, kind: d.kind, meta: d.meta ? { geometryTypes: d.meta.geometryTypes, propertyKeys: (d.meta.propertyKeys || []).slice(0, 30), featureCount: d.meta.featureCount } : null })) }),
           }).then((x) => x.json());
           if (r?.ok && r.plan) { plan = r.plan; if (r.review) setReview(r.review); }
         } catch { /* احتياطيّ */ }
@@ -446,6 +461,17 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   };
   const clearArea = () => { setLayerData({}); setSpec((s) => { s.aoi.pn = null; s.aoi.query = ''; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.name = ''; return s; }); };
 
+  if (!spec && ask) {
+    return (
+      <div className="sms sms-loading" dir="rtl">
+        <div className="sms-ask">
+          <AgentAsk understood={ask.understood} questions={ask.questions} finishLabel="ارسم الخريطة"
+            onDone={(d) => askResolve.current?.(d)} onCancel={() => askResolve.current?.(null)} />
+          <button className="sms-ask-x" onClick={onClose}>رجوع إلى المحرّك</button>
+        </div>
+      </div>
+    );
+  }
   if (!spec) {
     return (
       <div className="sms sms-loading">

@@ -206,3 +206,8 @@
 .sms-add-toggle:hover { color: var(--tx2); }
 .sms-town { font-style: normal; font-size: .62rem; margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; background: rgba(224,123,57,.15); color: var(--ac2); }
 .sms-muted { font-size: .74rem; color: var(--faint); }
+
+/* أسئلةُ الوكيل قبل التخطيط */
+.sms-ask{width:min(560px,calc(100vw - 32px));display:grid;gap:10px;justify-items:center}
+.sms-ask .pa-card{width:100%}
+.sms-ask-x{background:none;border:0;color:#6b7280;font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
