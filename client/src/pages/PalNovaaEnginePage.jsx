@@ -867,22 +867,37 @@ export default function PalNovaaEnginePage() {
     setMessages((m) => [...m, { id: `u${bId}`, role: 'user', text: rawText.trim(), chips: chipsSnap, ds: dsSnap }]);
     setTab('app');
 
-    /* الوكيل: أسئلةٌ قصيرة قبل البناء (والإصلاحُ الذاتيّ لا يُسأل عنه). أيُّ فشلٍ ⇒ بناءٌ مباشر كما كان */
-    let decisions = null;
+    /* الوكيل مرحلتان: (١) الفهم والمضمون — يفهم الطلب بالمعنى ويختار البيانات ثمّ يسأل عن المضمون،
+       (٢) التصميم — تخطيطٌ وطابعٌ وخريطةٌ وعرضُ بيانات، قبل كتابة سطر كود. أيُّ فشلٍ ⇒ بناءٌ مباشر كما كان */
+    let decisions = [];
+    let agentPlan = null;
     const isHealMsg = /^التطبيق يُصدر خطأ JavaScript/.test(rawText);
-    if (agentOn && !isHealMsg) {
-      const qId = `q${bId}`;
-      setMessages((m) => [...m, { id: qId, role: 'ai', kind: 'ask', state: 'loading' }]);
-      const d = await jpost('/engine/agent/ask', { prompt: rawText.trim(), mode: 'app', isEdit, title, summary,
-        hasBrand: !isEdit && !!brand, datasets: isEdit ? [] : datasets.map((x) => ({ name: x.name, kind: x.kind })) }).catch(() => null);
+    const askPhase = async (qId, payload, head, loadText) => {
+      setMessages((m) => [...m, { id: qId, role: 'ai', kind: 'ask', state: 'loading', head, loadText }]);
+      const d = await jpost('/engine/agent/ask', payload).catch(() => null);
       if (d?.ok && Array.isArray(d.questions) && d.questions.length) {
         setMessages((m) => m.map((x) => (x.id === qId ? { ...x, state: 'asking', questions: d.questions, understood: d.understood || '' } : x)));
-        decisions = await new Promise((ok) => { askWait.current[qId] = ok; });
+        const r = await new Promise((ok) => { askWait.current[qId] = ok; });
         delete askWait.current[qId];
-        if (decisions === '__abort') { setBusy(false); return; }   // غادر المحادثة أثناء الأسئلة
-        setMessages((m) => m.map((x) => (x.id === qId ? { ...x, state: 'done', decisions: decisions || [] } : x)));
-      } else {
-        setMessages((m) => m.filter((x) => x.id !== qId));
+        if (r === '__abort') return { d, abort: true };
+        setMessages((m) => m.map((x) => (x.id === qId ? { ...x, state: 'done', decisions: r || [] } : x)));
+        return { d, dec: r || [] };
+      }
+      setMessages((m) => m.filter((x) => x.id !== qId));
+      return { d, dec: [] };
+    };
+    if (agentOn && !isHealMsg) {
+      const ds = isEdit ? [] : datasets.map((x) => ({ name: x.name, kind: x.kind }));
+      const p1 = await askPhase(`q${bId}`, { prompt: rawText.trim(), mode: 'app', isEdit, title, summary, hasBrand: !isEdit && !!brand, datasets: ds },
+        'قبل أن أبدأ', 'أفهم طلبك وأبحث في البيانات المتاحة…');
+      if (p1.abort) { setBusy(false); return; }   // غادر المحادثة أثناء الأسئلة
+      decisions = p1.dec;
+      agentPlan = p1.d?.plan || null;
+      if (p1.d?.design && !isEdit) {
+        const p2 = await askPhase(`d${bId}`, { prompt: rawText.trim(), mode: 'design', decisions, plan: agentPlan, hasBrand: !!brand, datasets: ds },
+          'التصميم', 'أجهّز خيارات التصميم…');
+        if (p2.abort) { setBusy(false); return; }
+        decisions = [...decisions, ...p2.dec];
       }
     }
     setMessages((m) => [...m, { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'think', done: [], think: '', startAt: Date.now() }]);
@@ -896,7 +911,7 @@ export default function PalNovaaEnginePage() {
 
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
-    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined };
+    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined };
     // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
     jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
       .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })
@@ -2347,14 +2362,14 @@ export default function PalNovaaEnginePage() {
                     <div className="msg-ai fade-in" key={m.id}>
                       <div className="ai-av">{Ico.cube}</div>
                       <div className="body">
-                        {m.state === 'loading' && <AgentLoading />}
+                        {m.state === 'loading' && <AgentLoading text={m.loadText} />}
                         {m.state === 'asking' && (
-                          <AgentAsk understood={m.understood} questions={m.questions || []}
-                            finishLabel={html ? 'نفّذ التعديل' : 'ابدأ البناء'}
+                          <AgentAsk understood={m.understood} questions={m.questions || []} head={m.head || 'قبل أن أبدأ'}
+                            finishLabel={html ? 'نفّذ التعديل' : 'ابدأ البناء'} nextLabel={m.id.startsWith('q') && !html ? 'التالي: التصميم' : undefined}
                             onDone={(dec) => askWait.current[m.id]?.(dec)}
                             onCancel={() => askWait.current[m.id]?.(null)} />
                         )}
-                        {m.state === 'done' && <AgentSummary decisions={m.decisions} understood={m.understood} />}
+                        {m.state === 'done' && <AgentSummary decisions={m.decisions} understood={m.understood} label={m.head === 'التصميم' ? 'اختيارات التصميم' : 'اختياراتك'} />}
                       </div>
                     </div>
                   );

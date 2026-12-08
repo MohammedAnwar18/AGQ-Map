@@ -56,10 +56,12 @@ async function resolveLibrary(text) {
 const qUrl = (l, place) => {
     const base = `${DATA_API}/data/query?layer=${encodeURIComponent(l.slug)}`;
     if (!place) return base + '&limit=5000';
-    if (l.is_boundary && l.name_field) {
-        const f = encodeURIComponent(JSON.stringify({ [l.name_field]: place.name }));
+    if (l.is_boundary && l.name_field && (l.selfBoundary || !place.id)) {
+        const v = place.level === 'governorate' && place.en ? place.en : String(place.name).replace(/^محافظة\s+/, '');
+        const f = encodeURIComponent(JSON.stringify({ [l.name_field]: v }));
         return `${base}&filter=${f}&limit=1000`;
     }
+    if (place.id) return `${base}&in=${encodeURIComponent(place.id)}&limit=5000`;   // قصٌّ بمعرّف الحدّ نفسه — بلا تخمين اسم
     return `${base}&place=${encodeURIComponent(place.name)}&limit=5000`;
 };
 
@@ -79,7 +81,8 @@ function buildLibraryInjection(ctx) {
     if (place) {
         L.push(`\nالمنطقة المذكورة في الطلب: «${place.name}»`
             + (place.area_km2 ? ` (نحو ${place.area_km2} كم²)` : '')
-            + ' — مرّرها في البارامتر place فتُقصّ الطبقة داخل حدودها، ولا تُجلَب إلّا معالمُها.');
+            + (place.id ? ' — الروابط أدناه مقصوصةٌ بحدودها مسبقاً (in=). استعملها كما هي ولا تستبدلها بـplace=.'
+                : ' — مرّرها في البارامتر place فتُقصّ الطبقة داخل حدودها، ولا تُجلَب إلّا معالمُها.'));
     }
 
     if (layers.length) {
@@ -180,4 +183,4 @@ function buildPlacesBlock(places, L = []) {
     return L;
 }
 
-module.exports = { resolveLibrary, buildLibraryInjection, buildPlacesBlock, DATA_API, PLACES_API };
+module.exports = { resolveMapPlaces, resolveLibrary, buildLibraryInjection, buildPlacesBlock, DATA_API, PLACES_API };

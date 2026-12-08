@@ -8,6 +8,7 @@ const vm = require('vm');
 const pool = require('../config/database');
 const { optionalAuth, authenticateToken, isAdmin } = require('../middleware/auth');
 const { resolveLibrary, buildLibraryInjection } = require('../dataengine/library');
+const sem = require('../dataengine/semantics');
 const { PutObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { r2Client } = require('../config/r2');
@@ -1648,36 +1649,52 @@ router.post('/enhance', optionalAuth, async (req, res) => {
    أسئلةً قصيرة بخياراتٍ جاهزة عن كلّ قرارٍ يغيّر النتيجة: الدخولُ وحقولُه، الهويّة، البيانات
    الحقيقيّة الموجودة في مكتبتنا، الميزات. نموذجٌ سريعٌ رخيص (~سنتٌ واحد)، وأيُّ فشلٍ ⇒ لا أسئلة
    ويكمل البناء كما كان. الأجوبةُ تصل البناءَ «قراراتٍ» مُلزِمة (decisionsBlock) في آخر الطلب. */
-const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات ويب جغرافيّة. قبل البناء تسأل صاحب الطلب عن القرارات التي تغيّر النتيجة فعلاً، كي يخرج التطبيق من المرّة الأولى كما يريد بلا تعديلاتٍ لاحقة.
+const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات ويب جغرافيّة. عملُك مرحلتان في ردٍّ واحد: (أ) تفهم الطلب فهماً منطقيّاً دقيقاً وتختار بياناته من المكتبة بالمعنى لا باللفظ، (ب) تسأل صاحبه فقط عن القرارات التي تغيّر النتيجة فعلاً.
 أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر:
-{"understood":"ما فهمتَه من الطلب في جملةٍ واحدة","questions":[{"id":"latin_snake","q":"السؤال؟","why":"لماذا يهمّ — قصير جدّاً (اختياريّ)","type":"single|multi|text","options":[{"label":"خيارٌ قصير","hint":"توضيحٌ قصير (اختياريّ)"}],"rec":0}]}
-قواعد:
-- لا تسأل عمّا ذكره الطلب صراحةً، ولا أسئلةً تقنيّة (مكتبات، أطر، لغات برمجة). اسأل كما يسأل مصمّمٌ محترف عميلَه.
-- سؤالٌ واحد لكلّ قرار — لا تدمج قرارين في سؤال. والاقتراحات نصوصٌ حقيقيّة كاملة (لا «اقتراح 1»).
-- بناءٌ جديد: 3–5 أسئلة مرتّبة من الأهمّ، وأقلّ إن كان الطلب مفصّلاً.
-- تعديلٌ على تطبيقٍ قائم: 0 في الغالب. اسأل (سؤالاً واحداً) فقط إن استحال التنفيذ بلا معلومة. أمثلة: «غيّر لون الأزرار إلى الأخضر» ⇒ 0 · «أضِف فلتر» ⇒ 0 (اختر الأنسب) · «أضِف صفحة» بلا أيّ تحديد ⇒ سؤالٌ عن محتواها.
-- كلّ سؤال 2–5 خيارات ملموسة (لا «أخرى» — المستخدم يكتب ما يشاء بنفسه)، و"rec" = رقمُ الخيار الأنسب (أو مصفوفة أرقام في multi). type "text" للاسم والعنوان، مع خياراتٍ مقترحة.
-- الأولويّات:
- 1) الدخول والحسابات — فقط إن ذكر الطلب أو اقتضى مستخدمين/حسابات/تسجيلاً/بياناتٍ شخصيّة/إدارةً/حجوزات/طلبات/إضافةَ محتوى من الزوّار (خريطةٌ أو لوحةُ عرضٍ عامّة لا تحتاج دخولاً ⇒ لا تسأل). حينها اسأل عن طريقة الدخول بهذه الخيارات تحديداً:
-    «حساباتٌ خاصّة بالتطبيق (بريد وكلمة مرور) بواجهةٍ تحمل اسم تطبيقك» (الموصى به) · «الدخول بحساب PalNovaa» · «بلا تسجيل دخول».
-    ثمّ (إن لزم) حقولُ التسجيل multi (الاسم الكامل، رقم الهاتف، البلدة/المدينة، الجهة أو المؤسّسة، المسمّى الوظيفيّ…) والصلاحيّات (الجميع سواء / مديرٌ ومستخدمون / أدوارٌ متعدّدة).
- 2) الهويّة: اسمُ التطبيق كما يظهر في الترويسة وشاشة الدخول (text مع 2–3 اقتراحات)، والطابع البصريّ بخياراتٍ ملموسة بالاسم واللون (مثل «رسميّ حكوميّ — كحليّ وأبيض»، «طبيعيّ — أخضر زيتونيّ»، «داكنٌ احترافيّ»، «فاتحٌ بسيط»). لا تقترح ألوان PalNovaa.
- 3) البيانات: من «مكتبة PalNovaa» أدناه اعرض فقط الطبقات التي تطابق موضوع الطلب نفسه (المستوطنات ⇒ طبقة مستوطنات؛ المدارس ⇒ مدارس) — لا تعرض طبقةً لموضوعٍ آخر ولو ذُكرت فيها المنطقة، ولا توصِ بها.
-    • طبقةٌ مطابقة واحدة ⇒ لا تسأل عنها (تُستعمل تلقائيّاً). أكثرُ من مطابقة ⇒ multi بأسمائها وأعدادها حرفيّاً. لا تخترع طبقةً غير مذكورة.
-    • لا مطابقة إطلاقاً ولم يُرفق المستخدم بيانات ⇒ سؤالٌ واحد: «المكتبة لا تحوي هذه البيانات بعد» بخيارين: «بياناتٌ تجريبيّة واقعيّة الآن» · «سأرفع بياناتي (ملف/ArcGIS)».
- 4) الميزات الأساسيّة multi — الملائمة للطلب فقط (بحث، فلترة، لوحة إحصاءات، جداول، تصدير CSV/PDF، طباعة، قياس ورسم، إضافة عناصر من المستخدم…).
- 5) التخطيط/الصفحات فقط إن كان غامضاً فعلاً.
-- العربيّة الفصيحة الواضحة، والتسميات ≤ 60 حرفاً والتوضيحات ≤ 90.`;
+{"understood":"ما فهمتَه في جملةٍ واحدة (الموضوع + الجهة + النطاق)","plan":{"subject":"ما المعالم المطلوبة","owner":"pal|isr|any","area":"اسم المكان كما في الطلب أو \"\"","level":"lgu|governorate|westbank|none","layers":["slug",…],"missing":["ما طُلب وليس في المكتبة"]},"questions":[{"id":"latin_snake","q":"السؤال؟","why":"قصيرٌ جدّاً (اختياريّ)","type":"single|multi|text","options":[{"label":"خيارٌ قصير","hint":"توضيحٌ قصير (اختياريّ)"}],"rec":0}]}
 
-const AGENT_STATIC_SYS = `أنت «وكيل» كارتوغرافيّ يخطّط خريطةً مطبوعة من «مكتبة PalNovaa» وحدها. قبل الرسم تسأل صاحب الطلب عن القرارات التي تغيّر الخريطة، بعد أن تقرأ الكتالوج المرفق (طبقات المنطقة الحقيقيّة بأعدادها وحقولها).
-أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر:
-{"understood":"ما فهمتَه في جملة","questions":[{"id":"latin_snake","q":"السؤال؟","why":"قصير (اختياريّ)","type":"single|multi|text","options":[{"label":"…","hint":"…"}],"rec":0}]}
+(أ) الفهم قبل البيانات — فكّر بهذا الترتيب:
+ 1) الموضوع: ما المعالم بالضبط؟ (مدارس؟ حدود؟ بؤر؟ قطع أراضٍ؟) — ميّز الموضوع عن المكان: «مستوطنات حول نابلس» موضوعُها المستوطنات ومكانُها نابلس.
+ 2) الجهة: فلسطينيّ أم إسرائيليّ؟ «التجمّعات/البلدات/القرى» = فلسطينيّة. «المستوطنات/البؤر/الحواجز/الجدار» = إسرائيليّة. لا تخلط جهةً بأخرى أبداً.
+ 3) النطاق: «بلدة/مدينة/قرية X» أو اسمُ بلدةٍ وحده ⇒ level=lgu (حدود الهيئة المحليّة). «محافظة X» ⇒ level=governorate (حدود المحافظة كاملةً، لا المدينة). «الضفة» ⇒ westbank. حدودُ المكان المطلوب تُجلَب تلقائيّاً — لا تسأل عنها.
+ 4) الطبقات: اختر من الكتالوج المرفق بـslug حرفيّاً ما يطابق الموضوعَ والجهةَ معاً (اقرأ الموضوع والملاحظة في كلّ سطر، لا الـslug). طبقةُ موضوعٍ آخر لا تُختار ولو تشابه الاسم (محطات الكهرباء ليست مستوطنات). «مناطق أ/ب/ج» تقسيمُ صلاحيات لا حدود بلدة — فقط إن ذُكرت صراحةً. «التجمّعات في محافظة» ⇒ طبقة حدود البلدات (مضلّعات بأسمائها).
+ 5) الناقص: ما طُلب ولا يوجد في المكتبة يُكتب في missing بصدق (مثل: المستوطنات الكبرى غير متوفّرة، المتوفّر البؤر فقط) — لا تستبدله بطبقةٍ أخرى بصمت.
+
+(ب) الأسئلة:
+- لا تسأل عمّا ذكره الطلب صراحةً ولا عمّا حسمتَه في plan، ولا أسئلةً تقنيّة. سؤالٌ واحد لكلّ قرار، والاقتراحات نصوصٌ حقيقيّة كاملة.
+- هذه المرحلة للمضمون (البيانات، الدخول، الهويّة، الميزات) — أسئلةُ الشكل والتخطيط والألوان تأتي لاحقاً في مرحلة التصميم، فلا تسأل عنها هنا.
+- بناءٌ جديد: 2–4 أسئلة مرتّبة من الأهمّ، وأقلّ إن كان الطلب مفصّلاً. تعديلٌ قائم: 0 في الغالب (سؤالٌ واحد فقط إن استحال التنفيذ بلا معلومة).
+- كلّ سؤال 2–5 خيارات ملموسة (لا «أخرى»)، و"rec" = رقمُ الأنسب (أو مصفوفة في multi). type "text" للاسم والعنوان مع خياراتٍ مقترحة.
+- الأولويّات:
+ 1) البيانات: إن وُجد في missing شيءٌ جوهريّ فاسأل: كيف نتصرّف؟ (مثل «اعرض البؤر المتوفّرة فقط» · «بياناتٌ تجريبيّة واقعيّة للمستوطنات» · «سأرفع بياناتي»). أكثرُ من طبقةٍ مطابقة فعلاً ⇒ multi بأسمائها العربيّة وأعدادها. طبقةٌ واحدة واضحة ⇒ لا سؤال.
+ 2) الدخول والحسابات — فقط إن اقتضى الطلب مستخدمين/حسابات/تسجيلاً/إدارةً/حجوزات/إضافةَ محتوى من الزوّار. الخيارات تحديداً: «حساباتٌ خاصّة بالتطبيق (بريد وكلمة مرور) بواجهةٍ تحمل اسم تطبيقك» (الموصى به) · «الدخول بحساب PalNovaa» · «بلا تسجيل دخول». ثمّ حقولُ التسجيل multi والصلاحيّات إن لزم.
+ 3) اسمُ التطبيق كما يظهر في الترويسة (text مع 2–3 اقتراحات).
+ 4) الميزات الأساسيّة multi الملائمة للطلب فقط (بحث، فلترة، إحصاءات، جداول، تصدير CSV/PDF، طباعة، قياس…).
+- الخيارات بأسماءٍ عربيّة واضحة، لا slug. التسميات ≤ 60 حرفاً والتوضيحات ≤ 90.`;
+
+const AGENT_DESIGN_SYS = `أنت مديرُ تصميمٍ لتطبيقات ويب جغرافيّة احترافيّة (للحاسوب أوّلاً: 1366–1920px). المضمونُ حُسم، والآن تسأل صاحب التطبيق عن قرارات الشكل قبل كتابة الكود، كي لا يُعاد التصميم بعده.
+أعِد JSON واحداً فقط:
+{"understood":"جملةٌ تلخّص ما سيُبنى وبأيّ بيانات","questions":[{"id":"latin_snake","q":"…؟","why":"…","type":"single|multi|text","options":[{"label":"…","hint":"…","colors":["#hex","#hex","#hex"]}],"rec":0}]}
 قواعد:
-- 2–5 أسئلة، لا تسأل عمّا ذكره الطلب صراحةً. سؤالٌ واحد لكلّ قرار — لا تدمج الطابع والخلفيّة والورق في سؤالٍ واحد. الاقتراحات نصوصٌ حقيقيّة (لا «اقتراح 1»).
-- أسماءُ الطبقات في الخيارات بالعربيّة كما في الكتالوج مع عددها، بلا رموزٍ تقنيّة.
-- الطبقات: إن كان للمطلوب أكثرُ من طبقةٍ مرشّحة في الكتالوج، أو ذُكر موضوعٌ عامّ («البنية التحتيّة»، «الخدمات»)، فاسأل multi أيّها تُرسم — بأسمائها وأعدادها من الكتالوج حرفيّاً. لا تقترح طبقةً غير موجودة فيه.
-- التسميات: هل تُكتب أسماء المعالم على الخريطة (وأيّ حقلٍ للاسم إن تعدّد)؟ والتصنيف: تلوينٌ حسب حقلٍ فئويّ موجود (اذكر الحقل بمعناه العربيّ) أم لونٌ واحد؟
-- التصميم (بالأولويّة، وتخطَّ ما ذُكر): الطابع اللونيّ («كلاسيكيّ رسميّ»، «هادئ باستيل»، «تباينٌ عالٍ للطباعة»، «أحاديّ اللون»)، الورق («A4 أفقي»، «A3 أفقي»، «A3 عمودي»، «A2 أفقي»)، عنوان الخريطة (text مع اقتراحين حقيقيّين من الموضوع والمكان). الخلفيّةُ بيضاء والشبكةُ تلقائيّة — لا تسأل عنهما إلّا إن لمّح الطلب لصورةٍ فضائيّة أو إحداثيّات.
+- 2–4 أسئلة، وتخطَّ ما حسمه الطلبُ أو القرارات. سؤالٌ واحد لكلّ قرار. لا أسئلةً تقنيّة.
+- مرشّحاتٌ بالأولويّة (اختر الأنفع لهذا التطبيق تحديداً):
+ 1) تخطيط الشاشة: «خريطةٌ كاملة ولوحةٌ جانبيّة ثابتة يميناً» · «لوحة مؤشّرات: بطاقاتُ أرقامٍ أعلى وخريطةٌ ورسومٌ تحتها» · «خريطةٌ كاملة وبطاقاتٌ عائمة» · «تبويباتٌ: خريطة / جدول / إحصاءات» — ما يناسب الطلب فقط.
+ 2) الطابع اللونيّ: 3–4 خيارات، لكلٍّ "colors" ثلاثة ألوان hex (خلفيّة، سطح، لونٌ مميّز) متناسقة ومتباينة بما يكفي للقراءة، باسمٍ وصفيّ («كحليٌّ رسميّ»، «زيتونيٌّ طبيعيّ»، «داكنٌ احترافيّ»، «فاتحٌ هادئ»…). لا برتقاليّ #E07B39. إن أرفق المستخدم هويّةً بصريّة فلا تسأل عن الألوان.
+ 3) الخريطة الأساس: «فاتحة بسيطة» · «داكنة» · «صورٌ فضائيّة» · «طبوغرافيّة».
+ 4) عرضُ البيانات الرئيسة حسب هندستها وعددها: نقاطٌ كثيرة ⇒ «تجميعٌ بأرقام» / «خريطةٌ حراريّة» / «نقاطٌ ملوّنة حسب الفئة»؛ مضلّعات ⇒ «تلوينٌ حسب قيمة (choropleth)» / «لونٌ واحدٌ بحدودٍ واضحة».
+ 5) النوافذ عند النقر: «بطاقةٌ منبثقة صغيرة» · «لوحةُ تفاصيلَ جانبيّة كاملة».
+- العربيّة، التسميات ≤ 60 حرفاً والتوضيحات ≤ 90.`;
+
+const AGENT_STATIC_SYS = `أنت «وكيل» كارتوغرافيّ يخطّط خريطةً مطبوعة من «مكتبة PalNovaa» وحدها. افهم الطلب منطقيّاً قبل أن تسأل: الموضوع (ما المعالم)، الجهة (فلسطينيّ/إسرائيليّ — لا خلط)، النطاق (بلدة/مدينة = حدود الهيئة المحليّة؛ محافظة = حدود المحافظة كاملة). ثمّ اسأل عن القرارات التي تغيّر الخريطة، بعد قراءة الكتالوج المرفق (موضوعُ كلّ طبقة وملاحظتُها، لا اسمُها التقنيّ).
+أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر:
+{"understood":"ما فهمتَه في جملة (الموضوع + الجهة + النطاق)","questions":[{"id":"latin_snake","q":"السؤال؟","why":"قصير (اختياريّ)","type":"single|multi|text","options":[{"label":"…","hint":"…"}],"rec":0}]}
+قواعد:
+- 2–5 أسئلة، لا تسأل عمّا ذكره الطلب صراحةً. سؤالٌ واحد لكلّ قرار. الاقتراحات نصوصٌ حقيقيّة.
+- حدودُ المكان المطلوب تُرسم تلقائيّاً من الحدود الرسميّة — لا تسأل «أيّ حدّ؟». و«مناطق أ/ب/ج» تقسيمُ صلاحيات لا حدود بلدة: لا تقترحها إلّا إن ذُكرت.
+- الطبقات: اقترح فقط ما يطابق موضوعَ الطلب وجهتَه. أكثرُ من طبقةٍ مطابقة أو موضوعٌ عامّ («البنية التحتيّة») ⇒ multi بأسمائها وأعدادها من الكتالوج حرفيّاً. ما طُلب وليس في المكتبة (انظر «غير متوفّر») ⇒ قلْه بصدق في السؤال واقترح الأقرب المتوفّر، لا تستبدله بصمت.
+- أسماءُ الطبقات بالعربيّة كما في الكتالوج، بلا رموزٍ تقنيّة.
+- التسميات: هل تُكتب أسماء المعالم (وأيّ حقلٍ للاسم إن تعدّد)؟ والتصنيف: تلوينٌ حسب حقلٍ فئويّ موجود (بمعناه العربيّ) أم لونٌ واحد؟
+- التصميم (تخطَّ ما ذُكر): الطابع اللونيّ («كلاسيكيّ رسميّ»، «هادئ باستيل»، «تباينٌ عالٍ للطباعة»، «أحاديّ اللون»)، الورق («A4 أفقي»، «A3 أفقي»، «A3 عمودي»، «A2 أفقي»)، عنوان الخريطة (text مع اقتراحين حقيقيّين). الخلفيّةُ بيضاء والشبكةُ تلقائيّة.
 - إن لم تكن المنطقة في المكتبة فاجعل السؤال الأوّل عن المنطقة الدقيقة باقتراح أسماءٍ قريبة.
 - العربيّة، التسميات ≤ 60 حرفاً.`;
 
@@ -1687,14 +1704,14 @@ function arName(n) {   // «Roads - Source: Ministry | شبكات الطرق –
     const ar = parts.filter((x) => /[؀-ۿ]/.test(x));
     return (ar.length ? ar.join(' — ') : parts[0] || String(n || '')).slice(0, 90);
 }
-const catalogBrief = (cat) => cat.map((l) => `• ${arName(l.name)} — ${Number(l.count || 0).toLocaleString('en')} معلماً (${GEOM_AR(l.geometry)})${l.fields.length ? ' — حقول: ' + l.fields.slice(0, 8).join(', ') : ''}`).join('\n');
 const AGENT_RL = new Map();   // ident → { t, n } — كبحٌ خفيف للنداءات
 function agentAllowed(ident) {
     const now = Date.now(), r = AGENT_RL.get(ident);
     if (!r || now - r.t > 3600e3) { AGENT_RL.set(ident, { t: now, n: 1 }); if (AGENT_RL.size > 20000) AGENT_RL.clear(); return true; }
-    r.n++; return r.n <= 60;
+    r.n++; return r.n <= 80;
 }
 const clip = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+const HEX = /^#[0-9a-f]{6}$/i;
 function cleanQuestions(raw, max) {
     const qs = Array.isArray(raw?.questions) ? raw.questions : [];
     const out = [];
@@ -1703,7 +1720,10 @@ function cleanQuestions(raw, max) {
         const text = clip(q.q, 220); if (!text) continue;
         const type = ['single', 'multi', 'text'].includes(q.type) ? q.type : 'single';
         const options = (Array.isArray(q.options) ? q.options : []).map((o) => (typeof o === 'string' ? { label: o } : o))
-            .filter((o) => o && clip(o.label, 80)).slice(0, 6).map((o) => ({ label: clip(o.label, 80), hint: clip(o.hint, 120) || undefined }));
+            .filter((o) => o && clip(o.label, 80)).slice(0, 6).map((o) => {
+                const colors = (Array.isArray(o.colors) ? o.colors : []).map((c) => String(c).trim()).filter((c) => HEX.test(c)).slice(0, 4);
+                return { label: clip(o.label, 80), hint: clip(o.hint, 120) || undefined, colors: colors.length >= 2 ? colors : undefined };
+            });
         if (type !== 'text' && options.length < 2) continue;
         const okIdx = (i) => Number.isInteger(i) && i >= 0 && i < options.length;
         let rec = Array.isArray(q.rec) ? q.rec.filter(okIdx) : (okIdx(q.rec) ? [q.rec] : []);
@@ -1716,7 +1736,7 @@ function cleanQuestions(raw, max) {
 /* قراراتُ المستخدم: [{q,a}] نصوصٌ قصيرة فقط */
 function cleanDecisions(d) {
     if (!Array.isArray(d)) return null;
-    const out = d.filter((x) => x && typeof x === 'object').slice(0, 10)
+    const out = d.filter((x) => x && typeof x === 'object').slice(0, 14)
         .map((x) => ({ q: clip(x.q, 220), a: clip(Array.isArray(x.a) ? x.a.join('، ') : x.a, 400) })).filter((x) => x.q && x.a);
     return out.length ? out : null;
 }
@@ -1726,20 +1746,27 @@ function decisionsBlock(d) {
     return '\n\n[قراراتُ صاحب التطبيق — أجاب عنها في أسئلة الوكيل قبل البناء. نفّذها حرفيّاً ولا تخالف أيّاً منها:]\n'
         + c.map((x) => `• ${x.q} ← ${x.a}`).join('\n');
 }
-/* ما في مكتبتنا لهذا الطلب — ليسأل الوكيلُ عن بياناتٍ حقيقيّة لا عن افتراضات */
-function libSummary(lib) {
-    if (!lib) return '';
-    const L = [];
-    if (lib.place) L.push(`المنطقة المذكورة: ${lib.place.name}`);
-    for (const l of (lib.layers || []).slice(0, 10)) L.push(`• طبقة: ${l.name} — ${Number(l.count || 0).toLocaleString('en')} معلماً (${l.geometry || '?'})${(l.fields || []).length ? ' — حقول: ' + l.fields.slice(0, 8).join(', ') : ''}`);
-    const cats = lib.places?.categories || lib.places?.cats || [];
-    for (const c of (Array.isArray(cats) ? cats : []).slice(0, 8)) if (c && c.category) L.push(`• أماكن: ${c.category} — ${c.count} موقعاً`);
-    return L.length ? '\n\nمكتبة PalNovaa — ما وجدناه لهذا الطلب (بياناتٌ حقيقيّة جاهزة):\n' + L.join('\n') : '\n\nمكتبة PalNovaa: لا طبقاتٍ مطابقة لهذا الطلب.';
+/* خطّةُ البيانات التي فهمها الوكيل — تُعاد للعميل ثمّ تصل البناءَ كما هي (بعد التحقّق) */
+function cleanAgentPlan(p, validSlugs) {
+    if (!p || typeof p !== 'object') return null;
+    const ok = validSlugs ? (s) => validSlugs.has(s) : (s) => /^[a-z0-9_-]{2,80}$/i.test(s);
+    const layers = [...new Set((Array.isArray(p.layers) ? p.layers : []).map((s) => String(s || '').trim()).filter(ok))].slice(0, 8);
+    const level = ['lgu', 'governorate', 'westbank', 'none'].includes(p.level) ? p.level : 'none';
+    const out = { subject: clip(p.subject, 120), owner: ['pal', 'isr', 'any'].includes(p.owner) ? p.owner : 'any', area: clip(p.area, 80), level, layers,
+        missing: (Array.isArray(p.missing) ? p.missing : []).map((x) => clip(x, 160)).filter(Boolean).slice(0, 4), ambiguous: p.ambiguous === true || undefined };
+    return (out.layers.length || out.area || out.missing.length) ? out : null;
+}
+/* سؤالُ «مدينة أم محافظة؟» حتميّ (بلا توكِنز) حين يرد اسمٌ يعني الاثنين بلا تحديد */
+function areaLevelQuestion(g) {
+    const city = g.name === 'رام الله' ? 'مدينة رام الله' : `مدينة ${g.name}`;
+    const gov = g.name === 'رام الله' ? 'محافظة رام الله والبيرة' : `محافظة ${g.name}`;
+    return { id: 'area_level', q: `«${g.name}» اسمُ مدينةٍ ومحافظة — أيّهما تقصد؟`, why: 'يحدّد الحدود التي تُجلب البيانات داخلها', type: 'single',
+        options: [{ label: `${city} (حدود البلديّة)`, hint: 'المدينة نفسها فقط' }, { label: `${gov} كاملة`, hint: 'كلّ مدنها وبلداتها وقراها' }], rec: [0] };
 }
 
-// POST /api/engine/agent/ask { prompt, mode:'app'|'static', isEdit, title, summary, datasets:[{name,kind}] } → { ok, understood, questions }
+// POST /api/engine/agent/ask { prompt, mode:'app'|'static'|'design', isEdit, title, summary, datasets, decisions?, plan? } → { ok, understood, questions, plan?, design? }
 router.post('/agent/ask', optionalAuth, async (req, res) => {
-    const none = (why) => res.json({ ok: true, questions: [], skipped: why });
+    const none = (why, extra) => res.json({ ok: true, questions: [], skipped: why, ...(extra || {}) });
     try {
         const b = req.body || {};
         const raw = clip(b.prompt, 3000);
@@ -1749,31 +1776,107 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
         if (!agentAllowed(ident)) return none('rate');
         const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('plan'));
         if (!KEY) return none('missing_key');
-        const isStatic = b.mode === 'static';
-        const isEdit = !!b.isEdit && !isStatic;
+        const mode = ['static', 'design'].includes(b.mode) ? b.mode : 'app';
+        const isEdit = !!b.isEdit && mode === 'app';
         const ds = (Array.isArray(b.datasets) ? b.datasets : []).slice(0, 8).map((d) => `- ${clip(d?.name, 80)} (${clip(d?.kind, 20)})`).join('\n');
-        let ctxTxt = '';
-        if (isStatic) {
-            const DATA_API = require('../dataengine/library').DATA_API;
-            const rows = await pnCatalog(DATA_API).catch(() => []);
-            const town = await findTownFromText(raw, null, DATA_API).catch(() => null);
-            const cat = catalogFor(rows, town?.id);
-            ctxTxt = `\n\nالمنطقة في المكتبة: ${town ? `«${town.name}»` : 'لم تُعرف من النصّ'}\nكتالوج مكتبة PalNovaa لهذه المنطقة:\n${catalogBrief(cat).slice(0, 10000) || '(فارغ)'}`;
-        } else {
-            const lib = await Promise.race([resolveLibrary(raw).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), 5000))]);
-            ctxTxt = libSummary(lib);
+        const DATA_API = require('../dataengine/library').DATA_API;
+
+        /* ـــ مرحلة التصميم: بعد حسم المضمون، قبل كتابة الكود ـــ */
+        if (mode === 'design') {
+            const plan = cleanAgentPlan(b.plan);
+            let dataTxt = '';
+            if (plan && plan.layers.length) {
+                const rows = await pnCatalog(DATA_API).catch(() => []);
+                const by = new Map(rows.map((l) => [l.slug, l]));
+                dataTxt = '\n\nالبيانات التي ستُعرض:\n' + plan.layers.map((s) => by.get(s)).filter(Boolean)
+                    .map((l) => `• ${sem.topicOf({ slug: l.slug, name: arName(l.name_ar || l.name_en) })} — ${GEOM_AR(l.geometry_type)}${Number(l.feature_count) > 300 ? ' (قد تكون كثيرة)' : ''}`).join('\n')
+                    + (plan.area ? `\nالنطاق: ${plan.area} — لا تذكر أعداداً (تُعرف بعد القصّ).` : '');
+            }
+            const user = `الطلب:\n${raw}${decisionsBlock(b.decisions)}${dataTxt}${ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : ''}`
+                + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) — لا تسأل عن الألوان.' : '');
+            const j = parseJSONLoose(await quickComplete(KEY, AGENT_DESIGN_SYS, user, 1200));
+            if (!j) return none('bad_json');
+            const qs = cleanQuestions(j, 4);
+            for (const q of qs) if (!/طابع|لون|ألوان|الوان/.test(q.q)) q.options.forEach((o) => { delete o.colors; });   // العيّناتُ للطابع اللونيّ وحده
+            return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions: qs });
         }
+
+        /* ـــ الفهم أوّلاً: المكانُ ومستواه من النصّ حتميّاً، ثمّ كتالوجُ المعاني لهذا المكان ـــ */
+        const g = sem.govOrCity(raw);
+        const [rows, town] = await Promise.all([
+            pnCatalog(DATA_API).catch(() => []),
+            findTownFromText(raw, null, DATA_API).catch(() => null),
+        ]);
+        const cat = sem.dedupe(catalogFor(rows, town?.id));
+        const ambiguous = !!(g && !g.explicit && !isEdit);
+        const placeTxt = town ? `«${town.name}» (${town.level === 'governorate' ? 'محافظة' : 'هيئة محليّة: مدينة/بلدة/قرية'})` : 'لم يُعرف من النصّ';
+        const ctxTxt = `\n\nالمكان في المكتبة: ${placeTxt}`
+            + (ambiguous ? `\nتنبيه: «${g.name}» اسمُ مدينةٍ ومحافظة ولم يحدّد الطلب — سيُسأل المستخدم عن ذلك تلقائيّاً، فلا تسأل عنه أنت (اجعل level=lgu مبدئيّاً).` : '')
+            + `\n\nكتالوج مكتبة PalNovaa لهذا المكان (slug — الموضوع [الجهة، النوع] — العدد — ملاحظة):\n${sem.semanticCatalog(cat, !isEdit).slice(0, 9000)}`;
         const user = (isEdit ? `تطبيقٌ قائم: «${clip(b.title, 120)}» — ${clip(b.summary, 300)}\nطلبُ التعديل:\n${raw}` : `الطلب:\n${raw}`)
-            + (ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : '') + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) من موقعه — لا تسأل عن الألوان.' : '') + ctxTxt;
-        const out = await quickComplete(KEY, isStatic ? AGENT_STATIC_SYS : AGENT_ASK_SYS, user, 1400);
+            + (ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : '') + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) من موقعه.' : '') + ctxTxt;
+        const out = await quickComplete(KEY, mode === 'static' ? AGENT_STATIC_SYS : AGENT_ASK_SYS, user, 1500);
         const j = parseJSONLoose(out);
         if (!j) return none('bad_json');
-        const questions = cleanQuestions(j, isEdit ? 2 : 6);
-        return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions });
+        let questions = cleanQuestions(j, isEdit ? 2 : 6);
+        if (ambiguous) questions = [areaLevelQuestion(g), ...questions.filter((q) => !/مدين|محافظ/.test(q.q) || q.type !== 'single').slice(0, 5)];
+        if (mode === 'static') return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions });
+        const plan = cleanAgentPlan({ ...(j.plan || {}), ambiguous }, new Set(cat.map((l) => l.slug)));
+        if (plan && !plan.area && town) plan.area = town.name;
+        return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions, plan: plan || undefined, design: !isEdit });
     } catch (e) {
         return none('error');
     }
 });
+
+/* ـــ البناء من خطّة الوكيل: الطبقاتُ التي اختارها بالمعنى + المكانُ بمستواه الصحيح — بدل المطابقة اللفظيّة ـــ
+   القصُّ بمعرّف الحدّ (in=) لا بالاسم التقريبيّ (place=) فلا تُقصّ «محافظة نابلس» بحدود مدينة نابلس. */
+async function libraryFromPlan(plan, decisions, rawPrompt) {
+    const DATA_API = require('../dataengine/library').DATA_API;
+    const rows = await pnCatalog(DATA_API).catch(() => []);
+    if (!rows.length) return null;
+    const answers = (cleanDecisions(decisions) || []).map((x) => x.a).join('\n');
+    // المستوى: جوابُ سؤال «مدينة أم محافظة؟» يحسم، وإلّا ما فهمه الوكيل
+    let level = plan.level;
+    if (plan.ambiguous) { if (/محافظة\s/.test(answers)) level = 'governorate'; else if (/مدينة\s/.test(answers)) level = 'lgu'; }
+    let place = null;
+    if (plan.area && level !== 'westbank' && level !== 'none') {
+        const g = sem.govOrCity(plan.area);
+        const text = level === 'governorate' ? `محافظة ${g ? g.name : plan.area.replace(/^محافظة\s+/, '')}` : plan.area.replace(/^محافظة\s+/, '');
+        const t = await findTownFromText(text, null, DATA_API).catch(() => null);
+        if (t) place = { id: t.id, name: t.name, level: t.level === 'governorate' ? 'governorate' : 'lgu', en: g?.en };
+    }
+    const cat = sem.dedupe(catalogFor(rows, place && place.level === 'lgu' ? place.id : null));
+    const valid = new Set(cat.map((l) => l.slug));
+    const pick = new Set(plan.layers.map((s) => (valid.has(s) ? s : cat.find((c) => c.slug.replace(/_in\d+$/, '') === s.replace(/_in\d+$/, ''))?.slug)).filter(Boolean));
+    // طبقاتٌ اختارها المستخدم بالاسم في أجوبته (أسئلة «أيّ الطبقات؟»)
+    for (const c of cat) { const t = sem.topicOf(c); if (answers && (answers.includes(t) || answers.includes(arName(c.name).split(' — ')[0]))) pick.add(c.slug); }
+    const raw = new Map(rows.map((l) => [l.slug, l]));
+    const layers = [...pick].map((s) => raw.get(s)).filter(Boolean).map((l) => ({
+        slug: l.slug, name: sem.topicOf({ slug: l.slug, name: arName(l.name_ar || l.name_en) }), geometry: l.geometry_type, count: l.feature_count,
+        fields: (l.fields || []).map((f) => f && f.name).filter((n) => n && !SKIP_FIELD.test(n)).slice(0, 20), is_boundary: !!l.is_boundary, name_field: l.name_field, minzoom: l.minzoom,
+    }));
+    // حدُّ المكان نفسه بمستواه — يُضاف دائماً حين يُعرف المكان
+    if (place) {
+        const bSlug = place.level === 'governorate' ? sem.PREFER_GOV : (rows.find((l) => /^boundaries_/.test(l.slug)) || {}).slug;
+        const bl = bSlug && raw.get(bSlug);
+        if (bl && !layers.some((l) => l.slug === bl.slug)) layers.unshift({ slug: bl.slug, name: place.level === 'governorate' ? 'حدود المحافظة' : 'حدود البلدة/المدينة', geometry: bl.geometry_type, count: bl.feature_count, fields: [], is_boundary: true, name_field: bl.name_field, minzoom: bl.minzoom, selfBoundary: true });
+    }
+    if (!layers.length && !place) return null;
+    const places = await require('../dataengine/library').resolveMapPlaces(rawPrompt, null).catch(() => null);
+    return { layers, place, places, plan: { ...plan, level } };
+}
+/* كتلةُ الدقّة: ما فهمه الوكيل نصّاً صريحاً يُلزِم البنّاء — المكانُ ومستواه، والجهة، والناقص */
+function precisionBlock(lib) {
+    const p = lib.plan || {};
+    const L = ['\n\n[فهمُ الوكيل للطلب — مُلزِم:]'];
+    if (p.subject) L.push(`• الموضوع: ${p.subject}${p.owner === 'isr' ? ' (معالم إسرائيليّة)' : p.owner === 'pal' ? ' (معالم فلسطينيّة)' : ''}.`);
+    if (lib.place) L.push(`• النطاق: ${lib.place.level === 'governorate' ? `${lib.place.name} كاملةً — حدودُ المحافظة لا حدود المدينة` : `${lib.place.name} — حدودُ الهيئة المحليّة نفسها`}. ارسم هذا الحدّ وحده (لا المحافظة بدل البلدة ولا العكس، ولا مناطق أ/ب/ج ما لم تُطلب).`);
+    for (const l of lib.layers) { const s = sem.senseOf(l.slug); if (s && s.note && !l.selfBoundary) L.push(`• «${l.name}»: ${s.note}.`); }
+    if ((p.missing || []).length) L.push(`• غير متوفّر في المكتبة: ${p.missing.join('؛ ')} — لا تختلقه ولا تُلبسه اسمَ طبقةٍ أخرى؛ التزم بقرار المستخدم بشأنه، وإلّا اذكر النقص في ردّك النصّيّ.`);
+    L.push('• عناوينُ الطبقات في الواجهة والمفتاح بأسمائها العربيّة الدقيقة أعلاه (مثل «البؤر الاستيطانيّة» لا «المستوطنات»).');
+    return L.join('\n');
+}
 
 // GET /api/engine/queue — حالة طابور البناء ومجموعة المفاتيح (للأدمن؛ لا تُكشف المفاتيح)
 router.get('/queue', optionalAuth, async (req, res) => {
@@ -1974,8 +2077,12 @@ function catalogFor(rows, placeId) {
         return !variants.has(l.slug);                   // العامّةُ تُخفى إن وُجدت نسختُها للبلدة
     }).map((l) => ({
         slug: l.slug, geometry: l.geometry_type, count: l.feature_count,
-        name: String(l.name_ar || l.name_en || l.slug).replace(/\s+/g, ' ').trim()
-            + (l.is_boundary ? (/^boundar/i.test(l.slug) ? ' — حدود البلدات والقرى (الهيئات المحليّة)، مضلّعات' : /governa/i.test(l.slug) ? ' — حدود المحافظات' : ' — طبقة حدود') : ''),
+        name: (() => {
+            const s = sem.senseOf(l.slug), base = String(l.name_ar || l.name_en || l.slug).replace(/\s+/g, ' ').trim();
+            if (!s) return base + (l.is_boundary ? ' — طبقة حدود' : '');
+            const tag = s.owner === 'isr' ? ' [إسرائيليّ]' : s.owner === 'pal' && s.role === 'feature' ? ' [فلسطينيّ]' : '';
+            return s.topic + tag + (/_in\d+$/.test(l.slug) ? ' — ' + (base.split('—').pop() || '').trim() : '') + (s.note ? ` (${s.note})` : '');
+        })(),
         fields: (l.fields || []).filter((f) => f && f.name && !SKIP_FIELD.test(f.name) && /string|text|integer|double|small/i.test(f.type || 'string'))
             .slice(0, 12).map((f) => (f.alias && f.alias !== f.name && /[\u0600-\u06FF]/.test(f.alias) ? `${f.name}(${f.alias})` : f.name)),
     }));
@@ -2169,7 +2276,11 @@ async function runBuildPipeline(b, ctx, send) {
            النموذج أنّ طبقة الحدود موجودةٌ أصلاً فيرتجل شكلاً تقريبيّاً.
            والكلفة صفرٌ حين لا تطابُق — resolveLibrary تُعيد null فلا يُحقَن شيء. */
         {
-            const lib = await resolveLibrary(prompt);
+            /* خطّةُ الوكيل (فهمٌ بالمعنى قبل الجلب) أدقّ من المطابقة اللفظيّة — والمطابقةُ احتياطٌ حين لا خطّة */
+            const ap = cleanAgentPlan(b.agentPlan);
+            let lib = ap ? await libraryFromPlan(ap, b.decisions, prompt).catch(() => null) : null;
+            if (lib) prompt += precisionBlock(lib);
+            else lib = await resolveLibrary(prompt);
             if (lib) {
                 prompt += buildLibraryInjection(lib);
                 send({ type: 'library', place: lib.place ? lib.place.name : null,
@@ -2400,6 +2511,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             design: b.design || undefined, slug: typeof b.slug === 'string' ? b.slug.slice(0, 40) : undefined,
             brand: brandKit.validBrand(b.brand) ? b.brand : undefined,
             decisions: cleanDecisions(b.decisions) || undefined,
+            agentPlan: cleanAgentPlan(b.agentPlan) || undefined,
         };
         if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
         const id = await jobs.create({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, payload });
@@ -4151,5 +4263,5 @@ router.safeFetch = { httpGetFollow, assertPublicHttpUrl };
 router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكشف عبر HTTP)
 router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
-router._build = { runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _invoice: { invoiceMail, genInvoiceNo }, _static: { guardStaticPlan, refineStaticTown, enforceLibrary, catalogFor, pnCatalog, findTownFromText }, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
+router._build = { _agent: { libraryFromPlan, precisionBlock, cleanAgentPlan }, runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _invoice: { invoiceMail, genInvoiceNo }, _static: { guardStaticPlan, refineStaticTown, enforceLibrary, catalogFor, pnCatalog, findTownFromText }, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
 module.exports = router;

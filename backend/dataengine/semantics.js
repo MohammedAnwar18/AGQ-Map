@@ -1,0 +1,110 @@
+/* ============================================================================
+   معاني طبقات المكتبة — ما تعنيه الطبقة فعلاً، لا ما يوحي به اسمُها التقنيّ.
+   سببُه حقيقيّ: طبقاتٌ كثيرة slug‑ها «settlements_02_*» وهي في الواقع حواجزُ وجدارٌ
+   وبؤرٌ وأوامرُ هدم، و«محطات التحويل الإسرائيليّة» تشبه «مستوطنات» لفظيّاً — فكانت
+   المطابقةُ بالكلمات تقترح لطلبٍ عن المستوطنات طبقةَ كهرباء. هنا يُعرَّف لكلّ طبقة:
+     topic   موضوعُها بالعربيّة الواضحة
+     owner   pal | isr | neutral   (جهةُ المعالم: فلسطينيّة/إسرائيليّة/محايدة)
+     role    feature | boundary | zone
+     level   westbank | governorate | lgu   (لطبقات الحدود فقط)
+     note    تمييزٌ يمنع الخلط
+   ثابتٌ، بلا ذكاءٍ ولا شبكة. والطبقاتُ الجديدة غيرُ المعرّفة تُوصَف من اسمها كما هي.
+   ============================================================================ */
+
+const RULES = [
+    [/^westbank_borde/, { topic: 'حدود الضفة الغربية (الإطار الخارجيّ)', owner: 'neutral', role: 'boundary', level: 'westbank' }],
+    [/^(westbank_gover|governarates_17|governarates_1$|governorateslandboundary)/, { topic: 'حدود المحافظات الفلسطينيّة (11 محافظة في الضفة)', owner: 'pal', role: 'boundary', level: 'governorate', note: 'حدُّ المحافظة كاملةً بكلّ بلداتها — ليس حدَّ المدينة. الأسماء بالإنجليزيّة (Nablus, Hebron, Ramallah & Al Bireh…)' }],
+    [/^boundaries_/, { topic: 'حدود أراضي البلدات والقرى والمدن (الهيئات المحليّة الفلسطينيّة)', owner: 'pal', role: 'boundary', level: 'lgu', note: 'حدُّ المدينة/البلدة/القرية نفسها (مضلّعٌ لكلّ هيئة محليّة) — هذا «حدود البلدة/المدينة»' }],
+    [/^abc_areas/, { topic: 'تقسيم أوسلو: مناطق أ/ب/ج (حدود الصلاحيات)', owner: 'neutral', role: 'zone', note: 'تصنيفٌ إداريّ‑أمنيّ للأرض — ليس حدودَ بلدةٍ ولا محافظة. لا يُستعمل إلّا إن ذُكرت مناطق أ/ب/ج أو «الصلاحيات» صراحةً' }],
+    [/^communities_/, { topic: 'التجمّعات السكّانيّة الفلسطينيّة (نقطةٌ لكلّ بلدة/قرية/تجمّع)', owner: 'pal', role: 'feature', note: 'فلسطينيّة فقط — لا تضمّ مستوطنات' }],
+    [/^settlements_02_4/, { topic: 'البؤر الاستيطانيّة الإسرائيليّة (Outposts)', owner: 'isr', role: 'feature', note: 'بؤرٌ فقط — لا تضمّ المستوطنات الكبرى المعترف بها إسرائيليّاً' }],
+    [/^settlements_02_1$/, { topic: 'الحواجز العسكريّة الإسرائيليّة', owner: 'isr', role: 'feature' }],
+    [/^settlements_02_10/, { topic: 'جدار الفصل العنصريّ (2016)', owner: 'isr', role: 'feature' }],
+    [/^settlements_02_13/, { topic: 'أوامر الهدم الإسرائيليّة لمنشآتٍ فلسطينيّة (2017)', owner: 'isr', role: 'feature', note: 'المنشآت فلسطينيّة، والأوامر صادرةٌ عن الاحتلال' }],
+    [/^settlements_02_0$/, { topic: 'بوّابات الجدار والمعابر (OCHA)', owner: 'isr', role: 'feature' }],
+    [/^thepalestinianelectricitytransmission_02_1/, { topic: 'محطات تحويل الكهرباء الإسرائيليّة', owner: 'isr', role: 'feature', note: 'بنيةٌ تحتيّة كهربائيّة — لا علاقة لها بالمستوطنات' }],
+    [/^thepalestinianelectricitytransmission_02_0/, { topic: 'محطات تحويل الكهرباء الفلسطينيّة', owner: 'pal', role: 'feature' }],
+    [/^thepalestinianelectricitytransmission_02_2/, { topic: 'أبراج الضغط العالي (161 ك.ف)', owner: 'neutral', role: 'feature' }],
+    [/^thepalestinianelectricitytransmission_02_3/, { topic: 'خطوط الضغط العالي (161 ك.ف)', owner: 'neutral', role: 'feature' }],
+    [/^parcels_/, { topic: 'قطع الأراضي المسجّلة', owner: 'pal', role: 'feature' }],
+    [/^blocks_/, { topic: 'أحواض التسوية (مجموعات القطع)', owner: 'pal', role: 'feature' }],
+    [/^facilities_/, { topic: 'مرافق عامّة متنوّعة (مستشفيات، عيادات، صيدليّات، مدارس، دوائر…) — النوع في حقل LayerName_Arabic', owner: 'neutral', role: 'feature', note: 'صفِّها بحقل النوع لأيّ مرفقٍ بعينه' }],
+    [/^schools_/, { topic: 'مدارس الضفة الغربية', owner: 'pal', role: 'feature' }],
+    [/^mosques_/, { topic: 'المساجد', owner: 'pal', role: 'feature' }],
+    [/^archaeologicalsites_/, { topic: 'المواقع الأثريّة والتراثيّة', owner: 'neutral', role: 'feature' }],
+    [/^water_02_1/, { topic: 'الأودية ومجاري المياه', owner: 'neutral', role: 'feature' }],
+    [/^water_02_0/, { topic: 'آبار المياه', owner: 'pal', role: 'feature' }],
+    [/^springs_/, { topic: 'الينابيع', owner: 'neutral', role: 'feature' }],
+    [/^land_use_/, { topic: 'استخدامات الأراضي', owner: 'neutral', role: 'feature' }],
+    [/^slope_/, { topic: 'ميل الأرض (الانحدار)', owner: 'neutral', role: 'feature' }],
+    [/^soil_/, { topic: 'أنواع التربة', owner: 'neutral', role: 'feature' }],
+    [/^natural-reserv/, { topic: 'المحميّات الطبيعيّة', owner: 'neutral', role: 'feature' }],
+    [/^dumping_/, { topic: 'مكبّات النفايات', owner: 'neutral', role: 'feature' }],
+    [/^airstrips_/, { topic: 'مهابط الطائرات', owner: 'neutral', role: 'feature' }],
+    [/^industrialcities/, { topic: 'المدن الصناعيّة', owner: 'pal', role: 'feature' }],
+    [/^basins_/, { topic: 'الأحواض المائيّة الجوفيّة', owner: 'neutral', role: 'feature' }],
+];
+/* ما ليس في المكتبة ويُطلب كثيراً — ليُقال بصدقٍ لا أن يُستبدل بطبقةٍ أخرى */
+const GAPS = [
+    'المستوطنات الإسرائيليّة الكبرى (المستعمرات المعترف بها إسرائيليّاً) — غير متوفّرة؛ المتوفّر: البؤر الاستيطانيّة فقط.',
+];
+const OWNER_AR = { pal: 'فلسطينيّ', isr: 'إسرائيليّ', neutral: '' };
+const ROLE_AR = { boundary: 'حدود', zone: 'تقسيم مناطق', feature: '' };
+
+function senseOf(slug) {
+    const base = String(slug || '').replace(/_in\d+$/, '');
+    const hit = RULES.find(([re]) => re.test(base));
+    return hit ? hit[1] : null;
+}
+
+/* الطبقاتُ المكرّرة (3 نسخٍ من حدود المحافظات) تُطوى في واحدة، والفارغةُ تُحذف */
+const PREFER_GOV = 'westbank_gover_featurestojso';
+function dedupe(cat) {
+    const hasGov = cat.some((l) => l.slug === PREFER_GOV);
+    return cat.filter((l) => Number(l.count) > 0 && !(hasGov && /^(governarates_17|governarates_1$|governorateslandboundary)/.test(l.slug)));
+}
+
+/* سطرٌ لكلّ طبقة: slug · الموضوع · الجهة · النوع · العدد · الهندسة · ملاحظة · حقول */
+function senseLine(l, withFields = true) {
+    const s = senseOf(l.slug);
+    const geo = /point/i.test(l.geometry || '') ? 'نقاط' : /line/i.test(l.geometry || '') ? 'خطوط' : /polygon/i.test(l.geometry || '') ? 'مضلّعات' : '';
+    const topic = s ? s.topic : l.name;
+    const town = /_in\d+$/.test(l.slug) ? ' (نسخةٌ مُنقّحة لهذه البلدة)' : '';
+    const tags = [s && OWNER_AR[s.owner], s && ROLE_AR[s.role]].filter(Boolean).join('، ');
+    return `• ${l.slug} — ${topic}${town}${tags ? ` [${tags}]` : ''} — ${Number(l.count || 0).toLocaleString('en')} ${geo}`
+        + (s && s.note ? ` — ${s.note}` : '')
+        + (withFields && (l.fields || []).length ? ` — حقول: ${l.fields.slice(0, 8).join(', ')}` : '');
+}
+function semanticCatalog(cat, withFields = true) {
+    const rows = dedupe(cat);
+    return rows.map((l) => senseLine(l, withFields)).join('\n')
+        + '\n\nغيرُ متوفّر في المكتبة:\n' + GAPS.map((g) => '• ' + g).join('\n');
+}
+
+/* الاسمُ العربيّ الواضح للعرض (خيارات الأسئلة، رسائل الواجهة) */
+function topicOf(l) { const s = senseOf(l.slug); return s ? s.topic : (l.name || l.slug); }
+
+/* أسماءٌ تعني مدينةً ومحافظةً معاً — إن وردت بلا «محافظة/مدينة/بلدة» فالطلبُ ملتبس ويُسأل عنه */
+const GOV_NAMES = [
+    ['نابلس', 'Nablus'], ['الخليل', 'Hebron'], ['جنين', 'Jenin'], ['طولكرم', 'Tulkarm'], ['قلقيلية', 'Qalqiliya'],
+    ['سلفيت', 'Salfit'], ['رام الله', 'Ramallah & Al Bireh'], ['بيت لحم', 'Bethlehem'], ['أريحا', 'Jericho'], ['طوباس', 'Tubas'],
+];
+const norm = (x) => String(x || '').replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+function govOrCity(text) {
+    const words = norm(text).replace(/[^؀-ۿa-z0-9\s]/gi, ' ').split(/\s+/).filter(Boolean);
+    const strip = (w) => w.replace(/^(و|ف)?(ب|ل|ك)?(ال)?/, '');
+    for (const [ar, en] of GOV_NAMES) {
+        const parts = norm(ar).split(' ').map(strip);
+        for (let i = 0; i + parts.length <= words.length; i++) {
+            if (!parts.every((p, k) => strip(words[i + k]) === p || words[i + k] === p)) continue;
+            if (parts.length === 1 && strip(words[i]) !== parts[0]) continue;
+            const prev = words.slice(Math.max(0, i - 2), i).join(' ');
+            if (/محافظ/.test(prev)) return { name: ar, en, level: 'governorate', explicit: true };
+            if (/مدينه|بلديه|بلده|قريه|مخيم/.test(prev)) return { name: ar, en, level: 'lgu', explicit: true };
+            return { name: ar, en, level: null, explicit: false };
+        }
+    }
+    return null;
+}
+
+module.exports = { senseOf, semanticCatalog, senseLine, topicOf, dedupe, govOrCity, GOV_NAMES, GAPS, PREFER_GOV };

@@ -34,14 +34,14 @@ export function AgentLoading({ text }) {
   );
 }
 
-export function AgentSummary({ decisions, understood }) {
+export function AgentSummary({ decisions, understood, label = 'اختياراتك' }) {
   const [open, setOpen] = useState(false);
   if (!decisions?.length) return null;
   return (
     <div className="pa-card pa-sum">
       <button className="pa-sum-h" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="pa-ic" aria-hidden="true">{CHECK}</span>
-        <b>اختياراتك ({decisions.length})</b>
+        <b>{label} ({decisions.length})</b>
         <span className={`pa-chev ${open ? 'on' : ''}`} aria-hidden="true">‹</span>
       </button>
       {open && (
@@ -54,7 +54,7 @@ export function AgentSummary({ decisions, understood }) {
   );
 }
 
-export default function AgentAsk({ understood, questions, onDone, onCancel, finishLabel = 'ابدأ البناء' }) {
+export default function AgentAsk({ understood, questions, onDone, onCancel, finishLabel = 'ابدأ البناء', head = 'قبل أن أبدأ', nextLabel }) {
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState({});
   const q = questions[idx];
@@ -95,7 +95,7 @@ export default function AgentAsk({ understood, questions, onDone, onCancel, fini
       <span className="pa-bar" aria-hidden="true">{questions.map((x, i) => <i key={x.id} className={i < idx ? 'on' : i === idx ? 'cur' : ''} />)}</span>
       <div className="pa-head">
         <span className="pa-mark" aria-hidden="true">{SPARK}</span>
-        <b>قبل أن أبدأ</b>
+        <b>{head}</b>
         <span className="pa-step">{idx + 1} من {questions.length}</span>
       </div>
       {idx === 0 && understood && <p className="pa-und">{understood}</p>}
@@ -111,6 +111,7 @@ export default function AgentAsk({ understood, questions, onDone, onCancel, fini
               <button key={i} type="button" className={`pa-opt ${on ? 'on' : ''}`} onClick={() => pick(i)} aria-pressed={on}>
                 {q.type !== 'text' && <span className={`pa-ind ${q.type === 'multi' ? 'sq' : ''}`} aria-hidden="true">{CHECK}</span>}
                 <span className="pa-opt-t"><b>{o.label}{recSet.has(i) && <em className="pa-rec">مقترح</em>}</b>{o.hint && <small>{o.hint}</small>}</span>
+                {o.colors && <span className="pa-sw" aria-hidden="true">{o.colors.map((c, k) => <i key={k} style={{ background: c }} />)}</span>}
               </button>
             );
           })}
@@ -128,7 +129,7 @@ export default function AgentAsk({ understood, questions, onDone, onCancel, fini
         {!last && <button type="button" className="pa-link" onClick={allRec}>أكمل بالمقترحات</button>}
         {onCancel && idx === 0 && <button type="button" className="pa-link" onClick={onCancel}>تخطَّ</button>}
         {(q.type !== 'single' || last || !!(a.text || '').trim()) && (
-          <button type="button" className="pa-btn" disabled={!hasAnswer && q.type !== 'multi'} onClick={() => next()}>{last ? finishLabel : 'التالي'}</button>
+          <button type="button" className="pa-btn" disabled={!hasAnswer && q.type !== 'multi'} onClick={() => next()}>{last ? (nextLabel || finishLabel) : 'التالي'}</button>
         )}
       </div>
     </div>

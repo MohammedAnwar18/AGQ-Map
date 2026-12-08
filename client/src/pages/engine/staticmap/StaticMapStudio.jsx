@@ -463,7 +463,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
 
   if (!spec && ask) {
     return (
-      <div className="sms sms-loading" dir="rtl">
+      <div className="sms sms-ask-wrap" dir="rtl">
         <div className="sms-ask">
           <AgentAsk understood={ask.understood} questions={ask.questions} finishLabel="ارسم الخريطة"
             onDone={(d) => askResolve.current?.(d)} onCancel={() => askResolve.current?.(null)} />

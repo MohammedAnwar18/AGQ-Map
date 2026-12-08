@@ -456,4 +456,4 @@ export function injectCatcher(h) {
 }
 export const serializeThread = (msgs) => msgs
   .filter((m) => !(m.kind === 'ask' && m.state !== 'done'))
-  .map((m) => (m.kind === 'build' ? { ...m, state: m.state === 'running' ? 'done' : m.state, progress: STEPS.length } : m.kind === 'ask' ? { id: m.id, role: 'ai', kind: 'ask', state: 'done', decisions: m.decisions || [], understood: m.understood || '' } : m));
+  .map((m) => (m.kind === 'build' ? { ...m, state: m.state === 'running' ? 'done' : m.state, progress: STEPS.length } : m.kind === 'ask' ? { id: m.id, role: 'ai', kind: 'ask', state: 'done', decisions: m.decisions || [], understood: m.understood || '', head: m.head } : m));
