@@ -238,8 +238,7 @@ export default function PalNovaaEnginePage() {
   const threadRef = useRef(null);
   const buildIdRef = useRef(0);
   /* وضعُ الوكيل (افتراضيّ): يسأل قبل أن يبني — القراراتُ تمنع جولاتِ تعديلٍ لاحقة */
-  const [agentOn, setAgentOn] = useState(() => { try { return localStorage.getItem('pne_agent') !== '0'; } catch { return true; } });
-  const toggleAgent = () => setAgentOn((v) => { const n = !v; try { localStorage.setItem('pne_agent', n ? '1' : '0'); } catch { /* */ } return n; });
+  const agentOn = true;   // يعمل دائماً بلا زرٍّ ظاهر (قرار المستخدم 2026-12-09)
   const askWait = useRef({});   // id ← resolve(decisions|null|'__abort')
   const cancelAsks = () => { Object.values(askWait.current).forEach((f) => { try { f('__abort'); } catch { /* */ } }); askWait.current = {}; };
   const timerRef = useRef(null);
@@ -1988,11 +1987,6 @@ export default function PalNovaaEnginePage() {
                     <button className="tool chip only-mob" title="خيارات المشروع" onClick={() => setModal('opts')}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>
                       <span>خيارات</span>
-                    </button>
-                    <button className={`tool chip agent-tool ${agentOn ? 'on' : ''}`} aria-pressed={agentOn} onClick={toggleAgent}
-                      title={agentOn ? 'وضع الوكيل مفعّل: يسألك عن التفاصيل المهمّة قبل البناء فيخرج كما تريد من أوّل مرّة' : 'وضع الوكيل متوقّف: يبني مباشرةً بلا أسئلة'}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a4 4 0 0 1 4 4v1h1a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3h1V7a4 4 0 0 1 4-4z" /><circle cx="9.5" cy="13" r="1" fill="currentColor" /><circle cx="14.5" cy="13" r="1" fill="currentColor" /></svg>
-                      <span>الوكيل</span><i className="agent-dot" />
                     </button>
                     <span className="bar-sp" />
                     <button className={`tool enhance ${enhancing ? 'busy' : ''}`} title="حسّن الوصف تلقائياً قبل البناء" disabled={!prompt.trim() || enhancing || busy} onClick={enhancePrompt}>

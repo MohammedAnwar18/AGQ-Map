@@ -5,6 +5,8 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import './AgentAsk.css';
 
+const CHECK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
+const SPARK = <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9z" /></svg>;
 const recLabels = (q) => (q.rec || []).map((i) => q.options[i]?.label).filter(Boolean);
 
 /* أجوبةٌ ← قرارات: ما اختاره المستخدم نصّاً، أو اقتراحُ الوكيل موسوماً */
@@ -27,7 +29,7 @@ export function AgentLoading({ text }) {
   return (
     <div className="pa-card pa-loading" role="status">
       <span className="pa-dots"><i /><i /><i /></span>
-      <span>{text || 'الوكيل يقرأ طلبك وبياناتك ليسألك عمّا يلزم…'}</span>
+      <span>{text || 'أقرأ طلبك والبيانات المتاحة…'}</span>
     </div>
   );
 }
@@ -38,8 +40,8 @@ export function AgentSummary({ decisions, understood }) {
   return (
     <div className="pa-card pa-sum">
       <button className="pa-sum-h" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="pa-ic" aria-hidden="true">✓</span>
-        <b>قراراتك ({decisions.length}) — بُني عليها التطبيق</b>
+        <span className="pa-ic" aria-hidden="true">{CHECK}</span>
+        <b>اختياراتك ({decisions.length})</b>
         <span className={`pa-chev ${open ? 'on' : ''}`} aria-hidden="true">‹</span>
       </button>
       {open && (
@@ -90,12 +92,13 @@ export default function AgentAsk({ understood, questions, onDone, onCancel, fini
   if (!q) return null;
   return (
     <div className="pa-card pa-ask" dir="rtl">
+      <span className="pa-bar" aria-hidden="true">{questions.map((x, i) => <i key={x.id} className={i < idx ? 'on' : i === idx ? 'cur' : ''} />)}</span>
       <div className="pa-head">
-        <span className="pa-badge">الوكيل</span>
-        <span className="pa-step">سؤال {idx + 1} من {questions.length}</span>
-        <span className="pa-prog" aria-hidden="true">{questions.map((x, i) => <i key={x.id} className={i < idx ? 'on' : i === idx ? 'cur' : ''} />)}</span>
+        <span className="pa-mark" aria-hidden="true">{SPARK}</span>
+        <b>قبل أن أبدأ</b>
+        <span className="pa-step">{idx + 1} من {questions.length}</span>
       </div>
-      {idx === 0 && understood && <p className="pa-und">فهمتُ: {understood}</p>}
+      {idx === 0 && understood && <p className="pa-und">{understood}</p>}
       <h4 className="pa-q">{q.q}</h4>
       {q.why && <p className="pa-why">{q.why}</p>}
       {q.type === 'multi' && <p className="pa-hint">اختر كلّ ما ينطبق</p>}
@@ -106,7 +109,7 @@ export default function AgentAsk({ understood, questions, onDone, onCancel, fini
             const on = q.type === 'text' ? a.text === o.label : (a.sel || []).includes(i);
             return (
               <button key={i} type="button" className={`pa-opt ${on ? 'on' : ''}`} onClick={() => pick(i)} aria-pressed={on}>
-                {q.type === 'multi' && <span className="pa-box" aria-hidden="true">{on ? '✓' : ''}</span>}
+                {q.type !== 'text' && <span className={`pa-ind ${q.type === 'multi' ? 'sq' : ''}`} aria-hidden="true">{CHECK}</span>}
                 <span className="pa-opt-t"><b>{o.label}{recSet.has(i) && <em className="pa-rec">مقترح</em>}</b>{o.hint && <small>{o.hint}</small>}</span>
               </button>
             );
@@ -120,10 +123,10 @@ export default function AgentAsk({ understood, questions, onDone, onCancel, fini
 
       <div className="pa-foot">
         {idx > 0 && <button type="button" className="pa-btn ghost" onClick={() => setIdx((i) => i - 1)}>السابق</button>}
-        <button type="button" className="pa-btn ghost" onClick={skip} title="خذ اقتراح الوكيل لهذا السؤال">قرّر أنت</button>
+        <button type="button" className="pa-btn ghost" onClick={skip} title="اترك هذا الاختيار لي">قرّر أنت</button>
         <span className="pa-sp" />
-        {!last && <button type="button" className="pa-link" onClick={allRec}>{finishLabel} بالمقترحات</button>}
-        {onCancel && idx === 0 && <button type="button" className="pa-link" onClick={onCancel}>تخطَّ الأسئلة</button>}
+        {!last && <button type="button" className="pa-link" onClick={allRec}>أكمل بالمقترحات</button>}
+        {onCancel && idx === 0 && <button type="button" className="pa-link" onClick={onCancel}>تخطَّ</button>}
         {(q.type !== 'single' || last || !!(a.text || '').trim()) && (
           <button type="button" className="pa-btn" disabled={!hasAnswer && q.type !== 'multi'} onClick={() => next()}>{last ? finishLabel : 'التالي'}</button>
         )}

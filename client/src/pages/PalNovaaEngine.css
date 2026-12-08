@@ -308,11 +308,7 @@
 .pne-root .pn-build-bar span{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--accent),var(--accent-2,#e9a06b));transition:width .55s cubic-bezier(.4,0,.2,1)}
 @keyframes pnSegPulse{0%,100%{opacity:.3}50%{opacity:.85}}
 .pne-root .suggests{display:flex;flex-wrap:wrap;gap:10px 8px;margin-top:9px}
-.pne-root .tool.chip.agent-tool{gap:6px}
-.pne-root .tool.chip.agent-tool .agent-dot{width:7px;height:7px;border-radius:50%;background:var(--faint,#9aa0a6);margin-inline-start:2px}
-.pne-root .tool.chip.agent-tool.on{background:var(--accent-soft,rgba(224,123,57,.14));border-color:var(--accent-line);color:var(--accent-2)}
-.pne-root .tool.chip.agent-tool.on .agent-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
-.pne-root .msg-ai .body .pa-card{max-width:560px}
+.pne-root .msg-ai .body .pa-card{max-width:580px;width:100%}
 .pne-root .tool.chip.expand.on{background:var(--accent-soft,rgba(224,123,57,.14));border-color:var(--accent-line);color:var(--accent-2)}
 .pne-root .suggest{font-size:12.5px;border:1px solid var(--line-2);border-radius:999px;padding:4px 12px;color:var(--text-2)}
 .pne-root .suggest:hover{border-color:#3b424c;color:var(--text);background:var(--surface)}
