@@ -70,7 +70,7 @@ const govs = require('./govs');
 const PREFER_GOV = govs.GOV_SLUG;   // Governarates_1 — المصدرُ الوحيد لحدود المحافظات
 function dedupe(cat) {
     const hasGov = cat.some((l) => l.slug === PREFER_GOV);
-    return cat.filter((l) => Number(l.count) > 0 && !(hasGov && govs.isDuplicate(l.slug)));
+    return cat.filter((l) => (l.live || Number(l.count) > 0) && !(hasGov && govs.isDuplicate(l.slug)));
 }
 
 /* سطرٌ لكلّ طبقة: slug · الموضوع · الجهة · النوع · العدد · الهندسة · ملاحظة · حقول */
@@ -80,7 +80,7 @@ function senseLine(l, withFields = true) {
     const topic = s ? s.topic : l.name;
     const town = /_in\d+$/.test(l.slug) ? ' (نسخةٌ مُنقّحة لهذه البلدة)' : '';
     const tags = [s && OWNER_AR[s.owner], s && ROLE_AR[s.role]].filter(Boolean).join('، ');
-    return `• ${l.slug} — ${topic}${town}${tags ? ` [${tags}]` : ''} — ${Number(l.count || 0).toLocaleString('en')} ${geo}`
+    return `• ${l.slug} — ${topic}${town}${tags ? ` [${tags}]` : ''} — ${l.live ? 'GeoMOLG مباشر ·' : Number(l.count || 0).toLocaleString('en')} ${geo}`
         + (s && s.note ? ` — ${s.note}` : '')
         + (withFields && (l.fields || []).length ? ` — حقول: ${l.fields.slice(0, 8).join(', ')}` : '');
 }

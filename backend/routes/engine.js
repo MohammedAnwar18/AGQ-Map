@@ -1708,7 +1708,7 @@ const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات و
  3) النطاق: «بلدة/مدينة/قرية X» أو اسمُ بلدةٍ وحده ⇒ level=lgu (حدود الهيئة المحليّة). «محافظة X» ⇒ level=governorate (حدود المحافظة كاملةً، لا المدينة). «الضفة» ⇒ westbank. حدودُ المكان المطلوب تُجلَب تلقائيّاً — لا تسأل عنها.
  4) الطبقات: اختر من الكتالوج المرفق بـslug حرفيّاً ما يطابق الموضوعَ والجهةَ معاً (اقرأ الموضوع والملاحظة في كلّ سطر، لا الـslug). طبقةُ موضوعٍ آخر لا تُختار ولو تشابه الاسم (محطات الكهرباء ليست مستوطنات). «مناطق أ/ب/ج» تقسيمُ صلاحيات لا حدود بلدة — فقط إن ذُكرت صراحةً. «التجمّعات في محافظة» ⇒ طبقة حدود البلدات (مضلّعات بأسمائها).
     «كلّ الداتا/البيانات في بلدة X» أو «بوّابة مكانيّة لـX» ⇒ اختر كلّ طبقات المعالم المفيدة لبلدةٍ (مدارس، مساجد، مرافق، آثار، أحواض، قطع، طرق، ينابيع، آبار، استخدامات أراضٍ…) — يُفحص آليّاً ما له معالمُ داخلها.
- 5) الناقص: ما طُلب ولا يوجد في المكتبة يُكتب في missing بصدق (مثل: المستوطنات الكبرى غير متوفّرة، المتوفّر البؤر فقط) — لا تستبدله بطبقةٍ أخرى بصمت.
+ 5) الناقص: سطورُ «GeoMOLG مباشر» طبقاتٌ متاحةٌ كغيرها تماماً (تُقرأ من مصدرها داخل حدود المكان) — اخترها متى طابقت، ولا تقل عنها «غير مسجّلة/غير متوفّرة» ولا تسأل الإذن بجلبها. وطلبُ «من الجيومولج» يعني هذا الكتالوج كلَّه. لا تكتب في missing إلّا ما راجعتَ له الكتالوج سطراً سطراً بكلّ مرادفاته فلم تجده — لا تستبدله بطبقةٍ أخرى بصمت.
 
 (ب) الأسئلة:
 - لا تسأل عمّا ذكره الطلب صراحةً ولا عمّا حسمتَه في plan، ولا أسئلةً تقنيّة. سؤالٌ واحد لكلّ قرار، والاقتراحات نصوصٌ حقيقيّة كاملة.
@@ -1868,13 +1868,13 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
             mode === 'static' ? Promise.resolve([]) : gmIndex(DATA_API).catch(() => []),
         ]);
         const cat = sem.dedupe(catalogFor(rows, town?.id));
-        const gmTxt = isEdit ? '' : gmCatalogText(gm, rows);
+        const gmTxt = gmCatalogText(gm, rows);   // احتياطٌ: ما لم يدخل الكتالوج بعد
         // «بلدة دورا القرع في رام الله»: البلدةُ معروفةٌ بعينها واسمُ المحافظة للتعريف فقط ⇒ لا التباس ولا سؤال
         const ambiguous = !!(g && !g.explicit && !isEdit && !(town && !String(town.name).includes(g.name)));
         const placeTxt = town ? `«${town.name}» (${town.level === 'governorate' ? 'محافظة' : 'هيئة محليّة: مدينة/بلدة/قرية'})` : 'لم يُعرف من النصّ';
         const ctxTxt = `\n\nالمكان في المكتبة: ${placeTxt}`
             + (ambiguous ? `\nتنبيه: «${g.name}» اسمُ مدينةٍ ومحافظة ولم يحدّد الطلب — سيُسأل المستخدم عن ذلك تلقائيّاً، فلا تسأل عنه أنت (اجعل level=lgu مبدئيّاً).` : '')
-            + `\n\nكتالوج مكتبة PalNovaa لهذا المكان (slug — الموضوع [الجهة، النوع] — العدد — ملاحظة):\n${sem.semanticCatalog(cat, !isEdit).slice(0, 9000)}` + gmTxt;
+            + `\n\nكتالوج مكتبة PalNovaa لهذا المكان (slug — الموضوع [الجهة، النوع] — العدد — ملاحظة):\n${sem.semanticCatalog(cat, !isEdit).slice(0, 20000)}` + gmTxt;
         const user = (isEdit ? `تطبيقٌ قائم: «${clip(b.title, 120)}» — ${clip(b.summary, 300)}\nطلبُ التعديل:\n${raw}` : `الطلب:\n${raw}`)
             + (ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : '') + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) من موقعه.' : '') + ctxTxt;
         const out = await quickComplete(KEY, mode === 'static' ? AGENT_STATIC_SYS : AGENT_ASK_SYS, user, 1500);
@@ -1934,7 +1934,7 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
     const raw = new Map(rows.map((l) => [l.slug, l]));
     const layers = [...pick].map((s) => raw.get(s)).filter(Boolean).map((l) => ({
         slug: l.slug, name: sem.topicOf({ slug: l.slug, name: arName(l.name_ar || l.name_en) }), geometry: l.geometry_type, count: l.feature_count,
-        fields: (l.fields || []).map((f) => f && f.name).filter((n) => n && !SKIP_FIELD.test(n)).slice(0, 20), is_boundary: !!l.is_boundary, name_field: l.name_field, minzoom: l.minzoom,
+        fields: (l.fields || []).map((f) => f && f.name).filter((n) => n && !SKIP_FIELD.test(n)).slice(0, 20), is_boundary: !!l.is_boundary, name_field: l.name_field, minzoom: l.minzoom, ...(l.live ? { live: true } : {}),
     }));
     // حدُّ المكان نفسه بمستواه — يُضاف دائماً حين يُعرف المكان
     if (place) {
@@ -2150,7 +2150,11 @@ async function pnCatalog(DATA_API) {
     clearTimeout(t);
     const j = await r.json();
     const L = (Array.isArray(j) ? j : (j.layers || j.rows || [])).filter((l) => l && l.slug && Number(l.feature_count) > 0 && !govs.isDuplicate(l.slug));   // نسخُ المحافظات تُطوى في المعتمدة
-    pnCatCache = { at: Date.now(), rows: L };
+    /* كلُّ طبقات GeoMOLG الباقية طبقاتٌ في المكتبة نفسها، تُقرأ مباشرةً من مصدرها عند الطلب
+       (‏/api/data/query يسأل GeoMOLG داخل الحدود) — فلا تُنزَّل، ولا يُقال لها «غير مسجّلة» */
+    const gm = await gmIndex(DATA_API).catch(() => []);
+    for (const g of gmMissing(gm, L)) L.push({ slug: g.slug, name_ar: g.name_ar, name_en: g.name_en, geometry_type: g.geometry, feature_count: null, fields: [], is_boundary: false, live: true });
+    pnCatCache = { at: gm.length ? Date.now() : Date.now() - 9 * 60e3, rows: L };
     pnLayerCache = { at: Date.now(), slugs: L.map((l) => l.slug) };
     return L;
 }
@@ -2202,7 +2206,7 @@ function catalogFor(rows, placeId) {
         if (m) return id && m[1] === id;               // نسخةُ هذه البلدة فقط
         return !variants.has(l.slug);                   // العامّةُ تُخفى إن وُجدت نسختُها للبلدة
     }).map((l) => ({
-        slug: l.slug, geometry: l.geometry_type, count: l.feature_count,
+        slug: l.slug, geometry: l.geometry_type, count: l.feature_count, ...(l.live ? { live: true } : {}),
         name: (() => {
             const s = sem.senseOf(l.slug), base = String(l.name_ar || l.name_en || l.slug).replace(/\s+/g, ' ').trim();
             if (!s) return base + (l.is_boundary ? ' — طبقة حدود' : '');
@@ -2213,7 +2217,7 @@ function catalogFor(rows, placeId) {
             .slice(0, 12).map((f) => (f.alias && f.alias !== f.name && /[\u0600-\u06FF]/.test(f.alias) ? `${f.name}(${f.alias})` : f.name)),
     }));
 }
-const catalogText = (cat) => cat.map((l) => `• pn=${l.slug} · ${l.name} · ${l.geometry} · ${l.count} معلم${l.fields.length ? ` · الحقول: ${l.fields.join(', ')}` : ''}`).join('\n');
+const catalogText = (cat) => cat.map((l) => `• pn=${l.slug} · ${l.name} · ${l.geometry} · ${l.live ? 'مباشر من GeoMOLG' : l.count + ' معلم'}${l.fields.length ? ` · الحقول: ${l.fields.join(', ')}` : ''}`).join('\n');
 // البلدةُ من نصّ المستخدم نفسه قبل الذكاء (ليُعطى كتالوجَها الصحيح)
 async function findTownFromText(raw, pn, DATA_API) {
     // ١) اسمُ حدٍّ رسميّ واردٌ حرفيّاً في النصّ (الأدقّ، بلا اعتمادٍ على «بلدة/في» قبله)
@@ -2405,12 +2409,20 @@ async function runBuildPipeline(b, ctx, send) {
            «أضِف حدود البيرة» يأتي على مشروعٍ قائم، وبلا هذا السياق لا يعرف
            النموذج أنّ طبقة الحدود موجودةٌ أصلاً فيرتجل شكلاً تقريبيّاً.
            والكلفة صفرٌ حين لا تطابُق — resolveLibrary تُعيد null فلا يُحقَن شيء. */
-        let geoC = null;
+        let geoC = null, geoExt = null;
+        const editGeo = currentHtml || (b.files && Object.keys(b.files).length) ? (product.manifestOf(b) || {}).geo || null : null;
         {
             /* خطّةُ الوكيل (فهمٌ بالمعنى قبل الجلب) أدقّ من المطابقة اللفظيّة — والمطابقةُ احتياطٌ حين لا خطّة */
             const ap = cleanAgentPlan(b.agentPlan);
             let lib = ap ? await libraryFromPlan(ap, b.decisions, prompt).catch(() => null) : null;
+            /* تعديلٌ على خريطةٍ لها عقد: ما فهمه الوكيل من طبقاتٍ جديدة يُفحص داخل نطاقها ويدخل العقد */
+            if (lib && editGeo) {
+                geoExt = await geoContract.extend(editGeo, lib, userPrompt).catch((e) => { console.warn('engine: geo-ext', e.message); return null; });
+                if (geoExt) { prompt += geoExt.text; send({ type: 'library', place: editGeo.place ? editGeo.place.name : null, layers: geoExt.add.map((l) => ({ slug: l.id, name: l.name, count: l.count })) }); }
+                lib = null;
+            }
             if (lib) prompt += precisionBlock(lib);
+            else if (editGeo) { /* العقدُ قائم: لا حقنَ روابطَ تخالفه */ }
             /* موقعُ خدماتٍ بلا ذكرٍ لبياناتٍ مكانيّة: المطابقةُ اللفظيّة تُقحم طبقاتٍ لا صلة لها
                («كهرباء» ⇒ محطّات تحويل) — فلا تُستعمل إلّا إن طلب خريطةَ بياناتٍ صراحةً */
             else if (!(b.expanded === true && (b.product === true || product.hasManifest(b) || (!currentHtml && b.product !== false && product.isProduct(userPrompt)))) || /طبق[ةهات]|حدود|قطع الأراضي|أحواض|مستوطن|محافظات|بيانات مكاني|GIS|layer/i.test(userPrompt)) lib = await resolveLibrary(prompt);
@@ -2509,10 +2521,13 @@ async function runBuildPipeline(b, ctx, send) {
         /* تثبيتُ الوصف والتنظيف — يُعاد بعد كلّ جولة إصلاح */
         const settle = (o) => {
             if (!o || !o.html) return o;
-            const man = newMan || appKit.extractManifest((o.files && o.files['index.html']) || o.html);
-            if (newMan || (man && editingExpanded)) {
-                o.html = appKit.embedManifest(o.html, newMan);
-                if (o.files && o.files['index.html']) o.files['index.html'] = appKit.embedManifest(o.files['index.html'], newMan);
+            let man = newMan || appKit.extractManifest((o.files && o.files['index.html']) || o.html);
+            const grow = !newMan && man && man.geo && geoExt && geoExt.add.length;
+            if (grow) { man = geoContract.merge(man, geoExt.add); if (o.mode === 'files-noop') { o.mode = 'files-diff'; o.applied = 1; } else if (o.mode === 'diff' && !o.applied) o.applied = 1; }
+            if (newMan || grow || (man && editingExpanded)) {
+                const em = newMan || (grow ? man : null);
+                o.html = appKit.embedManifest(o.html, em);
+                if (o.files && o.files['index.html']) o.files['index.html'] = appKit.embedManifest(o.files['index.html'], em);
             }
             if (man) {
                 o.html = appKit.scrubFakes(o.html, man);
@@ -3865,7 +3880,7 @@ router.get('/admin/projects', authenticateToken, isAdmin, async (req, res) => {
 router.get('/geomolg/status', async (req, res) => {
     const DATA_API = require('../dataengine/library').DATA_API;
     const [gm, probe] = await Promise.all([gmIndex(DATA_API).catch(() => []), gmEnsure(DATA_API, '__probe__', null)]);
-    res.json({ ok: true, index: gm.length, missingFromLibrary: gmMissing(gm, await pnCatalog(DATA_API).catch(() => [])).length, auth: probe && probe.reason === 'not_in_index' ? 'ok' : (probe && probe.reason) || 'unknown' });
+    res.json({ ok: true, index: gm.length, live: (await pnCatalog(DATA_API).catch(() => [])).filter((l) => l.live).length, auth: probe && probe.reason === 'not_in_index' ? 'ok' : (probe && probe.reason) || 'unknown' });
 });
 router.get('/admin/humain', authenticateToken, isAdmin, (req, res) => res.json({ ok: true, ...humain.status() }));
 

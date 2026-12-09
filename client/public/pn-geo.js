@@ -78,7 +78,9 @@
     + '@media(max-width:860px){.pn-map-shell{flex-direction:column!important;height:auto!important;overflow:visible}.pn-map-shell>.pn-map{flex:none;order:-1;width:100%;height:58vh!important}.pn-map-shell>.pn-map-side{flex:none;width:100%;max-height:none;overflow:visible}}'
     + '.pn-pop{font:500 13px/1.6 var(--font-body,system-ui);min-width:170px;text-align:right}.pn-pop small{display:block;color:var(--text-3,#6b7280);font-size:11.5px}.pn-pop b{display:block;font-size:14.5px;margin-bottom:4px}.pn-pop .r{display:flex;justify-content:space-between;gap:14px;padding:3px 0;border-top:1px solid var(--line,#e6e8ec)}.pn-pop .r span:first-child{color:var(--text-3,#6b7280)}.pn-pop .pn-dir{margin-top:8px;width:100%;min-height:34px;border:0;border-radius:8px;background:var(--accent,#1f5fd6);color:var(--on-accent,#fff);font:600 13px var(--font-body,inherit);cursor:pointer}'
     + '.pn-lp{display:grid;gap:6px}.pn-lp label{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:var(--surface-2,#f5f6f8);cursor:pointer;font-size:14px}.pn-lp i{width:12px;height:12px;border-radius:50%;flex:none}.pn-lp i.line{height:4px;width:16px;border-radius:2px}.pn-lp i.polygon{border-radius:3px}.pn-lp span{flex:1}.pn-lp em{font-style:normal;color:var(--text-3,#6b7280);font-size:12.5px}.pn-lp input{width:17px;height:17px;accent-color:var(--accent,#1f5fd6)}'
-    + '.pn-busy{position:absolute;z-index:900;top:12px;left:50%;transform:translateX(-50%);background:var(--surface,#fff);color:var(--text,#111);padding:8px 16px;border-radius:20px;box-shadow:0 4px 14px rgba(0,0,0,.18);font:500 13px var(--font-body,system-ui)}.pn-busy button{margin-inline-start:10px;border:0;background:none;color:var(--accent,#1f5fd6);font:inherit;font-weight:700;cursor:pointer}.pn-mt{background:#111827;color:#fff;border:0;border-radius:8px;font:600 12.5px system-ui;box-shadow:none}.pn-mt:before{display:none}';
+    + '.pn-busy{position:absolute;z-index:900;top:12px;left:50%;transform:translateX(-50%);background:var(--surface,#fff);color:var(--text,#111);padding:8px 16px;border-radius:20px;box-shadow:0 4px 14px rgba(0,0,0,.18);font:500 13px var(--font-body,system-ui)}.pn-busy button{margin-inline-start:10px;border:0;background:none;color:var(--accent,#1f5fd6);font:inherit;font-weight:700;cursor:pointer}.pn-mt{background:#111827;color:#fff;border:0;border-radius:8px;font:600 12.5px system-ui;box-shadow:none}.pn-mt:before{display:none}'
+    + '.pn-gmc .tg{border:0;border-radius:10px;min-height:40px;padding:0 14px;background:var(--surface,#fff);color:var(--text,#111);box-shadow:0 2px 10px rgba(0,0,0,.25);font:600 13.5px var(--font-body,system-ui);cursor:pointer}.pn-gmc .pp{margin-top:8px;width:min(300px,78vw);padding:12px;border-radius:12px;background:var(--surface,#fff);color:var(--text,#111);box-shadow:0 6px 24px rgba(0,0,0,.28)}.pn-gmc .pp[hidden]{display:none}'
+    + '.pn-gm{display:grid;gap:8px;font:500 13.5px/1.5 var(--font-body,system-ui)}.pn-gm .bar{display:flex;gap:6px}.pn-gm button{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--line,#dfe3e8);background:transparent;border-radius:9px;min-height:38px;padding:4px 10px}.pn-gm .bar button{flex:1}.pn-gm .bar button[aria-pressed=true]{background:var(--accent,#1f5fd6);border-color:transparent;color:var(--on-accent,#fff)}.pn-gm input{font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,#dfe3e8);border-radius:9px;padding:7px 10px;width:100%;box-sizing:border-box}.pn-gm p{margin:0;color:var(--text-3,#6b7280);font-size:12.5px}.pn-gm p:empty{display:none}.pn-gm .ls{display:grid;gap:5px;max-height:min(44vh,360px);overflow-y:auto}.pn-gm .it{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:right}.pn-gm .it em{font-style:normal;font-size:12px;color:var(--text-3,#6b7280);white-space:nowrap}.pn-gm .it:disabled{opacity:.6}';
   var st = D.createElement('style'); st.setAttribute('data-pn', 'geo'); st.textContent = css; (D.head || D.documentElement).appendChild(st);
   function size(el) {
     var vh = w.innerHeight, shell = el.closest('.pn-map-shell');
@@ -163,6 +165,61 @@
         return d.ready.then(function () { return d; });
       };
       var order = function () { g.layers.forEach(function (d) { if (d.geom === 'polygon' && d.leaflet && m.hasLayer(d.leaflet) && d.leaflet.bringToBack) d.leaflet.bringToBack(); }); };
+      /* بياناتٌ من GeoMOLG أثناء العمل: تُسأل الوزارة الآن عمّا داخل الحدّ (أو المنطقة المرسومة) وحده */
+      g.addLive = function (slug, a) {
+        a = a || {}; var id = slug + (a.poly ? '_' + Date.now().toString(36) : ''), ex = g.layer(id); if (ex && !ex.error) { if (!ex.on) g.toggle(id, true); return Promise.resolve(ex); }
+        if (ex) g.layers.splice(g.layers.indexOf(ex), 1);
+        var b = m.getBounds(), q = 'https://data.palnovaa.com/api/data/query?layer=' + encodeURIComponent(slug) + '&limit=5000';
+        if (place && place.id) q += '&in=' + encodeURIComponent(place.id);
+        if (a.poly) q += '&poly=' + encodeURIComponent(a.poly.map(function (p) { return p.lng.toFixed(6) + ',' + p.lat.toFixed(6); }).join(';'));
+        else if (!place) q += '&bbox=' + [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(5); }).join(',');
+        return g.addLayer({ id: id, name: a.name || slug, url: q, geom: a.geom });
+      };
+      g.geomolg = function (to) {
+        to = typeof to === 'string' ? D.querySelector(to) : to; if (!to) return;
+        to.textContent = ''; var box = h('div', 'pn-gm'); box.dir = 'rtl'; to.appendChild(box);
+        var poly = null, inp = h('input'), bar = h('div', 'bar'), list = h('div', 'ls'), msg = h('p', null, 'جارٍ تحميل القائمة…'), all = [];
+        inp.type = 'search'; inp.placeholder = 'ابحث عن طبقة: مبانٍ، طرق، مخططات…'; inp.setAttribute('aria-label', 'بحث عن طبقة');
+        var sc = [h('button', null, place ? 'داخل ' + place.name : 'الشاشة الحاليّة'), h('button', null, 'منطقةٌ أرسمها')];
+        var mark = function () { sc.forEach(function (b, i) { b.type = 'button'; b.setAttribute('aria-pressed', String(!!poly === !!i)); }); };
+        sc[0].onclick = function () { poly = null; if (g.__gp) { g.__gp.remove(); g.__gp = null; } g.measure(null); mark(); msg.textContent = ''; };
+        sc[1].onclick = function () { g.measure(null); msg.textContent = 'انقر على الخريطة لرسم الحدود، ثمّ نقرةٌ مزدوجة للإنهاء'; draw(m, function (pts) { poly = pts; if (g.__gp) g.__gp.remove(); g.__gp = L.polygon(pts, { color: '#22d3ee', weight: 3, fillOpacity: 0.08, interactive: false }).addTo(m); msg.textContent = 'حُدّدت المنطقة — اختر طبقةً'; mark(); }); };
+        sc.forEach(function (b) { bar.appendChild(b); }); box.appendChild(bar); box.appendChild(inp); box.appendChild(msg); box.appendChild(list); mark();
+        var show = function () {
+          list.textContent = ''; var s = nz(inp.value).trim();
+          all.filter(function (x) { return !s || s.split(/\s+/).every(function (t) { return nz(x.name_ar + ' ' + x.name_en).indexOf(t) >= 0; }); }).slice(0, 60).forEach(function (x) {
+            var b = h('button', 'it'), e = h('em', null, /point/i.test(x.geometry) ? 'نقاط' : /line/i.test(x.geometry) ? 'خطوط' : 'مضلّعات'); b.type = 'button'; b.appendChild(h('span', null, x.name_ar || x.name_en)); b.appendChild(e);
+            b.onclick = function () {
+              b.disabled = true; e.textContent = 'جارٍ الجلب…';
+              g.addLive(x.slug, { name: x.name_ar || x.name_en, poly: poly, geom: /point/i.test(x.geometry) ? 'point' : /line/i.test(x.geometry) ? 'line' : 'polygon' }).then(function (d) {
+                b.disabled = false; e.textContent = d.error ? 'تعذّر — أعد المحاولة' : d.count ? d.count.toLocaleString('en') + ' معلم' : 'لا معالم هنا';
+                if (!d.error && !d.count) g.layers.splice(g.layers.indexOf(d), 1), fire('change', g);
+              });
+            };
+            list.appendChild(b);
+          });
+          if (all.length && !list.children.length) list.appendChild(h('p', null, 'لا طبقةَ بهذا الاسم'));
+        };
+        inp.oninput = show;
+        F0('https://data.palnovaa.com/api/data/geomolg/index').then(function (r) { return r.json(); }).then(function (j) { all = (j.layers || []).filter(function (x) { return (x.name_ar || x.name_en) && !/gaza|غزة/i.test(x.slug + x.name_ar); }); msg.textContent = ''; show(); }, function () { msg.textContent = 'تعذّر تحميل القائمة'; });
+      };
+      /* رسمُ منطقة: نقرٌ للرؤوس ونقرةٌ مزدوجة للإنهاء */
+      function draw(m, done) {
+        var pts = [], ln = L.polygon([], { color: '#22d3ee', weight: 3, dashArray: '6 5', interactive: false }).addTo(m), c, dd; el.style.cursor = 'crosshair'; m.doubleClickZoom.disable();
+        c = function (e) { var z = pts[pts.length - 1]; if (z && m.latLngToContainerPoint(z).distanceTo(m.latLngToContainerPoint(e.latlng)) < 6) return; pts.push(e.latlng); ln.setLatLngs(pts); };
+        dd = function () { if (pts.length < 3) return; stop(); done(pts); };
+        var stop = function () { m.off('click', c); m.off('dblclick', dd); ln.remove(); el.style.cursor = ''; setTimeout(function () { m.doubleClickZoom.enable(); }, 300); g.__ds = null; };
+        if (g.__ds) g.__ds(); g.__ds = stop; m.on('click', c); m.on('dblclick', dd);
+      }
+      if (G.live && o.live !== false) {
+        var gmc = L.control({ position: 'topright' });
+        gmc.onAdd = function () {
+          var w0 = h('div', 'pn-gmc'), bt = h('button', 'tg', '＋ بيانات GeoMOLG'), pn = h('div', 'pp'); w0.dir = 'rtl'; bt.type = 'button'; pn.hidden = true; bt.setAttribute('aria-expanded', 'false');
+          bt.onclick = function () { pn.hidden = !pn.hidden; bt.setAttribute('aria-expanded', String(!pn.hidden)); if (!pn.hidden && !pn.firstChild) g.geomolg(pn); };
+          w0.appendChild(bt); w0.appendChild(pn); L.DomEvent.disableClickPropagation(w0); L.DomEvent.disableScrollPropagation(w0); return w0;
+        };
+        gmc.addTo(m);
+      }
       g.layer = function (id) { return g.layers.find(function (d) { return d.id === id; }); };
       g.toggle = function (id, on) { var d = g.layer(id); if (!d) return; d.on = on == null ? !d.on : !!on; if (d.leaflet) { if (d.on) { m.addLayer(d.leaflet); order(); } else m.removeLayer(d.leaflet); } fire('change', g); };
       var nz = function (s) { return String(s).toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي'); };

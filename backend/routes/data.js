@@ -20,6 +20,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
 const govs = require('../dataengine/govs');
+const geomolgLive = require('../dataengine/geomolg-live');
 const { authenticateToken } = require('../middleware/auth');
 const { isAdmin } = require('../middleware/adminAuth');
 
@@ -290,7 +291,28 @@ router.get('/query', async (req, res) => {
         const isGov = slug === govs.GOV_SLUG;
 
         const lr = await pool.query('SELECT id, name_ar FROM geo_layers WHERE slug = $1', [slug]);
-        if (!lr.rows.length) return bad(res, 404, 'الطبقة غير موجودة');
+        const poly = geomolgLive.parsePoly(req.query.poly);
+        /* ليست في المكتبة ⇒ تُسأل GeoMOLG مباشرةً داخل الحدود نفسها (بلا تنزيل) */
+        if (!lr.rows.length || !(await pool.query('SELECT 1 FROM geo_features WHERE layer_id = $1 LIMIT 1', [lr.rows[0].id])).rows.length) {
+            let ids = idList(req.query.in);
+            if (!ids.length && (req.query.gov || req.query.place)) {
+                const gv = await govPlace(govs.fromName(String(req.query.gov || req.query.place))).catch(() => null);
+                if (gv) ids = idList(gv.id);
+                else {
+                    const p = await pool.query('SELECT f.id FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id WHERE l.is_boundary = TRUE AND f.name % $1 ORDER BY similarity(f.name, $1) DESC, ST_Area(f.geom) ASC LIMIT 1', [String(req.query.place || '').slice(0, 120)]);
+                    if (!p.rows.length) return bad(res, 404, 'لم أجد المنطقة المطلوبة');
+                    ids = [p.rows[0].id];
+                }
+            }
+            const bb = String(req.query.bbox || '').split(',').map(Number);
+            let body;
+            try { body = await geomolgLive.query(slug, { ids, bbox: bb.length === 4 && bb.every(Number.isFinite) ? bb : null, poly, limit: num(req.query.limit, 0) }); }
+            catch (e) { res.set('Access-Control-Allow-Origin', '*'); return bad(res, e.code >= 400 && e.code < 600 ? e.code : 502, String(e.message || e)); }
+            if (body == null && !lr.rows.length) return bad(res, 404, 'الطبقة غير موجودة');
+            if (body != null) {
+            res.set('Access-Control-Allow-Origin', '*'); res.set('Cache-Control', 'public, max-age=900');
+            return res.type('application/json').send(body); }
+        }
         const layerId = lr.rows[0].id;
 
         const vals = [layerId];
@@ -356,6 +378,8 @@ router.get('/query', async (req, res) => {
                 where.push(`f.geom && ST_MakeEnvelope($${vals.length - 3},$${vals.length - 2},$${vals.length - 1},$${vals.length},4326)`);
             }
         }
+
+        if (poly) { vals.push(JSON.stringify({ type: 'Polygon', coordinates: [poly] })); where.push(`ST_Intersects(f.geom, ${geomolgLive.polySql(vals.length)})`); }
 
         // فلتر الخصائص: JSON فقط — محصّنٌ من الحقن ويستفيد من فهرس GIN
         if (req.query.filter) {
