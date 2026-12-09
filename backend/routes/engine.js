@@ -2498,11 +2498,7 @@ async function runBuildInner(b, ctx, send) {
             try {
                 const r = await pool.query('SELECT thread FROM engine_projects WHERE slug = $1 AND owner_id::text = $2', [String(b.slug).slice(0, 40), uid[1]]);
                 const said = (Array.isArray(r.rows[0] && r.rows[0].thread) ? r.rows[0].thread : []).filter((m) => m && m.role === 'user' && typeof m.text === 'string' && m.text.trim() && m.text.trim() !== userPrompt).map((m) => clip(m.text, 220));
-                if (said.length) prompt += '
-
-[ذاكرةُ المشروع — سياقٌ لئلّا تنقض قراراً سابقاً؛ نفّذ الطلبَ أعلاه وحده:]
-• الفكرة: ' + said[0] + said.slice(1).slice(-4).map((x) => '
-• طُلب سابقاً: ' + x.slice(0, 120)).join('');
+                if (said.length) prompt += '\n\n[ذاكرةُ المشروع — سياقٌ لئلّا تنقض قراراً سابقاً؛ نفّذ الطلبَ أعلاه وحده:]\n• الفكرة: ' + said[0] + said.slice(1).slice(-4).map((x) => '\n• طُلب سابقاً: ' + x.slice(0, 120)).join('');
             } catch { /* */ }
         }
         let usedGeoportal = false;

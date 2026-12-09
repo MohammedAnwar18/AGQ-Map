@@ -1,13 +1,14 @@
 #!/bin/bash
 # تثبيت/تحديث «عين المحرّك» على خادم البيانات: bash /opt/palnovaa/backend/eye/install.sh
 set -e
+S="$(dirname "$(readlink -f "$0")")/server.js"
 H=/opt/palnovaa-eye
 id palnovaa-eye &>/dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin palnovaa-eye
 mkdir -p $H; cd $H; [ -f package.json ] || echo '{"private":true}' > package.json
 [ -d node_modules/playwright-core ] || npm i playwright-core --no-audit --no-fund
 export PLAYWRIGHT_BROWSERS_PATH=$H/browsers
 ls browsers/chromium_headless_shell-* &>/dev/null || npx playwright-core install --with-deps chromium-headless-shell
-cp "$(dirname "$(readlink -f "$0")")/server.js" $H/server.js
+cp "$S" $H/server.js
 # صندوقُ Chromium الأمنيّ يحتاج userns الذي تقيّده Ubuntu — نأذن لهذا الملفّ التنفيذيّ وحده
 if [ -d /etc/apparmor.d ]; then
 cat > /etc/apparmor.d/palnovaa-eye <<A
