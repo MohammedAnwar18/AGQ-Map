@@ -80,6 +80,29 @@
     return b;
   }
 
+  /* لونُ المعلم حسب الطيف (فئويّ/متدرّج) — المصدرُ نفسُه الذي يبني المفتاح، فالتناسق مضمون */
+  function colorOf(d, f) {
+    var st = d.style, p = (f && f.properties) || {};
+    if (!st || st.mode === 'simple' || !st.field) return d.color;
+    var v = p[st.field];
+    if (st.mode === 'categorical') { var i = st.values.indexOf(v == null ? '' : String(v).trim()); return i >= 0 ? st.colors[i] : d.color; }
+    if (st.mode === 'graduated') { var n = parseFloat(String(v).replace(/,/g, '')); if (isNaN(n)) return d.color; for (var j = 0; j < st.breaks.length; j++) if (n <= st.breaks[j]) return st.colors[j] || d.color; return st.colors[st.colors.length - 1] || d.color; }
+    return d.color;
+  }
+  /* نقطةٌ داخل مضلّع (ray casting) — للتربيط المكانيّ بلا مكتبات */
+  function ringIn(pt, ring) { var x = pt[0], y = pt[1], inside = false; for (var i = 0, k = ring.length - 1; i < ring.length; k = i++) { var xi = ring[i][0], yi = ring[i][1], xj = ring[k][0], yj = ring[k][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside; } return inside; }
+  function inGeom(lng, lat, geom) {
+    if (!geom) return false; var pt = [lng, lat];
+    var polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+    for (var p = 0; p < polys.length; p++) { if (!ringIn(pt, polys[p][0])) continue; var hole = false; for (var r = 1; r < polys[p].length; r++) if (ringIn(pt, polys[p][r])) { hole = true; break; } if (!hole) return true; }
+    return false;
+  }
+  function hav(a, b) { var R = 6371000, d2r = Math.PI / 180, dLat = (b.lat - a.lat) * d2r, dLng = (b.lng - a.lng) * d2r, s = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * d2r) * Math.cos(b.lat * d2r) * Math.sin(dLng / 2) * Math.sin(dLng / 2); return 2 * R * Math.asin(Math.min(1, Math.sqrt(s))); }
+  var numv = function (v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? null : n; };
+  function hexrgb(h) { var m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); var n = m ? parseInt(m[1], 16) : 0x888888; return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  function rgbhex(c) { return '#' + c.map(function (x) { return Math.max(0, Math.min(255, Math.round(x))).toString(16).replace(/^(.)$/, '0$1'); }).join(''); }
+  function mixc(a, b, t) { return a.map(function (x, i) { return x + (b[i] - x) * t; }); }
+
   /* ④ عقدُ الحجم: .pn-map-shell (لوحة + خريطة) يملأ النافذة دائماً؛ وأيُّ حاويةٍ أخرى بلا ارتفاعٍ تُصحَّح */
   var css = '.pn-map-shell{display:flex!important;flex:none!important;width:100%;height:calc(100vh - var(--pn-top,64px))!important;height:calc(100dvh - var(--pn-top,64px))!important;min-height:420px;overflow:hidden;position:relative}'
     + '.pn-map-shell>.pn-map-side{flex:0 0 clamp(310px,26vw,400px);min-height:0;max-height:100%;overflow-y:auto;box-sizing:border-box}.pn-map-shell>.pn-map{flex:1 1 0;min-width:0;height:100%!important;position:relative}'
@@ -88,7 +111,10 @@
     + '.pn-lp{display:grid;gap:6px}.pn-lp label{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:var(--surface-2,#f5f6f8);cursor:pointer;font-size:14px}.pn-lp i{width:12px;height:12px;border-radius:50%;flex:none}.pn-lp i.line{height:4px;width:16px;border-radius:2px}.pn-lp i.polygon{border-radius:3px}.pn-lp span{flex:1}.pn-lp em{font-style:normal;color:var(--text-3,#6b7280);font-size:12.5px}.pn-lp input{width:17px;height:17px;accent-color:var(--accent,#1f5fd6)}'
     + '.pn-busy{position:absolute;z-index:900;top:12px;left:50%;transform:translateX(-50%);background:var(--surface,#fff);color:var(--text,#111);padding:8px 16px;border-radius:20px;box-shadow:0 4px 14px rgba(0,0,0,.18);font:500 13px var(--font-body,system-ui)}.pn-busy button{margin-inline-start:10px;border:0;background:none;color:var(--accent,#1f5fd6);font:inherit;font-weight:700;cursor:pointer}.pn-mt{background:#111827;color:#fff;border:0;border-radius:8px;font:600 12.5px system-ui;box-shadow:none}.pn-mt:before{display:none}'
     + '.pn-gmc .tg{border:0;border-radius:10px;min-height:40px;padding:0 14px;background:var(--surface,#fff);color:var(--text,#111);box-shadow:0 2px 10px rgba(0,0,0,.25);font:600 13.5px var(--font-body,system-ui);cursor:pointer}.pn-gmc .pp{margin-top:8px;width:min(300px,78vw);padding:12px;border-radius:12px;background:var(--surface,#fff);color:var(--text,#111);box-shadow:0 6px 24px rgba(0,0,0,.28)}.pn-gmc .pp[hidden]{display:none}'
-    + '.pn-gm{display:grid;gap:8px;font:500 13.5px/1.5 var(--font-body,system-ui)}.pn-gm .bar{display:flex;gap:6px}.pn-gm button{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--line,#dfe3e8);background:transparent;border-radius:9px;min-height:38px;padding:4px 10px}.pn-gm .bar button{flex:1}.pn-gm .bar button[aria-pressed=true]{background:var(--accent,#1f5fd6);border-color:transparent;color:var(--on-accent,#fff)}.pn-gm input{font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,#dfe3e8);border-radius:9px;padding:7px 10px;width:100%;box-sizing:border-box}.pn-gm p{margin:0;color:var(--text-3,#6b7280);font-size:12.5px}.pn-gm p:empty{display:none}.pn-gm .ls{display:grid;gap:5px;max-height:min(44vh,360px);overflow-y:auto}.pn-gm .it{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:right}.pn-gm .it em{font-style:normal;font-size:12px;color:var(--text-3,#6b7280);white-space:nowrap}.pn-gm .it:disabled{opacity:.6}';
+    + '.pn-gm{display:grid;gap:8px;font:500 13.5px/1.5 var(--font-body,system-ui)}.pn-gm .bar{display:flex;gap:6px}.pn-gm button{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--line,#dfe3e8);background:transparent;border-radius:9px;min-height:38px;padding:4px 10px}.pn-gm .bar button{flex:1}.pn-gm .bar button[aria-pressed=true]{background:var(--accent,#1f5fd6);border-color:transparent;color:var(--on-accent,#fff)}.pn-gm input{font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,#dfe3e8);border-radius:9px;padding:7px 10px;width:100%;box-sizing:border-box}.pn-gm p{margin:0;color:var(--text-3,#6b7280);font-size:12.5px}.pn-gm p:empty{display:none}.pn-gm .ls{display:grid;gap:5px;max-height:min(44vh,360px);overflow-y:auto}.pn-gm .it{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:right}.pn-gm .it em{font-style:normal;font-size:12px;color:var(--text-3,#6b7280);white-space:nowrap}.pn-gm .it:disabled{opacity:.6}'
+    + '.pn-lgc{background:var(--surface,#fff);color:var(--text,#111);padding:10px 12px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.22);max-width:230px;max-height:46vh;overflow:auto}'
+    + '.pn-lg{font:500 12.5px/1.5 var(--font-body,system-ui)}.pn-lg .sec{margin-bottom:9px}.pn-lg .sec:last-child{margin-bottom:0}.pn-lg b{display:block;font-size:12px;margin-bottom:5px;color:var(--text-2,#374151)}.pn-lg .r{display:flex;align-items:center;gap:8px;padding:2px 0}.pn-lg .r span{flex:1}'
+    + '.pn-lg .sw{width:14px;height:14px;flex:none;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}.pn-lg .sw.point{border-radius:50%;width:13px;height:13px;border:2px solid #fff}.pn-lg .sw.line{height:4px;width:18px;border-radius:2px}';
   var st = D.createElement('style'); st.setAttribute('data-pn', 'geo'); st.textContent = css; (D.head || D.documentElement).appendChild(st);
   function size(el) {
     var vh = w.innerHeight, shell = el.closest('.pn-map-shell');
@@ -148,8 +174,8 @@
       function build(d, fs) {
         var isPt = fs.some(function (f) { return /Point/.test(f.geometry.type); }), cl = isPt && L.markerClusterGroup && o.cluster !== false && (o.cluster === true || fs.length > 80) ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 44, chunkedLoading: true }) : null;
         var gj = L.geoJSON({ type: 'FeatureCollection', features: fs }, {
-          style: function (f) { return /Point/.test(f.geometry.type) ? {} : { color: d.color, weight: d.geom === 'line' ? 3 : 1.6, opacity: 0.95, fillColor: d.color, fillOpacity: 0.18 }; },
-          pointToLayer: function (f, ll) { return L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: d.color, fillOpacity: 0.95 }); },
+          style: function (f) { if (/Point/.test(f.geometry.type)) return {}; var c = colorOf(d, f), st = d.style; return { color: d.geom === 'line' ? c : (st && st.mode !== 'simple' ? '#ffffff' : c), weight: st ? st.weight : (d.geom === 'line' ? 3 : 1.6), opacity: 0.95, fillColor: c, fillOpacity: st ? st.fillOpacity : (d.geom === 'polygon' ? 0.18 : 0.9) }; },
+          pointToLayer: function (f, ll) { return L.circleMarker(ll, { radius: (d.style && d.style.radius) || 7, color: '#fff', weight: 2, fillColor: colorOf(d, f), fillOpacity: 0.95 }); },
           onEachFeature: function (f, ly) {
             var it = { id: d.id + ':' + (f.id != null ? f.id : d.items.length), layer: d.id, layerName: d.name, name: nameOf(d, f), color: d.color, props: f.properties || {}, feature: f, rows: rows(d, f, o.labels), __l: ly };
             it.latlng = ly.getLatLng ? ly.getLatLng() : ly.getBounds().getCenter();
@@ -256,6 +282,62 @@
         var draw = function () { box.textContent = ''; g.layers.forEach(function (d) { if (d.count === 0) return; var l = h('label'), i = h('i', d.geom || ''), c = h('input'); i.style.background = d.color; c.type = 'checkbox'; c.checked = d.on; c.onchange = function () { g.toggle(d.id, c.checked); }; l.appendChild(i); l.appendChild(h('span', null, d.name)); l.appendChild(h('em', null, d.error ? 'تعذّر التحميل' : d.count == null ? '…' : d.count.toLocaleString('en'))); l.appendChild(c); box.appendChild(l); }); };
         draw(); g.on('change', draw);
       };
+      /* مفتاحٌ مطابقٌ لما على الخريطة (شكلٌ ولونٌ ونصّ من الطيف نفسه) */
+      function swatch(shape, color) { var i = h('i', 'sw ' + (shape || 'polygon')); i.style.background = color; return i; }
+      g.legend = function (to) {
+        to = typeof to === 'string' ? D.querySelector(to) : to; if (!to) return;
+        var box = h('div', 'pn-lg'); box.dir = 'rtl'; to.textContent = ''; to.appendChild(box);
+        var draw = function () {
+          box.textContent = '';
+          g.layers.forEach(function (d) {
+            if (!d.on || d.count === 0) return;
+            var st = d.style && d.style.legend, sec = h('div', 'sec');
+            if (st && st.items.length > 1) { sec.appendChild(h('b', null, st.title)); st.items.forEach(function (it) { var r = h('div', 'r'), sp = h('span', null, it.label); if (/\d/.test(it.label) && /[–-]/.test(it.label)) { sp.style.direction = 'ltr'; sp.style.textAlign = 'right'; } r.appendChild(swatch(st.shape, it.color)); r.appendChild(sp); sec.appendChild(r); }); }
+            else { var r = h('div', 'r'); r.appendChild(swatch(d.geom, d.color)); r.appendChild(h('span', null, d.name)); sec.appendChild(r); }
+            box.appendChild(sec);
+          });
+        };
+        draw(); g.on('change', draw); g.on('ready', draw); return g;
+      };
+      /* ـــ التحليلُ المكانيّ: إحصاءٌ وتربيطٌ وجوارٌ، كلّه من المعالم الحقيقيّة ـــ */
+      g.stats = function (id) {
+        var d = g.layer(id); if (!d) return null; var its = d.items || [], out = { count: d.count != null ? d.count : its.length, numeric: {}, categories: {} };
+        (d.fields || []).forEach(function (fn) {
+          var name = fn.name || fn, nums = [], cat = {};
+          its.forEach(function (it) { var v = it.props[name]; if (v == null || v === '') return; var n = numv(v); if (n != null) nums.push(n); cat[String(v)] = (cat[String(v)] || 0) + 1; });
+          if (nums.length >= its.length * 0.6 && nums.length > 2) { var s = nums.reduce(function (a, b) { return a + b; }, 0); out.numeric[name] = { min: Math.min.apply(null, nums), max: Math.max.apply(null, nums), sum: s, mean: s / nums.length, n: nums.length }; }
+          else { var keys = Object.keys(cat); if (keys.length >= 2 && keys.length <= 40) out.categories[name] = keys.map(function (k) { return { value: k, count: cat[k] }; }).sort(function (a, b) { return b.count - a.count; }); }
+        });
+        return out;
+      };
+      g.countBy = function (id, field) { var d = g.layer(id); if (!d) return []; var m = {}; (d.items || []).forEach(function (it) { var v = it.props[field]; if (v == null || v === '') return; m[String(v)] = (m[String(v)] || 0) + 1; }); return Object.keys(m).map(function (k) { return { value: k, count: m[k] }; }).sort(function (a, b) { return b.count - a.count; }); };
+      g.within = function (latlng, meters, id) { var c = L.latLng(latlng.lat != null ? latlng : { lat: latlng[0], lng: latlng[1] }); return g.items(id ? { layer: id } : {}).map(function (it) { return { item: it, dist: hav(c, it.latlng) }; }).filter(function (x) { return x.dist <= meters; }).sort(function (a, b) { return a.dist - b.dist; }); };
+      g.nearest = function (latlng, id) { var r = g.within(latlng, Infinity, id); return r.length ? r[0] : null; };
+      /* تربيطٌ مكانيّ: عدُّ نقاطِ طبقةٍ داخل مضلّعات أخرى (points-in-polygon) ⇒ يضع _count ويعيد الإجمالَ والتفصيل */
+      g.join = function (ptId, polyId, opt) {
+        opt = opt || {}; var P = g.layer(ptId), G2 = g.layer(polyId); if (!P || !G2) return null;
+        var field = opt.as || '_count', per = [];
+        (G2.items || []).forEach(function (poly) {
+          var geom = poly.feature.geometry, n = 0;
+          (P.items || []).forEach(function (pt) { if (inGeom(pt.latlng.lng, pt.latlng.lat, geom)) n++; });
+          poly.props[field] = n; poly.rows.push([opt.label || 'العدد', n]); per.push({ name: poly.name, count: n, item: poly });
+        });
+        if (opt.choropleth !== false) g.recolor(polyId, field);
+        return { total: (P.items || []).length, perPolygon: per.sort(function (a, b) { return b.count - a.count; }) };
+      };
+      /* إعادةُ تلوينٍ متدرّجةٍ بحقلٍ رقميّ وقت التشغيل (مثلاً بعد التربيط) */
+      g.recolor = function (id, field, n) {
+        var d = g.layer(id); if (!d || !d.leaflet) return; n = n || 5;
+        var vals = (d.items || []).map(function (it) { return numv(it.props[field]); }).filter(function (x) { return x != null; }).sort(function (a, b) { return a - b; });
+        if (vals.length < 2) return;
+        var br = [], i; for (i = 1; i <= n; i++) { var q = vals[Math.min(vals.length - 1, Math.floor(vals.length * i / n))]; if (!br.length || q > br[br.length - 1]) br.push(q); }
+        var base = d.color, c = hexrgb(base), lo = mixc(c, [255, 255, 255], 0.74), hi = mixc(c, [0, 0, 0], 0.32), cols = br.map(function (_, k) { return rgbhex(mixc(lo, hi, br.length < 2 ? 0.6 : k / (br.length - 1))); });
+        var fmt = function (x) { return Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('en') : Number(x.toFixed(1)).toLocaleString('en'); }, last = Math.min.apply(null, vals);
+        d.style = { mode: 'graduated', field: field, breaks: br, colors: cols, weight: d.geom === 'line' ? 3 : 1.1, fillOpacity: d.geom === 'polygon' ? 0.62 : 0.9, radius: 6,
+          legend: { title: d.name + ' — ' + field, shape: d.geom, kind: 'grad', items: br.map(function (b, k) { var it = { color: cols[k], label: fmt(k ? br[k - 1] : last) + ' – ' + fmt(b) }; return it; }) } };
+        d.leaflet.setStyle ? d.leaflet.setStyle(function (f) { var col = colorOf(d, f); return /Point/.test(f.geometry.type) ? { fillColor: col } : { color: d.geom === 'line' ? col : '#fff', fillColor: col, fillOpacity: d.style.fillOpacity, weight: d.style.weight }; }) : d.leaflet.eachLayer && d.leaflet.eachLayer(function (ly) { if (ly.setStyle) ly.setStyle({ fillColor: colorOf(d, ly.feature) }); });
+        fire('change', g);
+      };
 
       // لوحتا رسمٍ منفصلتان (canvas فتظهران في PDF): التعتيمُ تحت الطبقات والحدُّ فوقها، ولا تعترضان النقر
       var pane = function (n, z) { var p = m.getPane(n) || m.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; return L.canvas({ pane: n }); };
@@ -273,6 +355,8 @@
         if (!g.boundary) { var b = L.latLngBounds([]); g.layers.forEach(function (d) { if (d.on) d.items.forEach(function (it) { b.extend(it.__l.getBounds ? it.__l.getBounds() : it.latlng); }); }); if (b.isValid()) g.fit(b); }
         var bad = g.layers.filter(function (d) { return d.error; });
         if (bad.length) { var bb2 = h('div', 'pn-busy', 'تعذّر تحميل: ' + bad.map(function (d) { return d.name; }).join('، ')), rt = h('button', null, 'أعد المحاولة'); rt.onclick = function () { bb2.remove(); bad.forEach(function (d) { g.layers.splice(g.layers.indexOf(d), 1); delete d.error; g.addLayer(d); }); }; bb2.appendChild(rt); el.appendChild(bb2); }
+        // مفتاحٌ تلقائيٌّ للخرائط الموضوعاتيّة (فئويّ/متدرّج) — يضمن التناسق حين لا يبني الكاتبُ مفتاحَه
+        if (o.legend !== false && !g._lgc && g.layers.some(function (d) { return d.style && d.style.mode && d.style.mode !== 'simple'; })) { g._lgc = true; var lc = L.control({ position: 'bottomright' }); lc.onAdd = function () { var el2 = h('div', 'pn-lgc'); el2.dir = 'rtl'; g.legend(el2); L.DomEvent.disableClickPropagation(el2); L.DomEvent.disableScrollPropagation(el2); return el2; }; lc.addTo(m); }
         fire('ready', g);
       });
       g.ready = all;

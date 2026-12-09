@@ -9,6 +9,7 @@
    ============================================================================ */
 const sem = require('./dataengine/semantics');
 const govs = require('./dataengine/govs');
+const carto = require('./engine-carto');
 const { DATA_API, PLACES_API } = require('./dataengine/library');
 
 const COLORS = ['#e4572e', '#2e86de', '#16a085', '#8e44ad', '#f39c12', '#d6336c', '#0b7285', '#5f3dc4', '#c0392b', '#2b8a3e', '#e67700', '#364fc7', '#a61e4d', '#087f5b'];
@@ -114,13 +115,15 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
         if (size + fc.length > INLINE_MAX) continue;   // تجاوز السقف ⇒ يبقى رابطاً احتياطيّاً يُحمَّل عند الحاجة
         data.layers[l.id] = JSON.parse(fc); size += fc.length; baked.push(l.id);
     }
+    // ③ الكارتوغراف: ترميزٌ موضوعاتيّ ومفتاحٌ مطابقٌ لكلّ طبقةٍ ذات معالم (من البيانات نفسها)
+    for (const l of layers) { try { l.style = (l.features && l.features.length) ? carto.styleLayer(l, l.features, { role: (sem.senseOf(l.id) || {}).role }) : null; } catch { l.style = null; } }
     for (const l of layers) delete l.features;   // لا تُسرّب للعميل أو للنموذج
     const hasData = !!(data.boundary || Object.keys(data.layers).length);
 
     const geo = {
         ...(place ? { place: { id: String(place.id), name: place.name, level: place.level === 'governorate' ? 'governorate' : 'lgu', ...(bbox ? { bbox: bbox.map(Number) } : {}) } } : {}),
         ...(boundary ? { boundary } : {}),
-        layers: layers.map((l) => ({ id: l.id, name: l.name, url: l.url, geom: l.geom, color: l.color, on: l.on, ...(l.count != null ? { count: l.count } : {}), ...(l.title ? { title: l.title } : {}), fields: l.fields.map((f) => f.name) })),
+        layers: layers.map((l) => ({ id: l.id, name: l.name, url: l.url, geom: l.geom, color: l.color, on: l.on, ...(l.count != null ? { count: l.count } : {}), ...(l.title ? { title: l.title } : {}), fields: l.fields.map((f) => f.name), ...(l.style ? { style: l.style } : {}) })),
     };
     return { geo, layers, data: hasData ? data : null, baked, empty: empty.filter((e) => e.picked).map((e) => shortName((sem.senseOf(e.slug) || {}).topic || e.name)), text: textOf(geo, layers, empty.filter((e) => e.picked)) };
 }
@@ -157,7 +160,7 @@ function cleanGeo(g) {
     if (URL_OK.test(String(g.boundary || ''))) o.boundary = String(g.boundary);
     if (g.live === true) o.live = true;
     o.layers = (Array.isArray(g.layers) ? g.layers : []).slice(0, 24).filter((l) => l && URL_OK.test(String(l.url || '')) && /^[\w-]{1,80}$/.test(String(l.id || '')))
-        .map((l) => ({ id: String(l.id), name: s(l.name, 60), url: String(l.url), geom: ['point', 'line', 'polygon'].includes(l.geom) ? l.geom : '', color: /^#[0-9a-f]{6}$/i.test(l.color) ? l.color : COLORS[0], on: l.on !== false, ...(Number.isFinite(l.count) ? { count: l.count } : {}), ...(l.title ? { title: s(l.title, 60) } : {}), fields: (Array.isArray(l.fields) ? l.fields : []).slice(0, 12).map((f) => s(f && f.name ? f.name : f, 60)).filter(Boolean) }));
+        .map((l) => ({ id: String(l.id), name: s(l.name, 60), url: String(l.url), geom: ['point', 'line', 'polygon'].includes(l.geom) ? l.geom : '', color: /^#[0-9a-f]{6}$/i.test(l.color) ? l.color : COLORS[0], on: l.on !== false, ...(Number.isFinite(l.count) ? { count: l.count } : {}), ...(l.title ? { title: s(l.title, 60) } : {}), fields: (Array.isArray(l.fields) ? l.fields : []).slice(0, 12).map((f) => s(f && f.name ? f.name : f, 60)).filter(Boolean), ...(carto.cleanStyle(l.style) ? { style: carto.cleanStyle(l.style) } : {}) }));
     return o.layers.length || o.boundary ? o : null;
 }
 
@@ -178,6 +181,8 @@ const RULES = `
 • نواةُ الخريطة المضمونة: const g = await PN.map(mapEl, { labels:{ FIELD:'الاسم' }, colors:{ 'layer_id':'#hex' }, popup(feature, layerDef){ return htmlOrEl } }); تعود بعد أن يُرسَم الحدّ ويُكبَّر عليه وتظهر الطبقاتُ المخبوزةُ بألوانها. تضمن للخريطة ارتفاعاً دائماً. mapEl أيُّ عنصرٍ تصمّمه؛ إن لم تعطِه ارتفاعاً فالمكتبةُ تضبطه. ممنوع L.map وL.tileLayer ورسمُ الحدّ بنفسك (g.map هي خريطة Leaflet المُهيّأة لإضافاتك).
 • أنت تملك الواجهة كاملةً: صمّم التخطيطَ والترويسةَ ولوحةَ الجانب والبحثَ والفلاتر والمفتاحَ (legend) والبطاقاتِ والنوافذَ (popup) والإحصاءاتِ بما يناسب موضوعَ الطلب تحديداً — لا تكتفِ بنمطٍ واحدٍ لكلّ تطبيق، ولا تستدعِ g.panel() كحلٍّ جاهزٍ إلّا إن كان بسيطاً يكفي. ابنِ عناصرَك من هذه الواجهة البرمجيّة:
   g.layers [{id,name,color,geom,count,on}] للمفاتيح والأعداد · g.toggle(id,on) · g.items({q,layer}) → [{id,name,layer,layerName,color,rows:[[عنوان,قيمة]],latlng,props}] للبحث والقوائم · g.focus(item) · g.on('select'|'ready'|'change'|'measure', fn) · g.measure('distance'|'area'|null) · g.locate() · g.fit() · g.map (Leaflet لأيّ تصوّرٍ خاصّ: حرارة، تجميع، تلوينٌ بقيمة حقل…).
+• الترميزُ والمفتاح (كارتوغرافيا): المحرّكُ رمّز كلّ طبقةٍ موضوعاتيّاً (بسيط/فئويّ حسب حقل/متدرّج choropleth) ويرسم مفتاحاً مطابقاً تلقائيّاً للخرائط الموضوعاتيّة — فلا تكتب ألواناً تخالفها ولا تبنِ مفتاحاً يدويّاً برموزٍ مختلفة. أظهِر المفتاحَ الجاهزَ بـ g.legend(el) في المكان الذي تصمّمه (أو اتركه يظهر تلقائيّاً أسفل اليمين). لونُ كلّ معلمٍ على الخريطة = لونُه في المفتاح، دائماً.
+• التحليلُ والتربيطُ المكانيّ (استعملها، لا تخترع أرقاماً): g.stats(id) → {count, numeric:{حقل:{min,max,sum,mean}}, categories:{حقل:[{value,count}]}} · g.countBy(id,field) · g.within(latlng,meters,id?) و g.nearest(latlng,id?) للجوار · g.join(ptId, polyId, {as:'_count', label:'العدد'}) يعدّ نقاطَ طبقةٍ داخل مضلّعات أخرى (points-in-polygon) ويلوّنها choropleth تلقائيّاً ويعيد {total, perPolygon} · g.recolor(id, field) لتلوينٍ متدرّجٍ بحقلٍ رقميّ. بهذه تبني لوحاتِ تحليلٍ ومؤشّراتٍ حقيقيّةً تليق بالبلديّات والوزارات والمخطّطين.
 • بياناتٌ للحساب والصفحات الأخرى: const fs = await PN.geo.load('layer_id') يعيد معالمَ GeoJSON الحقيقيّةَ فوراً (مخبوزة) · PN.geo.place. كلُّ رقمٍ أو إحصاءٍ يُحسَب منها (fs.length، مجاميعُ الحقول، التصنيفات) — ولا رقمَ يُكتب بيدك.
 • التصدير إن لزم: PN.exportCSV(g.items(),'الاسم') و PN.exportPDF(el,{title}) — لا html2canvas/jsPDF مباشرةً.
 • الصدق: ما لا طبقةَ له أعلاه (قطع، أحواض، مساحات، سكّان، نِسب…) لا يظهر إطلاقاً — لا صفحةَ ولا جدولَ ولا رقماً مقدَّراً ولا مصفوفةً في الكود. إن طُلبت صفحةٌ لا بيانات لها فابنِها من أقرب طبقةٍ موجودة أو أسقِطها واذكر ذلك في ردّك النصّيّ.`;
