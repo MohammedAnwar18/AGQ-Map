@@ -4,8 +4,8 @@
    كان النموذجُ يُعطى روابطَ ونصائح («استعمل القصّ»، «لا تعرض ما هو خارج المنطقة») وقد يتجاهلها:
    فتظهر أماكنُ بلداتٍ أخرى، وطبقاتٌ فارغة «0»، وخريطةٌ بلا حدود. الآن:
    ① كلُّ طبقةٍ تُجلَب فعلاً داخل النطاق قبل البناء: الفارغةُ تُستبعد، ويُعرف عددُها وحقلُ اسمها.
-   ② النتيجةُ عقدٌ (geo) يُضمَّن في التطبيق، وترسمه مكتبةُ pn-geo.js حتميّاً (PN.map).
-   ③ النطاقُ يُفرض في المتصفّح (كلُّ طلبٍ يُقصّ) وعلى الخادم (in=) — لا بالتوصية.
+   ② بياناتُها الحقيقيّة (GeoJSON مقصوصٌ بالحدّ) تُخبَز في التطبيق وقت البناء — لا جلبَ بعد النشر.
+   ③ النموذجُ لا يرى البيانات (توفيرُ توكِنز): يرى الوصفَ، ويكتب الواجهةَ بحرّية، والمحرّكُ يحقن البياناتِ آخراً.
    ============================================================================ */
 const sem = require('./dataengine/semantics');
 const govs = require('./dataengine/govs');
@@ -16,8 +16,9 @@ const SKIP = /^(objectid|globalid|shape|se_anno|created_|last_edited_|editor|lay
 const MAX_LAYERS = 18;
 /* «كلّ البيانات»: من GeoMOLG المباشر ما يفيد بلدةً فعلاً (لا مئةٌ وثلاثون طبقةً وطنيّة) */
 const LIVE_ALL = /^(buildings_02_0|roads_03_0|urbanmasterplans_approved_03_4|stateland_02_1|geographicnames_03_0|settlements_02_[39]|parcelsregistered_11_0|contourlines_02_2|quartersregistered_0)$/;
-/* خريطةٌ يُضاف إليها من GeoMOLG أثناء العمل (زرُّ «بيانات») — لبوّابات البيانات ومن ذكره */
-const LIVE_UI = /جيو\s?م[وُ]?لج|geo\s?molg|طبق[ةه]|طبقات|بيانات|داتا|بو[ّ]?اب[ةه]|\bGIS\b/i;
+const INLINE_MAX = 7500000;   // سقفُ البيانات المخبوزة في المستند (حرف). ما تجاوزه يبقى رابطاً احتياطيّاً
+/* حقولٌ تُحذف من المعالم المخبوزة: كبيرةٌ أو لا تُعرض */
+const DROP_PROP = /^(shape|se_anno|globalid|created_|last_edited_|editor|objectid|fid|gid)$|_image_name|^se_|^st_/i;
 /* «جيب كلّ الداتا» وبوّاباتُ المكان ⇒ كلُّ ما في المكتبة ممّا يقع داخل المكان فعلاً */
 const ALL_RE = /(?:كل|جميع|كافة|كامل)\s*(?:ال)?(?:داتا|بيانات|معلومات|طبقات|معالم)|بو[ّ]?ابة\s*(?:مكاني|جغرافي|خرائط)|جيو\s*بو?رتال|geo-?\s?portal|all\s+(?:the\s+)?(?:data|layers)/i;
 const wantsAll = (t) => ALL_RE.test(String(t || ''));
@@ -62,9 +63,9 @@ function fieldList(fs, title) {
 async function build(lib, { prompt = '', catalog = [] } = {}) {
     if (!lib || !(lib.layers || []).length && !lib.place) return null;
     const place = lib.place && lib.place.id ? lib.place : null;
-    let bbox = place && place.bbox, boundary = null;
+    let bbox = place && place.bbox, boundary = null, boundaryGeom = null;
     if (place) {
-        try { const a = await getJSON(`${DATA_API}/data/area?in=${encodeURIComponent(place.id)}`); if (Array.isArray(a.bbox)) bbox = a.bbox; if (a.layer || place.layer) boundary = `${DATA_API}/data/query?layer=${encodeURIComponent(a.layer || place.layer)}&in=${encodeURIComponent(place.id)}`; } catch { /* */ }
+        try { const a = await getJSON(`${DATA_API}/data/area?in=${encodeURIComponent(place.id)}`); if (Array.isArray(a.bbox)) bbox = a.bbox; if (a.geometry) boundaryGeom = a.geometry; if (a.layer || place.layer) boundary = `${DATA_API}/data/query?layer=${encodeURIComponent(a.layer || place.layer)}&in=${encodeURIComponent(place.id)}`; } catch { /* */ }
         if (!boundary) { const b = (lib.layers || []).find((l) => l.selfBoundary) || (place.layer ? { slug: place.layer } : null); if (b) boundary = `${DATA_API}/data/query?layer=${encodeURIComponent(b.slug)}&in=${encodeURIComponent(place.id)}`; }
     }
     // حدودُ الجيران (طبقاتُ حدودٍ أخرى) ليست معالمَ داخل المكان
@@ -83,8 +84,10 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
         // مضلّعاتٌ كلُّها باسم بلدةٍ أخرى ⇒ أطرافُ الجيران لا معالمُ المكان
         if (fs && fs.length && place && place.level !== 'governorate' && fs.every((f) => /Polygon/.test(f.geometry.type) && f.properties && f.properties.CommunityName_Arabic && !String(f.properties.CommunityName_Arabic).includes(place.name))) fs = [];
         if (fs && !fs.length && !l.pending) return { slug: l.slug, name: l.name, empty: true, picked: l.picked };
-        const s = sem.senseOf(l.slug), title = fs ? titleField(fs) : l.name_field || null;
-        return { id: l.slug, url, name: shortName(s && !l.live ? s.topic : l.name).replace(place ? /\s+(?:في\s+)?الضفة الغربي[ةه]$/ : /$^/, ''), geom: geomOf((fs && fs[0] && fs[0].geometry.type) || l.geometry), count: n, title, fields: fs ? fieldList(fs, title) : [], picked: l.picked, pending, live: !!l.live, cut, names: title && fs ? [...new Set(fs.map((f) => String(f.properties[title] || '').trim()).filter(Boolean))].slice(0, 4) : [] };
+        const s = sem.senseOf(l.slug), title = fs ? titleField(fs) : l.name_field || null, fl = fs ? fieldList(fs, title) : [];
+        const names = fl.map((f) => f.name);
+        return { id: l.slug, url, name: shortName(s && !l.live ? s.topic : l.name).replace(place ? /\s+(?:في\s+)?الضفة الغربي[ةه]$/ : /$^/, ''), geom: geomOf((fs && fs[0] && fs[0].geometry.type) || l.geometry), count: n, title, fields: fl, picked: l.picked, pending, live: !!l.live, cut, names: title && fs ? [...new Set(fs.map((f) => String(f.properties[title] || '').trim()).filter(Boolean))].slice(0, 4) : [],
+            features: (fs && !heavy) ? fs.map((f) => ({ type: 'Feature', geometry: f.geometry, properties: pickProps(f.properties, title, names) })) : null };
     };
     const out = [], empty = [];
     for (let i = 0; i < chosen.length; i += 8) for (const r of await Promise.all(chosen.slice(i, i + 8).map((l) => test(l).catch(() => null)))) if (r) (r.empty ? empty : out).push(r);
@@ -92,19 +95,57 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
     // أماكنُ خريطة بالنوفا: فقط ما يقع داخل المكان فعلاً (القصُّ على الخادم)
     if (place && lib.places && (lib.places.categories || []).length) {
         const url = `${PLACES_API}/geojson?category=${encodeURIComponent(lib.places.categories.map((c) => c.category).join(','))}&in=${encodeURIComponent(place.id)}`;
-        try { const j = await getJSON(url); if (j.scoped === true && (j.features || []).length) out.push({ id: 'pn_places', url, name: 'خدمات ومؤسّسات', geom: 'point', count: j.features.length, title: 'name', fields: [{ name: 'category', sample: [...new Set(j.features.map((f) => f.properties.category))].slice(0, 4) }], picked: true, names: j.features.slice(0, 4).map((f) => f.properties.name) }); } catch { /* */ }
+        try { const j = await getJSON(url); if (j.scoped === true && (j.features || []).length) out.push({ id: 'pn_places', url, name: 'خدمات ومؤسّسات', geom: 'point', count: j.features.length, title: 'name', fields: [{ name: 'category', sample: [...new Set(j.features.map((f) => f.properties.category))].slice(0, 4) }], picked: true, names: j.features.slice(0, 4).map((f) => f.properties.name), features: j.features.map((f) => ({ type: 'Feature', geometry: f.geometry, properties: pickProps(f.properties, 'name', ['category']) })) }); } catch { /* */ }
     }
     if (!out.length && !boundary) return null;
     const order = { point: 0, line: 1, polygon: 2, '': 3 };
     out.sort((a, b) => (b.picked - a.picked) || (order[a.geom] - order[b.geom]) || (a.count || 0) - (b.count || 0));
     const layers = out.slice(0, MAX_LAYERS).map((l, i) => ({ ...l, color: COLORS[i % COLORS.length], on: l.picked || (l.geom === 'point' && !l.live) }));
+
+    // ② الخبز: البياناتُ الحقيقيّة تُدمَج في التطبيق. الحدُّ أوّلاً ثمّ الطبقاتُ الظاهرةُ فالباقي، حتّى السقف.
+    const data = { boundary: null, layers: {} };
+    if (boundaryGeom) data.boundary = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: boundaryGeom }] };
+    else if (boundary) { try { const bj = await getJSON(boundary, 12000); const bf = (bj.features || []).filter((f) => f && f.geometry); if (bf.length) data.boundary = { type: 'FeatureCollection', features: bf.map((f) => ({ type: 'Feature', properties: {}, geometry: f.geometry })) }; } catch { /* */ } }
+    let size = data.boundary ? JSON.stringify(data.boundary).length : 0;
+    const baked = [];
+    for (const l of [...layers].sort((a, b) => (b.on - a.on) || ((a.features ? a.features.length : 1e9) - (b.features ? b.features.length : 1e9)))) {
+        if (!l.features || !l.features.length) continue;
+        const fc = JSON.stringify({ type: 'FeatureCollection', features: l.features });
+        if (size + fc.length > INLINE_MAX) continue;   // تجاوز السقف ⇒ يبقى رابطاً احتياطيّاً يُحمَّل عند الحاجة
+        data.layers[l.id] = JSON.parse(fc); size += fc.length; baked.push(l.id);
+    }
+    for (const l of layers) delete l.features;   // لا تُسرّب للعميل أو للنموذج
+    const hasData = !!(data.boundary || Object.keys(data.layers).length);
+
     const geo = {
         ...(place ? { place: { id: String(place.id), name: place.name, level: place.level === 'governorate' ? 'governorate' : 'lgu', ...(bbox ? { bbox: bbox.map(Number) } : {}) } } : {}),
         ...(boundary ? { boundary } : {}),
-        ...(LIVE_UI.test(prompt) ? { live: true } : {}),
         layers: layers.map((l) => ({ id: l.id, name: l.name, url: l.url, geom: l.geom, color: l.color, on: l.on, ...(l.count != null ? { count: l.count } : {}), ...(l.title ? { title: l.title } : {}), fields: l.fields.map((f) => f.name) })),
     };
-    return { geo, layers, empty: empty.filter((e) => e.picked).map((e) => shortName((sem.senseOf(e.slug) || {}).topic || e.name)), text: textOf(geo, layers, empty.filter((e) => e.picked)) };
+    return { geo, layers, data: hasData ? data : null, baked, empty: empty.filter((e) => e.picked).map((e) => shortName((sem.senseOf(e.slug) || {}).topic || e.name)), text: textOf(geo, layers, empty.filter((e) => e.picked)) };
+}
+/* خصائصُ المعلم المخبوزة: حقلُ الاسم + الحقولُ المعروضة فقط — لتصغير الحجم */
+function pickProps(p, title, names) {
+    const o = {};
+    if (title && p[title] != null && p[title] !== '') o[title] = p[title];
+    for (const k of names || []) if (k !== title && p[k] != null && p[k] !== '' && !DROP_PROP.test(k)) o[k] = p[k];
+    return o;
+}
+/* حقنُ البيانات المخبوزة في المستند — آخرَ خطوةٍ قبل التسليم (لا تصل النموذج).
+   يدمج مع المخبوز القائم إن وُجد (للتعديلات التي تضيف طبقات). */
+const DATA_RE = /[ \t]*<script\b[^>]*id=["']pn-geo-data["'][^>]*>([\s\S]*?)<\/script>\s*/i;
+function embedGeoData(html, data) {
+    let h = String(html || ''); if (!h || !data) return h;
+    const prev = DATA_RE.exec(h);
+    let merged = data;
+    if (prev) { try { const old = JSON.parse(prev[1]); merged = { boundary: data.boundary || old.boundary || null, layers: { ...(old.layers || {}), ...(data.layers || {}) } }; } catch { /* نبني من جديد */ } }
+    h = h.replace(DATA_RE, '');
+    const json = JSON.stringify(merged).replace(/<\//g, '<\\/').replace(/<!--/g, '<\\!--');
+    const tag = `<script type="application/json" id="pn-geo-data">${json}</script>`;
+    // في <head> قبل أيّ سكربت: تُحلَّل الكتلةُ قبل تشغيل كود الخريطة، فتُقرأ البياناتُ محلّيّاً بلا شبكة
+    if (/<head\b[^>]*>/i.test(h)) return h.replace(/<head\b[^>]*>/i, (s) => s + '\n' + tag);
+    if (/<\/head>/i.test(h)) return h.replace(/<\/head>/i, tag + '\n</head>');
+    return /<\/body>/i.test(h) ? h.replace(/<\/body>/i, tag + '\n</body>') : h + '\n' + tag;
 }
 
 /* ما يدخل من العقد إلى التطبيق (يمرّ من cleanManifest): روابطُ مصادرنا وحدها */
@@ -124,8 +165,8 @@ const GEOM_AR = { point: 'نقاط', line: 'خطوط', polygon: 'مضلّعات'
 function textOf(geo, layers, empty) {
     const L = ['\n\n[العقد المكانيّ — محسومٌ ومُتحقَّقٌ منه، وهو البياناتُ الوحيدة المسموحة للخريطة:]'];
     if (geo.place) L.push(`• النطاق: «${geo.place.name}» وحدها. حدُّها الرسميّ وكلُّ الطبقات أدناه مقصوصةٌ به ومُحمَّلةٌ آليّاً — لا تضف معالمَ من خارجه.`);
-    L.push('• الطبقات (العددُ حقيقيٌّ مُقاس الآن):');
-    layers.forEach((l) => L.push(`  - id="${l.id}" · ${l.name} · ${GEOM_AR[l.geom]}${l.count != null ? ` · ${l.cut ? 'أوّل ' : ''}${l.count}` : ''}${l.live ? ' · مباشرةً من GeoMOLG' : ''}${l.title ? ` · حقل الاسم: ${l.title}` : ''}${l.names && l.names.length ? ` (مثل: ${l.names.join('، ')})` : ''}${l.fields.length ? ` · حقول: ${l.fields.slice(0, 7).map((f) => `${f.name}=${f.sample[0]}`).join('؛ ')}` : ''}`));
+    L.push('• الطبقات (بياناتُها الحقيقيّة مخبوزةٌ في التطبيق — العددُ مُقاسٌ الآن، وحقولُ كلّ معلمٍ متاحةٌ لك):');
+    layers.forEach((l) => L.push(`  - id="${l.id}" · ${l.name} · ${GEOM_AR[l.geom]}${l.count != null ? ` · ${l.cut ? 'أوّل ' : ''}${l.count}` : ''}${l.title ? ` · حقل الاسم: ${l.title}` : ''}${l.names && l.names.length ? ` (مثل: ${l.names.join('، ')})` : ''}${l.fields.length ? ` · حقول: ${l.fields.slice(0, 7).map((f) => `${f.name}=${f.sample[0]}`).join('؛ ')}` : ''}`));
     if (!layers.length) L.push('  (لا طبقات — الحدُّ فقط)');
     if (empty.length) L.push(`• فُحصت ولا معالمَ لها داخل النطاق — لا تذكرها في الواجهة ولا تبنِ لها صفحةً أو مفتاحاً: ${empty.map((e) => shortName((sem.senseOf(e.slug) || {}).topic || e.name)).join('، ')}.`);
     return L.join('\n') + RULES;
@@ -133,14 +174,13 @@ function textOf(geo, layers, empty) {
 const RULES = `
 
 [قواعد الخريطة — إلزاميّة، وتعلو على أيّ توجيهٍ يخالفها:]
-مكتبة pn-geo مُحمَّلةٌ آليّاً (لا تحمّلها، ولا تكتب <script id="pn-app">). تُنشئ الخريطةَ والحدَّ والطبقات بنفسها وتضمن حجمها:
-• الهيكل الوحيد لصفحة الخريطة: <div class="pn-map-shell"><aside class="pn-map-side">…لوحتك: بحث، مفاتيح طبقات، قائمة معالم…</aside><div class="pn-map" id="map"></div></div> — المكتبةُ تضبط ارتفاعه (يملأ النافذة تحت الترويسة) وتمريرَ اللوحة؛ لا تكتب لهذه الأصناف الثلاثة width/height/overflow/display. لوّن لوحتك ونسّق محتواها بحرّيّة. خريطةٌ صغيرة داخل صفحةٍ عاديّة: <div id="m" style="height:420px"></div>.
-• الإنشاء: const g = await PN.map(document.getElementById('map'), { labels:{ FIELD:'الاسم العربيّ' }, colors:{ 'layer_id':'#hex' } }); يعود بعد تحميل كلّ شيء: الحدّ مرسومٌ ومكبَّرٌ عليه، والطبقات ظاهرةٌ بنوافذها. ممنوع L.map وL.tileLayer وfetch لطبقات العقد ورسمُ الحدّ بنفسك. (g.map هي خريطة Leaflet للإضافات الخاصّة.)
-• الواجهة تُبنى على g: g.layers (id,name,color,count,on) للمفاتيح والأعداد — أو g.panel(el) جاهزةً · g.toggle(id,on) · g.items({q,layer}) ← [{id,name,layer,layerName,color,rows:[[عنوان,قيمة]],latlng}] للبحث والقوائم · g.focus(item) عند نقر بطاقة · g.on('select',item=>…) · g.measure('distance'|'area'|null) · g.locate() · g.fit() · g.addLayer({id,name,url,color}) لطبقةٍ أرفقها المستخدم.
-• بياناتٌ إضافيّة من GeoMOLG: زرُّ «بيانات GeoMOLG» تُظهره المكتبةُ على الخريطة بنفسها حين يلزم (بحثٌ عن طبقة، وجلبُها داخل الحدّ أو داخل منطقةٍ يرسمها الزائر) — لا تبنِ بديلاً له. وبرمجيّاً: g.geomolg(el) يرسم لوحتَه داخل عنصرٍ عندك، وawait g.addLive('slug') يضيف طبقةً بعينها.
-• في الصفحات الأخرى (قوائم، جداول، إحصاءات): const fs = await PN.geo.load('layer_id') معالمُ حقيقيّة (GeoJSON) · PN.geo.place.name. كلُّ رقمٍ يُحسَب منها (fs.length ومجاميع الحقول) — لا رقمَ يُكتب بيدك.
-• التصدير: PN.exportCSV(g.items(),'الاسم') و PN.exportPDF(el,{title:'…'}) — ممنوع html2canvas وjsPDF مباشرةً.
-• ما لا بيانات له في العقد (أحواض، قطع، مساحات، سكّان، نِسب…) لا يظهر: لا صفحةَ ولا جدولَ ولا قيمةً مقدَّرة ولا مصفوفةً مكتوبةً في الكود. إن طلب المستخدم صفحةً لا بيانات لها فابنِها من أقرب طبقةٍ موجودةٍ فعلاً أو أسقِطها، ونبّهه في الردّ النصّيّ.`;
+البياناتُ أعلاه مخبوزةٌ في التطبيق ومُحمَّلةٌ محلّيّاً (لا شبكةَ بعد النشر). مكتبة pn-geo مُحمَّلةٌ آليّاً (لا تحمّلها، ولا تكتب <script id="pn-app">، ولا تكتب أيّ fetch لبيانات الخريطة). دورُها محصورٌ في ضمان صحّة الخريطة؛ وأمّا الواجهةُ والتصميمُ فأنت تكتبهما بدقّةٍ حسب الوصف — لا قالبَ جاهزاً.
+• نواةُ الخريطة المضمونة: const g = await PN.map(mapEl, { labels:{ FIELD:'الاسم' }, colors:{ 'layer_id':'#hex' }, popup(feature, layerDef){ return htmlOrEl } }); تعود بعد أن يُرسَم الحدّ ويُكبَّر عليه وتظهر الطبقاتُ المخبوزةُ بألوانها. تضمن للخريطة ارتفاعاً دائماً. mapEl أيُّ عنصرٍ تصمّمه؛ إن لم تعطِه ارتفاعاً فالمكتبةُ تضبطه. ممنوع L.map وL.tileLayer ورسمُ الحدّ بنفسك (g.map هي خريطة Leaflet المُهيّأة لإضافاتك).
+• أنت تملك الواجهة كاملةً: صمّم التخطيطَ والترويسةَ ولوحةَ الجانب والبحثَ والفلاتر والمفتاحَ (legend) والبطاقاتِ والنوافذَ (popup) والإحصاءاتِ بما يناسب موضوعَ الطلب تحديداً — لا تكتفِ بنمطٍ واحدٍ لكلّ تطبيق، ولا تستدعِ g.panel() كحلٍّ جاهزٍ إلّا إن كان بسيطاً يكفي. ابنِ عناصرَك من هذه الواجهة البرمجيّة:
+  g.layers [{id,name,color,geom,count,on}] للمفاتيح والأعداد · g.toggle(id,on) · g.items({q,layer}) → [{id,name,layer,layerName,color,rows:[[عنوان,قيمة]],latlng,props}] للبحث والقوائم · g.focus(item) · g.on('select'|'ready'|'change'|'measure', fn) · g.measure('distance'|'area'|null) · g.locate() · g.fit() · g.map (Leaflet لأيّ تصوّرٍ خاصّ: حرارة، تجميع، تلوينٌ بقيمة حقل…).
+• بياناتٌ للحساب والصفحات الأخرى: const fs = await PN.geo.load('layer_id') يعيد معالمَ GeoJSON الحقيقيّةَ فوراً (مخبوزة) · PN.geo.place. كلُّ رقمٍ أو إحصاءٍ يُحسَب منها (fs.length، مجاميعُ الحقول، التصنيفات) — ولا رقمَ يُكتب بيدك.
+• التصدير إن لزم: PN.exportCSV(g.items(),'الاسم') و PN.exportPDF(el,{title}) — لا html2canvas/jsPDF مباشرةً.
+• الصدق: ما لا طبقةَ له أعلاه (قطع، أحواض، مساحات، سكّان، نِسب…) لا يظهر إطلاقاً — لا صفحةَ ولا جدولَ ولا رقماً مقدَّراً ولا مصفوفةً في الكود. إن طُلبت صفحةٌ لا بيانات لها فابنِها من أقرب طبقةٍ موجودة أو أسقِطها واذكر ذلك في ردّك النصّيّ.`;
 
 /* تعديلٌ على تطبيقٍ قائم: الطبقاتُ الجديدة التي فهمها الوكيل تُفحص وتدخل عقدَه (وصفَ pn-app) حتميّاً */
 async function extend(cur, lib, prompt) {
@@ -156,8 +196,10 @@ async function extend(cur, lib, prompt) {
     const L = [];
     if (add.length) L.push('\n\n[أُضيفت هذه الطبقات إلى عقد التطبيق آليّاً، وتحمّلها PN.map وترسمها بنفسها — لا تكتب لها جلباً ولا g.addLayer ولا تعدّل وصف pn-app:]', ...r.layers.filter((l) => add.some((a) => a.id === l.id)).map((l) => `- ${l.id} · ${l.name}${l.count != null ? ' · ' + l.count : ''}`), 'المطلوبُ منك فقط: إن كانت الواجهة تعدّد الطبقات بأسماءٍ مكتوبةٍ في الكود (لا من g.layers) فأضفها هناك.');
     if (r.empty.length) L.push(`\nفُحصت ولا معالمَ لها داخل النطاق (قل ذلك في ردّك): ${r.empty.join('، ')}.`);
-    return { add, text: L.join('\n') };
+    const addIds = new Set(add.map((a) => a.id));
+    const data = r.data ? { boundary: null, layers: Object.fromEntries(Object.entries(r.data.layers || {}).filter(([k]) => addIds.has(k))) } : null;
+    return { add, text: L.join('\n'), data: data && Object.keys(data.layers).length ? data : null };
 }
 const merge = (man, add) => ({ ...man, geo: { ...man.geo, layers: [...man.geo.layers, ...add.filter((a) => !man.geo.layers.some((l) => l.id === a.id))] } });
 
-module.exports = { extend, merge, build, cleanGeo, wantsAll, titleField, RULES };
+module.exports = { extend, merge, build, cleanGeo, embedGeoData, wantsAll, titleField, RULES };

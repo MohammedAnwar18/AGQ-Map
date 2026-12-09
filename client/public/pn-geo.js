@@ -12,7 +12,11 @@
   var D = w.document, PN = w.PN = w.PN || {};
   if (PN.map) return;
   var G = (function () { try { return (JSON.parse(D.getElementById('pn-app').textContent) || {}).geo || {}; } catch (e) { return {}; } })();
-  var place = G.place || null, DEFS = G.layers || [], ST = w.__pnGeo = { defs: DEFS.length, layers: {}, boundary: null, maps: 0 };
+  /* بياناتٌ مخبوزةٌ وقت البناء (GeoJSON مقصوصٌ بالحدّ) — تُقرأ محلّيّاً بلا شبكة.
+     كسولةٌ عمداً: كتلةُ البيانات قد تُحلَّل بعد تحميل هذا الملفّ، فلا نقرؤها إلّا عند أوّل حاجة. */
+  var _DAT = null;
+  function dat() { if (_DAT) return _DAT; try { var e = D.getElementById('pn-geo-data'); if (e) { var j = JSON.parse(e.textContent); if (j) { _DAT = j; ST.baked = !!(j.layers && Object.keys(j.layers).length); return j; } } } catch (x) { /* */ } return {}; }
+  var place = G.place || null, DEFS = G.layers || [], ST = w.__pnGeo = { defs: DEFS.length, baked: false, layers: {}, boundary: null, maps: 0 };
   var AR = /[؀-ۿ]/;
 
   /* ① عقدُ النطاق: طلبُ بياناتٍ بلا قصٍّ يُقصّ هنا بمكان التطبيق — لا يتسرّب ما هو خارج الحدود */
@@ -35,6 +39,8 @@
   function load(id) {
     var d = typeof id === 'string' ? def(id) : id;
     if (!d) return Promise.reject(new Error('طبقةٌ غير معروفة: ' + id));
+    var DAT = dat();
+    if (DAT.layers && DAT.layers[d.id]) { var bf = (DAT.layers[d.id].features || []).filter(function (f) { return f && f.geometry; }); ST.layers[d.id] = { ok: true, n: bf.length, baked: true }; return Promise.resolve(bf); }
     if (d.data) return Promise.resolve(d.data.features || d.data);
     if (!cache[d.url]) cache[d.url] = get(d.url).then(function (j) {
       var fs = (j.features || []).filter(function (f) { return f && f.geometry; });
@@ -43,6 +49,8 @@
     return cache[d.url];
   }
   function boundary() {
+    var DAT = dat();
+    if (DAT.boundary) { var df = (DAT.boundary.features || []).filter(function (x) { return x.geometry && /Polygon/.test(x.geometry.type); }); ST.boundary = df.length > 0; return Promise.resolve(df.length ? df : null); }
     if (!G.boundary) return Promise.resolve(null);
     if (!cache.__b) cache.__b = get(G.boundary).then(function (j) { var f = (j.features || []).filter(function (x) { return x.geometry && /Polygon/.test(x.geometry.type); }); ST.boundary = f.length > 0; return f.length ? f : null; }, function () { delete cache.__b; ST.boundary = false; return null; });
     return cache.__b;

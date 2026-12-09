@@ -2620,6 +2620,14 @@ async function runBuildPipeline(b, ctx, send) {
         send({ type: 'stage', id: 'test' });
         const issues = auditHtml(out.html);
         send({ type: 'audit', issues });
+        /* ② خبزُ البيانات: تُحقَن البياناتُ الحقيقيّة (GeoJSON مقصوصٌ بالحدّ) في المستند آخراً —
+           بعد الفحص والمراجعة، فلا تمرّ بالنموذج ولا تُكلِّف توكِنز. بعد النشر: لا جلبَ ولا شبكة. */
+        const bakeData = (geoC && geoC.data) || (geoExt && geoExt.data) || null;
+        if (bakeData && out.html) {
+            out.html = geoContract.embedGeoData(out.html, bakeData);
+            if (out.files && typeof out.files['index.html'] === 'string') out.files['index.html'] = geoContract.embedGeoData(out.files['index.html'], bakeData);
+            send({ type: 'think', text: `خُبزت البيانات في التطبيق: ${(geoC ? geoC.baked : (geoExt ? geoExt.add.map((a) => a.id) : [])).length} طبقة (لا جلبَ بعد النشر)` });
+        }
         send({ type: 'stage', id: 'preview' });
         let balance = null;
         if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; await chargeCredit(ident, acct, b); balance = balanceOf(acct); }
