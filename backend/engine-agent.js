@@ -148,7 +148,7 @@ async function callReviewer({ key, model, postJSON, system, code, task, timeoutM
           + 'راجِع التغييرَ وأثره، ولا تفترض شيئاً عن الأجزاء غير المعروضة. كلُّ مقطع SEARCH يُنسخ حرفيّاً من هذه المقتطفات.\n```html\n' + code + '\n```'
         : 'كود التطبيق:\n```html\n' + code + '\n```';
     const body = {
-        model, max_tokens: 6000,
+        model, max_tokens: 12000, ...(/-5/.test(model) ? { output_config: { effort: 'low' } } : {}),   // التفكيرُ يُحسب من السقف
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: [
             // بلا نقطة تخزين: الجولةُ الثانية لا تقع إلّا بعد تطبيق إصلاحات، فالكود تغيّر ولن يُقرأ ثانيةً
