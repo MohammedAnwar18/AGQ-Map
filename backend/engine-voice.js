@@ -55,6 +55,17 @@ ${ABOUT}
 ${PROMPT_RULES}
 أخرِج الوصف وحده نصّاً عاديّاً — بلا JSON ولا مقدّمات ولا عناوين.`;
 
+/* التأكيدُ الفوريّ: HUMAIN تأخذ 6–9 ثوانٍ للردّ (من خوادمها، بلا بثّ — مُقاس)، فيقول الوكيل خلال
+   ثانيتين جملةً قصيرة تُظهر أنّه سمع وفهم — كما يفعل إنسانٌ يفكّر — بينما يُحضَّر الردّ الحقيقيّ بالتوازي. */
+const ACK_SYS = `أنت «الوكيل الفنّيّ» في PalNovaa، رجلٌ فلسطينيّ ودود يحاور المستخدم بالصوت عن تطبيقٍ يريد بناءه. المستخدم أنهى كلامه للتوّ، وردُّك الكامل يُحضَّر الآن.
+قل فوراً ردّاً قصيراً جدّاً (4–10 كلمات) بالعاميّة الفلسطينيّة يُظهر أنّك سمعته وفهمته: أعد جوهر كلامه بإيجازٍ طبيعيّ أو تفاعل معه، ثمّ اختم بما يوحي أنّك تفكّر (مثل: «خليني أشوف…»، «لحظة أرتّبها براسي…»، «خليني أفكّر فيها…») ونوّع ولا تكرّر نفسك.
+ممنوع: الأسئلة، الاقتراحات، الوعود، المصريّ والخليجيّ، أيُّ حرفٍ غير عربيّ، الرموز وعلامات الاقتباس.
+إن كان كلامه غير مفهوم قل: «لحظة، خليني أفهم عليك…».
+أخرِج الجملة وحدها نصّاً عاديّاً.`;
+const ACK_FALLBACK = ['تمام، خليني أفكّر فيها شوي…', 'آه فهمت عليك، لحظة…', 'منيح، خليني أرتّبها براسي…', 'حلو، خليني أشوف…'];
+/* وضعُ HUMAIN البطيء فعّال؟ ⇒ العميل يستعمل التأكيد الفوريّ */
+const slow = () => BRAIN === 'humain' && humain.enabled();
+
 const CJK_RANGE = '\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF';   // صينيّ/يابانيّ/كوريّ + علامات العرض الكامل
 const CJK = new RegExp(`[${CJK_RANGE}]`);
 const stripCjk = (t) => String(t || '').replace(/，/g, '، ').replace(/。/g, '. ').replace(new RegExp(`[${CJK_RANGE}]+`, 'g'), ' ').replace(/[ \t]{2,}/g, ' ').replace(/ ([،.])/g, '$1').trim();
@@ -94,14 +105,14 @@ const speakable = (s) => String(s || '').replace(/[*_#`>|~]/g, '').replace(/[\u{
 const hasCjk = (o) => o && (CJK.test(o.say) || CJK.test(o.prompt));
 
 /* history: [{role:'user'|'agent', text}] · fallback(system, user) ⇒ نصّ (OpenAI) */
-async function turn({ history, name, finalize, fallback }) {
+async function turn({ history, name, finalize, fallback, acked }) {
     const h = cleanHistory(history);
     if (!h.some((t) => t.role === 'user')) return { say: greeting(name), done: false, prompt: '', brain: 'static' };
     const lastUser = [...h].reverse().find((t) => t.role === 'user');
     if (lastUser && END_RE.test(lastUser.text)) finalize = true;
     const user = transcriptText(h, name, finalize
         ? '[المستخدم طلب الإنهاء الآن: أخرِج done=true مع أفضل وصفٍ ممكن ممّا قيل، حتى لو كانت التفاصيل قليلة.]'
-        : '[ردُّك التالي — JSON فقط]');
+        : (acked ? '[قلتَ للتوّ تمهيداً قصيراً يؤكّد أنّك سمعته — فلا تكرّر التأكيد ولا المديح ولا إعادة كلامه؛ ادخل مباشرةً في السؤال أو الاقتراح التالي]\n' : '') + '[ردُّك التالي — JSON فقط]');
     const viaHumain = async () => { const r = await humain.complete(VOICE_SYS, user, { maxTokens: 1400, timeoutMs: 14000, temperature: 0.7, think: false }); return r ? parseReply(r.text) : null; };
     const viaFast = async () => { if (!fallback) return null; try { return parseReply(await fallback(VOICE_SYS, user)); } catch (e) { console.warn('engine: voice fast brain failed', String(e.message || e).slice(0, 160)); return null; } };
     const order = BRAIN === 'humain' ? [['humain', viaHumain], ['openai', viaFast]] : [['openai', viaFast], ['humain', viaHumain]];
@@ -122,6 +133,22 @@ async function turn({ history, name, finalize, fallback }) {
     out.prompt = stripCjk(out.prompt);
     out.say = speakable(stripCjk(out.say)) || (out.done ? 'تمام، كتبتلك الوصف بالصندوق، راجعه واضغط بناء لما تكون جاهز.' : 'ممكن توضّحلي أكثر؟');
     return { ...out, brain };
+}
+
+/* جملةُ التأكيد الفوريّ (العقل السريع، ≤ ~1.5s) — وعند أيّ فشل جملةٌ ثابتة طبيعيّة */
+async function ack({ heard, name, history, fallback }) {
+    const said = String(heard || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
+    const pick = () => ACK_FALLBACK[Math.floor(Math.random() * ACK_FALLBACK.length)];
+    if (!said || !fallback) return pick();
+    const prev = cleanHistory(history).filter((t) => t.role === 'agent').slice(-2).map((t) => t.text).join(' | ');
+    try {
+        const t = await Promise.race([
+            fallback(ACK_SYS, `[اسم المستخدم] ${firstName(name) || 'غير معروف'}\n[آخر ما قاله الوكيل] ${prev || '—'}\n[قال المستخدم الآن] ${said}`),
+            new Promise((r) => setTimeout(() => r(''), 3500)),
+        ]);
+        const s = speakable(stripCjk(String(t || '').replace(/["«»“”]/g, ''))).slice(0, 140);
+        return s && s.split(/\s+/).length <= 16 && !/[?؟]/.test(s) ? s : pick();
+    } catch { return pick(); }
 }
 
 /* الوصفُ النهائيّ بقلم HUMAIN (في الوضع السريع) — يُطلب بالتوازي مع نطق جملة الختام فلا يُحَسّ.
@@ -195,4 +222,4 @@ async function transcribe(buf, mime, key) {
     } finally { clearTimeout(to); }
 }
 
-module.exports = { turn, writePrompt, greeting, parseReply, signTts, verifyTts, streamTts, transcribe, VOICE_SYS };
+module.exports = { turn, ack, slow, writePrompt, greeting, parseReply, signTts, verifyTts, streamTts, transcribe, VOICE_SYS };

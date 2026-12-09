@@ -151,12 +151,52 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
     if (d.retry) { listen(); return; }                       // لم يُفهم شيء ⇒ نستمع ثانيةً بصمت
     const h = [...(r.history || [])];
     if (d.heard) { h.push({ role: 'user', text: d.heard }); setTurns((n) => n + 1); }
+    reply(d, h);
+  };
+
+  /* ---- ردُّ الوكيل: يُنطَق ثمّ نستمع، أو يُختَم ---- */
+  const reply = async (d, h) => {
+    const r = R.current;
+    if (typeof d.slow === 'boolean') r.slow = d.slow;
     h.push({ role: 'agent', text: d.say });
     r.history = h;
     if (d.done && d.prompt) { finish(d, h); return; }
     await speak(d.say, d.audio);
     if (r.dead) return;
     listen();
+  };
+
+  /* ---- وضعُ HUMAIN (6–9 ثوانٍ للردّ): تفريغٌ أوّلاً، ثمّ بالتوازي تأكيدٌ فوريّ يُنطَق خلال ثانيتين
+     ("آه، يعني بدك…  خليني أفكّر") والردُّ الحقيقيّ — فلا صمتَ طويل كأنّ الجهاز معلّق ---- */
+  const slowExchange = async (audio, mime) => {
+    const r = R.current;
+    set('thinking');
+    let s;
+    try { s = await jpost('/engine/voice/stt', { audio, mime }); } catch { fail('net'); return; }
+    if (r.dead) return;
+    if (s && s.error) { fail('login'); return; }
+    if (!s || !s.ok) { fail(ERR[s?.reason] ? s.reason : 'brain_failed'); return; }
+    const heard = String(s.text || '').trim();
+    if (heard.replace(/[\s.،؟?!]/g, '').length < 2) { listen(); return; }
+    const h = [...(r.history || []), { role: 'user', text: heard }];
+    setTurns((n) => n + 1);
+    const turnP = jpost('/engine/voice/turn', { history: h, name, acked: true }).catch(() => null);
+    let early = null;
+    turnP.then((d) => { early = d; });
+    const a = await jpost('/engine/voice/ack', { heard, name, history: h.slice(-6) }).catch(() => null);
+    if (r.dead) return;
+    if (a && a.ok && a.say && !early) {             // الردُّ الحقيقيّ لم يصل بعد ⇒ نملأ الانتظار بالتأكيد
+      await speak(a.say, a.audio);
+      if (r.dead) return;
+      h.push({ role: 'agent', text: a.say });
+      set('thinking');
+    }
+    const d = await turnP;
+    if (r.dead) return;
+    if (!d) { fail('net'); return; }
+    if (d.error) { fail('login'); return; }
+    if (!d.ok) { fail(ERR[d.reason] ? d.reason : 'brain_failed'); return; }
+    reply(d, h);
   };
 
   /* ---- الاستماع: كشفُ الكلام والصمت محلّيّاً من مستوى الصوت ---- */
@@ -175,7 +215,7 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
       if (blob.size < 2500) { listen(); return; }
       let audio;
       try { audio = await blobToB64(blob); } catch { listen(); return; }
-      exchange({ audio, mime: blob.type });
+      if (r.slow) slowExchange(audio, blob.type); else exchange({ audio, mime: blob.type });
     };
     rec.start(250);
 

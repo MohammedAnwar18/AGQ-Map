@@ -3638,11 +3638,21 @@ router.post('/voice/turn', authenticateToken, async (req, res) => {
             if (heard.replace(/[\s.،؟?!]/g, '').length < 2) return res.json({ ok: true, heard: '', retry: true });
             history.push({ role: 'user', text: heard });
         }
-        const r = await voice.turn({ history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, fallback: voiceFallback });
+        const r = await voice.turn({ history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, acked: b.acked === true, fallback: voiceFallback });
         if (!r) return res.json({ ok: false, reason: 'brain_failed', heard });
-        res.json({ ok: true, heard, say: r.say, done: !!r.done, prompt: r.done ? r.prompt : '', brain: r.brain,
+        res.json({ ok: true, heard, say: r.say, done: !!r.done, prompt: r.done ? r.prompt : '', brain: r.brain, slow: voice.slow(),
             audio: '/engine/voice/tts?' + voice.signTts(r.say, VOICE_SECRET) });
     } catch (e) { console.warn('engine: voice turn', e.message); res.json({ ok: false, reason: 'error' }); }
+});
+// POST /api/engine/voice/ack { heard, name, history } → { say, audio } — تأكيدٌ فوريّ قصير بينما يفكّر HUMAIN
+router.post('/voice/ack', authenticateToken, async (req, res) => {
+    try {
+        if (!OPENAI_KEY) return res.json({ ok: false, reason: 'voice_unavailable' });
+        if (!voiceAllow(req, 'ack', 200)) return res.json({ ok: false, reason: 'rate_limited' });
+        const b = req.body || {};
+        const say = await voice.ack({ heard: b.heard, name: String(b.name || '').slice(0, 60), history: Array.isArray(b.history) ? b.history.slice(-6) : [], fallback: voiceFallback });
+        res.json({ ok: true, say, audio: '/engine/voice/tts?' + voice.signTts(say, VOICE_SECRET) });
+    } catch (e) { console.warn('engine: voice ack', e.message); res.json({ ok: false, reason: 'error' }); }
 });
 // POST /api/engine/voice/prompt { history, name, draft } → { prompt } — الوصفُ النهائيّ بقلم HUMAIN (والمسوّدةُ احتياطاً)
 router.post('/voice/prompt', authenticateToken, async (req, res) => {
