@@ -1869,7 +1869,8 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
         ]);
         const cat = sem.dedupe(catalogFor(rows, town?.id));
         const gmTxt = isEdit ? '' : gmCatalogText(gm, rows);
-        const ambiguous = !!(g && !g.explicit && !isEdit);
+        // «بلدة دورا القرع في رام الله»: البلدةُ معروفةٌ بعينها واسمُ المحافظة للتعريف فقط ⇒ لا التباس ولا سؤال
+        const ambiguous = !!(g && !g.explicit && !isEdit && !(town && !String(town.name).includes(g.name)));
         const placeTxt = town ? `«${town.name}» (${town.level === 'governorate' ? 'محافظة' : 'هيئة محليّة: مدينة/بلدة/قرية'})` : 'لم يُعرف من النصّ';
         const ctxTxt = `\n\nالمكان في المكتبة: ${placeTxt}`
             + (ambiguous ? `\nتنبيه: «${g.name}» اسمُ مدينةٍ ومحافظة ولم يحدّد الطلب — سيُسأل المستخدم عن ذلك تلقائيّاً، فلا تسأل عنه أنت (اجعل level=lgu مبدئيّاً).` : '')
@@ -2449,6 +2450,7 @@ async function runBuildPipeline(b, ctx, send) {
                 wantProduct ? product.blueprint((sys, usr) => quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000), userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0]).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
             ]);
             bp = bpr;
+            if (wantProduct && !bp) await insight.record({ kind: 'gate', ok: false, ident, model: MODEL_NAME, expanded: true, message: 'لا وصفَ تطبيق (blueprint null)' }).catch(() => {});
             if (bp && geoC) bp.manifest.geo = geoContract.cleanGeo(geoC.geo);
             if (bp) { prompt += product.promptOf(bp); send({ type: 'think', text: `الموقع: ${bp.manifest.pages.map((p) => p.title).join(' · ')}\nالإدارة: ${bp.manifest.collections.map((c) => c.label).join(' · ')}` }); }
             brief = contract ? contract.summary : d; planText = plan;
@@ -2461,7 +2463,7 @@ async function runBuildPipeline(b, ctx, send) {
         // الوصفُ الذي سيُضمَّن: الموقعُ الكامل، أو العقدُ المكانيّ وحده لأداة خريطة
         const newMan = bp ? bp.manifest : geoC ? appKit.cleanManifest({ accounts: false, signup: false, pages: [], geo: geoC.geo }) : null;
         // مكتبةُ المنتج تغطّي الحسابات والصفحات — مهارتاها القديمتان تتعارضان معها
-        const skillIds = detectSkills(productOn ? userPrompt : prompt).filter((s) => !productOn || !['auth', 'multipage', 'serverFunctions'].includes(s));
+        const skillIds = detectSkills(productOn || geoC ? userPrompt : prompt).filter((s) => (!productOn || !['auth', 'multipage', 'serverFunctions'].includes(s)) && (!geoC || !['mapsAdvanced', 'exportPrint'].includes(s)));
         const skillsCtx = buildSkillsContext(skillIds) + (productOn ? product.RULES : '') + (curMan && curMan.geo ? geoContract.RULES + '\nطبقاتُ هذا التطبيق: ' + curMan.geo.layers.map((l) => `${l.id} (${l.name})`).join('، ') + '. لإضافة طبقةٍ من المكتبة: g.addLayer({id,name,url,color}).' : '');
         send({ type: 'skills', ids: skillIds });
         if (fresh) {
