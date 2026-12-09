@@ -67,7 +67,7 @@
   var css = [
     ':root{--pnx-a:var(--accent,#1f5fd6);--pnx-on:var(--on-accent,#fff);--pnx-s:var(--surface,#fff);--pnx-s2:var(--surface-2,#f3f5f8);--pnx-t:var(--text,#16202e);--pnx-t2:var(--text-2,#4b5768);--pnx-t3:var(--text-3,#66717f);--pnx-l:var(--line,#dde3ea);--pnx-r:var(--radius,10px);--pnx-d:var(--danger,#c02a2a);--pnx-ok:var(--success,#16794b)}',
     '.pnx,.pnx *{box-sizing:border-box}.pnx{font-family:var(--font-body,inherit);color:var(--pnx-t);font-size:15px;line-height:1.6}.pnx h1,.pnx h2,.pnx h3{font-family:var(--font-head,system-ui);margin:0;line-height:1.35}.pnx-ic{display:inline-flex;flex:0 0 auto}',
-    '[data-pn-off]{display:none!important}'+
+    '[data-pn-off],html:not(.pn-set) [data-pn-optional]{display:none!important}'+
     '.pnx-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 18px;border-radius:var(--pnx-r);border:1px solid transparent;background:var(--pnx-a);color:var(--pnx-on);font:600 14px/1.2 var(--font-body,system-ui);cursor:pointer;text-decoration:none;white-space:nowrap;transition:filter .15s,background .15s}.pnx-btn:hover{filter:brightness(1.07)}.pnx-btn:disabled{opacity:.55;cursor:default}',
     '.pnx-btn.g{background:transparent;color:var(--pnx-t);border-color:var(--pnx-l)}.pnx-btn.g:hover{background:var(--pnx-s2);filter:none}.pnx-btn.d{background:transparent;color:var(--pnx-d);border-color:currentColor}.pnx-btn.s{min-height:34px;padding:0 12px;font-size:13px}.pnx-btn.i{padding:0;width:42px}.pnx-btn.s.i{width:34px}.pnx-btn.w{width:100%}',
     '.pnx :focus-visible,.pnx-btn:focus-visible{outline:2px solid var(--pnx-a);outline-offset:2px}',
@@ -194,6 +194,7 @@
   function fillSlots() {
     if (!D.querySelector('[data-pn-text],[data-pn-src]')) return;
     settings().then(function (s) {
+      D.documentElement.classList.add('pn-set');
       var none = function (v) { return v == null || v === ''; }, hide = function (e, off) { if (off) e.setAttribute('data-pn-off', ''); else e.removeAttribute('data-pn-off'); };
       var wraps = [];
       D.querySelectorAll('[data-pn-text]').forEach(function (e) {
