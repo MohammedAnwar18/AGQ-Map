@@ -17,7 +17,16 @@ const RULES = [
     [/^boundaries_/, { topic: 'حدود أراضي البلدات والقرى والمدن (الهيئات المحليّة الفلسطينيّة)', owner: 'pal', role: 'boundary', level: 'lgu', note: 'حدُّ المدينة/البلدة/القرية نفسها (مضلّعٌ لكلّ هيئة محليّة) — هذا «حدود البلدة/المدينة»' }],
     [/^abc_areas/, { topic: 'تقسيم أوسلو: مناطق أ/ب/ج (حدود الصلاحيات)', owner: 'neutral', role: 'zone', note: 'تصنيفٌ إداريّ‑أمنيّ للأرض — ليس حدودَ بلدةٍ ولا محافظة. لا يُستعمل إلّا إن ذُكرت مناطق أ/ب/ج أو «الصلاحيات» صراحةً' }],
     [/^communities_/, { topic: 'التجمّعات السكّانيّة الفلسطينيّة (نقطةٌ لكلّ بلدة/قرية/تجمّع)', owner: 'pal', role: 'feature', note: 'فلسطينيّة فقط — لا تضمّ مستوطنات' }],
-    [/^settlements_02_4/, { topic: 'البؤر الاستيطانيّة الإسرائيليّة (Outposts)', owner: 'isr', role: 'feature', note: 'بؤرٌ فقط — لا تضمّ المستوطنات الكبرى المعترف بها إسرائيليّاً' }],
+    [/^settlements_02_4/, { topic: 'البؤر الاستيطانيّة الإسرائيليّة (Outposts)', owner: 'isr', role: 'feature', note: 'بؤرٌ فقط — المستوطنات نفسها في طبقة «المستوطنات الإسرائيليّة — مساحاتها المبنيّة» (settlements_02_2)' }],
+    [/^settlements_02_2$/, { topic: 'المستوطنات الإسرائيليّة — مساحاتُها المبنيّة (2016)', owner: 'isr', role: 'feature', note: 'مضلّعُ المساحة المبنيّة لكلّ مستوطنة — هذه هي «المستوطنات» حين تُطلب (من GeoMOLG)' }],
+    [/^settlements_02_3$/, { topic: 'سياج المستوطنات الإسرائيليّة', owner: 'isr', role: 'feature' }],
+    [/^settlements_02_5$/, { topic: 'مواقع خدماتيّة للمستوطنات', owner: 'isr', role: 'feature' }],
+    [/^settlements_02_6$/, { topic: 'مواقع سياحيّة للاحتلال', owner: 'isr', role: 'feature' }],
+    [/^settlements_02_7$/, { topic: 'المناطق الصناعيّة الإسرائيليّة (2016)', owner: 'isr', role: 'feature' }],
+    [/^settlements_02_8$/, { topic: 'المواقع العسكريّة الإسرائيليّة', owner: 'isr', role: 'feature' }],
+    [/^settlements_02_9$/, { topic: 'أوامر وضع اليد الإسرائيليّة', owner: 'isr', role: 'zone', note: 'أراضٍ فلسطينيّة صدرت بحقّها أوامر وضع يد' }],
+    [/^settlements_02_11$/, { topic: 'الأراضي المعزولة كلّيّاً بالجدار', owner: 'isr', role: 'zone', note: 'الأرض فلسطينيّة عزلها الجدار' }],
+    [/^settlements_02_12$/, { topic: 'الأراضي التي ستُعزل بالجدار حال اكتماله', owner: 'isr', role: 'zone', note: 'الأرض فلسطينيّة' }],
     [/^settlements_02_1$/, { topic: 'الحواجز العسكريّة الإسرائيليّة', owner: 'isr', role: 'feature' }],
     [/^settlements_02_10/, { topic: 'جدار الفصل العنصريّ (2016)', owner: 'isr', role: 'feature' }],
     [/^settlements_02_13/, { topic: 'أوامر الهدم الإسرائيليّة لمنشآتٍ فلسطينيّة (2017)', owner: 'isr', role: 'feature', note: 'المنشآت فلسطينيّة، والأوامر صادرةٌ عن الاحتلال' }],
@@ -45,9 +54,7 @@ const RULES = [
     [/^basins_/, { topic: 'الأحواض المائيّة الجوفيّة', owner: 'neutral', role: 'feature' }],
 ];
 /* ما ليس في المكتبة ويُطلب كثيراً — ليُقال بصدقٍ لا أن يُستبدل بطبقةٍ أخرى */
-const GAPS = [
-    'المستوطنات الإسرائيليّة الكبرى (المستعمرات المعترف بها إسرائيليّاً) — غير متوفّرة؛ المتوفّر: البؤر الاستيطانيّة فقط.',
-];
+const GAPS = [];   // المستوطناتُ الكبرى صارت متاحةً من GeoMOLG (settlements_02_2)
 const OWNER_AR = { pal: 'فلسطينيّ', isr: 'إسرائيليّ', neutral: '' };
 const ROLE_AR = { boundary: 'حدود', zone: 'تقسيم مناطق', feature: '' };
 
@@ -78,7 +85,7 @@ function senseLine(l, withFields = true) {
 function semanticCatalog(cat, withFields = true) {
     const rows = dedupe(cat);
     return rows.map((l) => senseLine(l, withFields)).join('\n')
-        + '\n\nغيرُ متوفّر في المكتبة:\n' + GAPS.map((g) => '• ' + g).join('\n');
+        + (GAPS.length ? '\n\nغيرُ متوفّر في المكتبة:\n' + GAPS.map((g) => '• ' + g).join('\n') : '');
 }
 
 /* الاسمُ العربيّ الواضح للعرض (خيارات الأسئلة، رسائل الواجهة) */

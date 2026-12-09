@@ -2148,7 +2148,7 @@ function gmMissing(gm, rows) {
 function gmCatalogText(gm, rows, max = 7000) {
     const L = gmMissing(gm, rows);
     if (!L.length) return '';
-    const lines = L.map((g) => `• ${g.slug} — ${g.name_ar || g.name_en}${g.name_ar && g.name_en ? ` (${g.name_en})` : ''} — ${GM_GEOM(g.geometry)}`);
+    const lines = L.map((g) => { const m = sem.senseOf(g.slug); const tag = m && m.owner === 'isr' ? ' [إسرائيليّ]' : m && m.owner === 'pal' ? ' [فلسطينيّ]' : ''; return `• ${g.slug} — ${m ? m.topic : (g.name_ar || g.name_en)}${tag}${!m && g.name_ar && g.name_en ? ` (${g.name_en})` : ''} — ${GM_GEOM(g.geometry)}${m && m.note ? ` — ${m.note}` : ''}`; });
     return `\n\nطبقاتٌ إضافيّة من GeoMOLG (وزارة الحكم المحلّي) — ليست مخزّنةً بعد لكنّها تُجلب تلقائيّاً عند البناء؛ اخترها في plan.layers بالـslug حرفيّاً كأيّ طبقة متى طابقت الموضوع (ولا تضعها في missing):\n${lines.join('\n').slice(0, max)}`;
 }
 /* جلبُ طبقة GeoMOLG للمكتبة — بتوقيع خدمةٍ قصير (خادمُ البيانات يقبل admin أو service:engine) */
