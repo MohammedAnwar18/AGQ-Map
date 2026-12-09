@@ -42,6 +42,17 @@ const Login = () => {
         on(); window.addEventListener('resize', on);
         return () => window.removeEventListener('resize', on);
     }, [fromEngine]);
+    // زرّ GitHub يأخذ عرضَ زرّ Google المرسوم فعلاً (إطار Google يقرّب العرض بطريقته) ⇒ حافّتان متطابقتان تماماً
+    const gRef = useRef(null);
+    const [ghW, setGhW] = useState(0);
+    useEffect(() => {
+        const el = gRef.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
+        const measure = () => { const f = el.querySelector('iframe'); const w = f ? Math.round(f.getBoundingClientRect().width) : 0; if (w > 100) setGhW(w); };
+        const ro = new ResizeObserver(measure); ro.observe(el);
+        const mo = new MutationObserver(measure); mo.observe(el, { childList: true, subtree: true });
+        measure();
+        return () => { ro.disconnect(); mo.disconnect(); };
+    }, []);
     useEngineBranding(fromEngine);  // أيقونة وعنوان «PalNovaa Engine» في التبويب
     // تُنظَّف العلامة عند مغادرة صفحة الدخول (تنقّلٌ داخل التطبيق)، فتبقى عبر الـrefresh فقط
     useEffect(() => () => { try { sessionStorage.removeItem('pne_login'); } catch { /* */ } }, []);
@@ -611,7 +622,7 @@ const Login = () => {
                             <div className="divider">
                                 <span>أو</span>
                             </div>
-                            <div className="google-btn-wrapper">
+                            <div className="google-btn-wrapper" ref={gRef}>
                                 <GoogleLogin
                                     onSuccess={handleGoogleSuccess}
                                     onError={handleGoogleError}
@@ -624,7 +635,7 @@ const Login = () => {
                                 />
                             </div>
                             {ghOn && <div className="github-btn-wrapper">
-                                <button type="button" className={`github-btn ${fromEngine ? 'rect' : 'pill'}`} style={fromEngine ? { width: btnW } : undefined} onClick={githubLogin} disabled={loading}>
+                                <button type="button" className={`github-btn ${fromEngine ? 'rect' : 'pill'}`} style={{ width: ghW || (fromEngine ? btnW : 280) }} onClick={githubLogin} disabled={loading}>
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg>
                                     <span>المواصلة باستخدام GitHub</span>
                                 </button>
