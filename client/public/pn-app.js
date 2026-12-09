@@ -323,7 +323,7 @@
     return v;
   }
   function meta(title) {
-    D.title = title && cur !== '/' ? title + (M.name ? ' — ' + M.name : '') : (defTitle || M.name || '');
+    D.title = title && cur !== '/' ? title + (M.name && title.indexOf(M.name) < 0 ? ' — ' + M.name : '') : (defTitle || M.name || '');
     if (PREVIEW) return;
     var c = D.querySelector('link[rel=canonical]'); if (!c) { c = h('link', { rel: 'canonical' }); D.head.appendChild(c); } c.href = w.location.origin + cur;
   }
