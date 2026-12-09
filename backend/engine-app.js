@@ -92,6 +92,14 @@ function embedManifest(html, manifest) {
     h = h.replace(/[ \t]*<script\b[^>]*src=["']https:\/\/(?:www\.)?palnovaa\.com\/pn-(?:auth|app)\.js["'][^>]*>\s*<\/script>\s*\n?/gi, '');
     return h.replace(TAG_RE, (s) => `${s}\n${SDK}`);
 }
+/* ينظّف ما قد يخترعه الكاتب رغم المنع — حتميّاً: قيمُ التواصل المكتوبة داخل خاناتِ الإعدادات
+   التي لم يملأها صاحبُ الموقع بعد (data-pn-text)، وعدّاداتُ الإنجاز البديلة ${n || '24'} */
+function scrubFakes(code, manifest) {
+    const empty = new Set((manifest.settings || []).filter((f) => f.default === undefined).map((f) => f.name));
+    return String(code || '')
+        .replace(/(<(\w+)\b[^<>]*\bdata-pn-text=["'](\w+)["'][^<>]*>)[^<`]{1,240}(<\/\2>)/g, (s, open, tag, name, close) => (empty.has(name) ? open + close : s))
+        .replace(/(\$\{[^{}`]*?)(\|\||\?\?)\s*(['"])[+]?[1-9][\d,.]*\s*[%+]?\3\s*\}(?=\s*<\/)/g, (s, a) => a + '|| 0}');
+}
 /* عند النشر: اسمُ التطبيق (للدومينات الخاصّة) + base كي تعمل الروابطُ العميقة /services/5 */
 function publishInject(slug, html) {
     const h = String(html || '');
@@ -145,4 +153,4 @@ function sitemap(slug, m) {
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `  <url><loc>https://${slug}.palnovaa.com${p}</loc></url>`).join('\n')}\n</urlset>\n`;
 }
 
-module.exports = { cleanManifest, extractManifest, embedManifest, publishInject, syncApp, getConfig, ensure, newId, pickFields, sitemap, SAFE };
+module.exports = { cleanManifest, extractManifest, embedManifest, scrubFakes, publishInject, syncApp, getConfig, ensure, newId, pickFields, sitemap, SAFE };

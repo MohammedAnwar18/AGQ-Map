@@ -2401,7 +2401,9 @@ async function runBuildPipeline(b, ctx, send) {
             const ap = cleanAgentPlan(b.agentPlan);
             let lib = ap ? await libraryFromPlan(ap, b.decisions, prompt).catch(() => null) : null;
             if (lib) prompt += precisionBlock(lib);
-            else lib = await resolveLibrary(prompt);
+            /* موقعُ خدماتٍ بلا ذكرٍ لبياناتٍ مكانيّة: المطابقةُ اللفظيّة تُقحم طبقاتٍ لا صلة لها
+               («كهرباء» ⇒ محطّات تحويل) — فلا تُستعمل إلّا إن طلب خريطةَ بياناتٍ صراحةً */
+            else if (!(b.expanded === true && (b.product === true || product.hasManifest(b) || (!currentHtml && b.product !== false && product.isProduct(userPrompt)))) || /طبق[ةهات]|حدود|قطع الأراضي|أحواض|مستوطن|محافظات|بيانات مكاني|GIS|layer/i.test(userPrompt)) lib = await resolveLibrary(prompt);
             if (lib) {
                 prompt += buildLibraryInjection(lib);
                 send({ type: 'library', place: lib.place ? lib.place.name : null,
@@ -2486,6 +2488,13 @@ async function runBuildPipeline(b, ctx, send) {
         if (bp && out.html) {
             out.html = appKit.embedManifest(out.html, bp.manifest);
             if (out.files && out.files['index.html']) out.files['index.html'] = appKit.embedManifest(out.files['index.html'], bp.manifest);
+        }
+        if (productOn && out.html) {
+            const man = (bp && bp.manifest) || appKit.extractManifest((out.files && out.files['index.html']) || out.html);
+            if (man) {
+                out.html = appKit.scrubFakes(out.html, man);
+                for (const f of Object.keys(out.files || {})) if (/\.(html|js)$/i.test(f) && typeof out.files[f] === 'string') out.files[f] = appKit.scrubFakes(out.files[f], man);
+            }
         }
         if (!out.html || out.html.length < 60) {
             await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,

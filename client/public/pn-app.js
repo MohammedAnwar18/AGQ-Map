@@ -67,6 +67,7 @@
   var css = [
     ':root{--pnx-a:var(--accent,#1f5fd6);--pnx-on:var(--on-accent,#fff);--pnx-s:var(--surface,#fff);--pnx-s2:var(--surface-2,#f3f5f8);--pnx-t:var(--text,#16202e);--pnx-t2:var(--text-2,#4b5768);--pnx-t3:var(--text-3,#66717f);--pnx-l:var(--line,#dde3ea);--pnx-r:var(--radius,10px);--pnx-d:var(--danger,#c02a2a);--pnx-ok:var(--success,#16794b)}',
     '.pnx,.pnx *{box-sizing:border-box}.pnx{font-family:var(--font-body,inherit);color:var(--pnx-t);font-size:15px;line-height:1.6}.pnx h1,.pnx h2,.pnx h3{font-family:var(--font-head,system-ui);margin:0;line-height:1.35}.pnx-ic{display:inline-flex;flex:0 0 auto}',
+    '[data-pn-off]{display:none!important}'+
     '.pnx-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 18px;border-radius:var(--pnx-r);border:1px solid transparent;background:var(--pnx-a);color:var(--pnx-on);font:600 14px/1.2 var(--font-body,system-ui);cursor:pointer;text-decoration:none;white-space:nowrap;transition:filter .15s,background .15s}.pnx-btn:hover{filter:brightness(1.07)}.pnx-btn:disabled{opacity:.55;cursor:default}',
     '.pnx-btn.g{background:transparent;color:var(--pnx-t);border-color:var(--pnx-l)}.pnx-btn.g:hover{background:var(--pnx-s2);filter:none}.pnx-btn.d{background:transparent;color:var(--pnx-d);border-color:currentColor}.pnx-btn.s{min-height:34px;padding:0 12px;font-size:13px}.pnx-btn.i{padding:0;width:42px}.pnx-btn.s.i{width:34px}.pnx-btn.w{width:100%}',
     '.pnx :focus-visible,.pnx-btn:focus-visible{outline:2px solid var(--pnx-a);outline-offset:2px}',
@@ -193,7 +194,21 @@
   function fillSlots() {
     if (!D.querySelector('[data-pn-text],[data-pn-src]')) return;
     settings().then(function (s) {
-      D.querySelectorAll('[data-pn-text]').forEach(function (e) { var v = s[e.getAttribute('data-pn-text')], wrap = e.closest('[data-pn-optional]'); if (wrap) wrap.hidden = v == null || v === ''; if (v != null && v !== '' && e.textContent !== String(v)) e.textContent = v; });
+      var none = function (v) { return v == null || v === ''; }, hide = function (e, off) { if (off) e.setAttribute('data-pn-off', ''); else e.removeAttribute('data-pn-off'); };
+      var wraps = [];
+      D.querySelectorAll('[data-pn-text]').forEach(function (e) {
+        var v = s[e.getAttribute('data-pn-text')], wrap = e.closest('[data-pn-optional]');
+        if (!none(v) && e.textContent !== String(v)) e.textContent = v;
+        if (!wrap && (none(v) ? !e.textContent.trim() : e.__w)) {          // خانةٌ فارغة بلا غلاف: نخفي سطرها (بأيقونته وعنوانه)
+          wrap = e.__w || e.closest('li,a') || e.parentElement;
+          while (!e.__w && wrap.parentElement && wrap.parentElement.tagName !== 'LI' && wrap.parentElement.querySelectorAll('[data-pn-text]').length === 1 && wrap.parentElement.textContent.trim() === wrap.textContent.trim()) wrap = wrap.parentElement;
+          e.__w = wrap;
+        }
+        if (wrap && wraps.indexOf(wrap) < 0) wraps.push(wrap);
+      });
+      wraps.forEach(function (w) { hide(w, ![].some.call(w.matches('[data-pn-text]') ? [w] : w.querySelectorAll('[data-pn-text]'), function (e) { return !none(s[e.getAttribute('data-pn-text')]); })); });
+      // قائمةٌ خُفيت كلُّ سطورها: نخفي عنوانها أيضاً («بيانات التواصل» بلا بيانات)
+      wraps.forEach(function (w) { var l = w.parentElement, t = l && l.previousElementSibling; if (!l || l === D.body || wraps.indexOf(l) >= 0) return; var off = [].every.call(l.children, function (c) { return c.hasAttribute('data-pn-off'); }); hide(l, off); if (t && /^H[1-6]$/.test(t.tagName)) hide(t, off); });
       D.querySelectorAll('[data-pn-src]').forEach(function (e) { var v = s[e.getAttribute('data-pn-src')]; if (v && e.getAttribute('src') !== v) e.setAttribute('src', v); });
     });
   }
@@ -315,7 +330,8 @@
   function mark() {
     D.querySelectorAll('a[href^="/"]').forEach(function (a) {
       var p = norm(a.getAttribute('href').split(/[?#]/)[0]), on = p === '/' ? cur === '/' : (cur === p || cur.indexOf(p + '/') === 0);
-      a.classList.toggle('is-active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      // زرّ الإجراء ليس تبويباً: صنفُ النشاط يقلب ألوانه فيختفي نصُّه
+      if (!/btn|button|cta|brand|logo/i.test(a.className)) a.classList.toggle('is-active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
   }
   function find() {
