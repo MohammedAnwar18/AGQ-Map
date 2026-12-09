@@ -20,6 +20,7 @@ import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
 import DeviceStage from './engine/DeviceStage';
+import { VoiceTab, VoicePanel } from './engine/VoiceAgent';
 
 const ADMIN_RO = 'عرضٌ إداريّ للقراءة فقط — انسخه إلى حسابك لتعديله';
 
@@ -857,6 +858,7 @@ export default function PalNovaaEnginePage() {
   // «استورد هويّة من موقع»: حزمةٌ تُرفَق بالبناء الجديد القادم فقط
   const [brand, setBrand] = useState(null);
   const [brandOpen, setBrandOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);   // المساعد الصوتيّ — يكتب الوصف في الصندوق فقط
   const runBuild = async (rawText, isEdit) => {
     if (busy || !rawText.trim()) return;
     setBusy(true); setView('workspace'); setIframeErr(''); setLivePin(null); stickRef.current = true;
@@ -1969,12 +1971,18 @@ export default function PalNovaaEnginePage() {
 
                 {!crHide.project && <CreditAlert credits={credits} scope="project" onUpgrade={goPro} onDismiss={() => setCrHide((h) => ({ ...h, project: true }))} />}
                 <div className={`bk-wrap ${mode !== STATIC_MODE ? 'with-tab' : ''}`}>
-                {mode !== STATIC_MODE && <BrandTab open={brandOpen} kit={brand} onToggle={() => setBrandOpen((o) => !o)} />}
-                <div className={`composer ${brandOpen && mode !== STATIC_MODE ? 'bk-explore' : ''}`}>
+                {mode !== STATIC_MODE && <BrandTab open={brandOpen} kit={brand} onToggle={() => { setVoiceOpen(false); setBrandOpen((o) => !o); }} />}
+                {mode !== STATIC_MODE && <VoiceTab open={voiceOpen} onToggle={() => { setBrandOpen(false); setVoiceOpen((o) => !o); }} />}
+                <div className={`composer ${brandOpen && mode !== STATIC_MODE ? 'bk-explore' : ''} ${voiceOpen && mode !== STATIC_MODE ? 'vk-explore' : ''}`}>
                   <div className="cmp-head">
                     <span className="cmp-file"><i />وصف المشروع</span>
                     <span className="cmp-state"><i />{balance ? (balance.plan === 'pro' ? 'المحرّك جاهز · Pro' : 'المحرّك جاهز · مجّاني') : 'المحرّك جاهز'}</span>
                   </div>
+                  {voiceOpen && mode !== STATIC_MODE && (
+                    <VoicePanel name={displayName} loggedIn={!!user}
+                      onPrompt={(t) => { setPrompt(t); setTimeout(() => fitTa(homeTaRef.current), 0); }}
+                      onClose={(done) => { setVoiceOpen(false); if (done) { showToast('كتب المساعد الوصف — راجعه ثمّ اضغط «بناء»'); setTimeout(() => homeTaRef.current?.focus(), 60); } }} />
+                  )}
                   {brandOpen && mode !== STATIC_MODE && (
                     <BrandPanel kit={brand} onClose={() => setBrandOpen(false)}
                       onApply={(k) => { setBrand(k); setBrandOpen(false); showToast('اعتُمدت الهويّة — ستُطبَّق على التطبيق القادم'); setTimeout(() => homeTaRef.current?.focus(), 50); }} />

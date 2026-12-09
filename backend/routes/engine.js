@@ -10,7 +10,7 @@ const { optionalAuth, authenticateToken, isAdmin } = require('../middleware/auth
 const { resolveLibrary, buildLibraryInjection } = require('../dataengine/library');
 const sem = require('../dataengine/semantics');
 const designSys = require('../engine-design');
-const humain = require('../engine-humain');   // مديرُ الفنّ (HUMAIN) — اختياريّ، يتوقّف وحده عند نفاد الرصيد
+const humain = require('../engine-humain');   // عقلُ المساعد الصوتيّ (HUMAIN) — يتوقّف وحده عند نفاد الرصيد
 const { PutObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { r2Client } = require('../config/r2');
@@ -2283,11 +2283,8 @@ async function runBuildPipeline(b, ctx, send) {
     const userPrompt = prompt;                    // نصُّ المستخدم قبل الحقن — للمراجِع
     const brand = brandKit.validBrand(b.brand);   // هويّةٌ مستوردة من موقع (اختياريّة)
     if (brand) prompt += '\n\n' + brandKit.brandBlock(brand, { editing: !!currentHtml || !!(b.files && Object.keys(b.files || {}).length) });
-    /* عقدُ التصميم حتميٌّ ورخيص ⇒ يُحسَب مبكّراً، فيبدأ «المفهوم الإبداعيّ» (HUMAIN) فوراً
-       بالتوازي مع جلب البيانات والمخطّط — فلا يُطيل البناء. التصميمُ المرجعيّ المرفق يُلغيهما. */
+    /* عقدُ التصميم حتميٌّ ورخيص ⇒ يُحسَب مرّةً هنا. التصميمُ المرجعيّ المرفق يُلغيه. */
     const early = !currentHtml && !validDesign(b.design) ? (() => { try { return designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); } catch { return null; } })() : null;
-    const conceptP = early && humain.enabled('concept') ? humain.concept({ prompt: userPrompt, contractSummary: early.summary, decisions: b.decisions }).catch(() => null) : null;
-    let conceptRes = null, passRes = null;
     /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
        والكودُ الحاليّ مُخزّنٌ مؤقّتاً عنده فالكلفةُ معقولة. للـPro دائماً، ولإصلاح الأخطاء للجميع.
        إن ازدحم Claude، حلقةُ التبديل أدناه تعود لمفاتيح الكود تلقائيّاً. */
@@ -2345,12 +2342,10 @@ async function runBuildPipeline(b, ctx, send) {
             /* نظامُ التصميم حتميٌّ (engine-design): اتّجاهٌ فنّيّ + رموزٌ بتباينٍ مضمون + خطوطٌ وحركة —
                بلا نداء نموذج. التصميمُ المرجعيّ المرفق (صورة/SVG) هو الموجز حينها فلا عقد. */
             if (!refDesign) contract = early;
-            const [plan, d, cpt] = await Promise.all([
+            const [plan, d] = await Promise.all([
                 complex ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
-                conceptP || Promise.resolve(null),
             ]);
-            conceptRes = cpt;
             brief = contract ? contract.summary : d; planText = plan;
             if (plan) { prompt += '\n\n[مخطّطٌ تنفيذيّ التزِم به عند البناء:]\n' + plan; send({ type: 'think', text: plan }); }
         }
@@ -2362,10 +2357,6 @@ async function runBuildPipeline(b, ctx, send) {
         if (fresh) {
             send({ type: 'stage', id: 'design' });   // أُنجز بالتوازي أعلاه — يُعرَض هنا بترتيبه
             if (contract) { prompt += contract.text; send({ type: 'think', text: 'نظام التصميم: ' + contract.summary }); }
-            if (contract && conceptRes) {
-                prompt += '\n\n[المفهومُ الإبداعيّ من مدير الفنّ — طبّقه بدقّةٍ داخل حدود عقد التصميم (الرموز والخطوط منه لا من هنا):]\n' + conceptRes.text;
-                send({ type: 'think', text: 'مدير الفنّ — المفهوم الإبداعيّ:\n' + conceptRes.text });
-            }
             else if (brief) { prompt += '\n\n[موجزُ التصميم — التزِم به حرفيّاً:]\n' + brief; send({ type: 'think', text: brief }); }
         }
         const expanded = b.expanded === true;
@@ -2416,19 +2407,6 @@ async function runBuildPipeline(b, ctx, send) {
            (Claude) يُستدعى حين يستحقّ: كلُّ بناءٍ جديدٍ للـPro، والمعقّدُ للجميع، وأيُّ
            ناتجٍ فيه أخطاءٌ حتميّة. لا يُفسد شيئاً: صمّامُ أمانٍ يتراجع عن أيّ جولةٍ تُسيء. */
         const changed = !(out.mode === 'diff' && !out.applied);
-        /* ②½ مديرُ الفنّ (HUMAIN): تمريرةُ تصميمٍ بصريّة على البناء الجديد قبل المراجِع — CSS ووسومٌ عرضيّة
-           فقط، وصمّامُ أمانٍ يرفضها كاملةً إن أساءت. المراجِعُ بعدها يرى النتيجة ويصلح أيَّ أثر. */
-        if (fresh && !expanded && out.html && changed && contract && humain.enabled('pass')) {
-            const dl = (ctx.reqStart || tStart) + (ctx.reqStart ? 300000 : REVIEW_BUDGET_MS) - 25000;
-            send({ type: 'think', text: 'مدير الفنّ يصقل التصميم…' });
-            passRes = await humain.designPass({ html: out.html, prompt: userPrompt, contractSummary: contract.summary,
-                conceptText: conceptRes && conceptRes.text, deadline: dl, inspectHtml: agent.inspectHtml, auditHtml,
-                designWarnings: designSys.designWarnings, parseSearchReplace, applyOneEdit, htmlScriptsOk }).catch(() => null);
-            if (passRes && passRes.applied) {
-                out.html = passRes.html;
-                send({ type: 'think', text: 'مدير الفنّ — ' + passRes.applied + ' تحسيناتٍ بصريّة:\n' + passRes.notes.map((x) => '• ' + x).join('\n') });
-            }
-        }
         send({ type: 'stage', id: 'review' });
         let review = null;
         if (expanded && out.html && changed) {
@@ -2473,7 +2451,7 @@ async function runBuildPipeline(b, ctx, send) {
             mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
-            message: `editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (conceptRes || passRes ? ` humain=c${conceptRes ? 1 : 0}/p${passRes ? (passRes.skipped ? 'skip' : passRes.applied) : '-'}/v${passRes ? passRes.reverted : 0}${passRes && passRes.error ? '/e' : ''}` : '') + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
+            message: `editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null });
         return;
     } catch (err) {
@@ -3625,8 +3603,54 @@ router.get('/admin/projects', authenticateToken, isAdmin, async (req, res) => {
     }
 });
 
-// حالةُ مدير الفنّ (HUMAIN): مُتاح؟ موقوفٌ مؤقّتاً (رصيد/ازدحام)؟ كم نداءً وكم أنفق منذ إقلاع هذه النسخة
+// حالةُ عقل المساعد الصوتيّ (HUMAIN): مُتاح؟ موقوفٌ مؤقّتاً (رصيد/ازدحام)؟ كم نداءً وكم أنفق منذ إقلاع هذه النسخة
 router.get('/admin/humain', authenticateToken, isAdmin, (req, res) => res.json({ ok: true, ...humain.status() }));
+
+/* ============================ المساعد الصوتيّ ============================
+   محادثةٌ صوتيّة تنتهي بوصفٍ في صندوق المُحرِّر — لا تبني شيئاً. العقل HUMAIN (والبديل
+   OpenAI تلقائيّاً)، والصوت والسمع OpenAI. يتطلّب الدخول (الاسم من الحساب، والكلفة حقيقيّة). */
+const voice = require('../engine-voice');
+const VOICE_SECRET = process.env.PALNOVAA_VOICE_SECRET || process.env.JWT_SECRET || 'secret';
+const voiceHits = new Map();   // حدٌّ تقريبيّ لكلّ مستخدم/ساعة (لكلّ نسخة خادم) — يمنع حلقةً عالقة من حرق الرصيد
+function voiceAllow(req, kind, max) {
+    const k = `${kind}:${req.user?.userId || req.user?.id || req.ip}`;
+    const now = Date.now(), e = voiceHits.get(k);
+    if (!e || now - e.t > 3600000) { voiceHits.set(k, { n: 1, t: now }); return true; }
+    e.n++; return e.n <= max;
+}
+const voiceFallback = (sys, user) => quickComplete(OPENAI_KEY || keyForTask('plan'), sys, user, 900);
+
+// POST /api/engine/voice/turn { history:[{role,text}], name, finalize } → { say, done, prompt, audio }
+router.post('/voice/turn', authenticateToken, async (req, res) => {
+    try {
+        if (!OPENAI_KEY) return res.json({ ok: false, reason: 'voice_unavailable' });
+        if (!voiceAllow(req, 'turn', 160)) return res.json({ ok: false, reason: 'rate_limited' });
+        const b = req.body || {};
+        const r = await voice.turn({ history: b.history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, fallback: voiceFallback });
+        if (!r) return res.json({ ok: false, reason: 'brain_failed' });
+        res.json({ ok: true, say: r.say, done: !!r.done, prompt: r.done ? r.prompt : '', brain: r.brain,
+            audio: '/engine/voice/tts?' + voice.signTts(r.say, VOICE_SECRET) });
+    } catch (e) { console.warn('engine: voice turn', e.message); res.json({ ok: false, reason: 'error' }); }
+});
+// GET /api/engine/voice/tts?d&e&s — رابطٌ موقَّع (عنصر <audio> لا يرسل ترويسة الدخول)
+router.get('/voice/tts', async (req, res) => {
+    const text = voice.verifyTts(req.query || {}, VOICE_SECRET);
+    if (!text) return res.status(403).json({ ok: false, reason: 'bad_signature' });
+    if (!OPENAI_KEY) return res.status(503).json({ ok: false, reason: 'voice_unavailable' });
+    await voice.streamTts(res, text, OPENAI_KEY);
+});
+// POST /api/engine/voice/stt { audio: base64, mime } → { text }
+router.post('/voice/stt', authenticateToken, async (req, res) => {
+    try {
+        if (!OPENAI_KEY) return res.json({ ok: false, reason: 'voice_unavailable' });
+        if (!voiceAllow(req, 'stt', 220)) return res.json({ ok: false, reason: 'rate_limited' });
+        const b64 = String(req.body?.audio || '');
+        if (!b64 || b64.length > 4_200_000) return res.json({ ok: false, reason: 'bad_audio' });
+        const mime = /^audio\/[\w.+-]+/.test(String(req.body?.mime || '')) ? String(req.body.mime).split(';')[0] : 'audio/webm';
+        const text = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY);
+        res.json({ ok: true, text });
+    } catch (e) { console.warn('engine: voice stt', String(e.message || e).slice(0, 160)); res.json({ ok: false, reason: 'stt_failed' }); }
+});
 
 router.get('/admin/payments', authenticateToken, isAdmin, async (req, res) => {
     try {

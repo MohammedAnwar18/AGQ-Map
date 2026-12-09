@@ -2653,3 +2653,78 @@
 .pne-root .pu-check{display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--text-2);cursor:pointer;line-height:1.6}
 .pne-root .pu-check input{margin-top:4px;accent-color:var(--accent)}
 .pne-root .pu-inv-frame{flex:1;width:100%;border:0;background:#EEEAE5}
+
+/* ===== «المساعد الصوتيّ» — ورقةٌ ثانية خلف المُحرِّر بمبدأ «هويّة من موقع» نفسه، بلون الموقع ===== */
+.pne-root .bk-wrap .bk-tab.vk-tab{--bk:#E07B39;--bk-2:#F0954F;inset-inline-end:auto;inset-inline-start:26px}
+.pne-root .bk-wrap .bk-tab.vk-tab:hover,.pne-root .bk-wrap .bk-tab.vk-tab:focus-visible,.pne-root .bk-wrap .bk-tab.vk-tab.open{background:linear-gradient(160deg,#F0954F,#E07B39 70%);box-shadow:0 -1px 0 rgba(255,255,255,.25) inset,0 -8px 22px -8px rgba(224,123,57,.75)}
+.pne-root .composer.vk-explore{border-color:rgba(224,123,57,.45);box-shadow:0 0 0 4px rgba(224,123,57,.12),0 24px 60px -24px rgba(0,0,0,.7)}
+.pne-root .vk-panel{--vk:#E07B39;--vk-2:#F0954F;padding:16px 16px 12px;border-bottom:1px solid var(--line-2);background:linear-gradient(180deg,rgba(224,123,57,.09),rgba(224,123,57,.015));animation:bk-in .26s cubic-bezier(.2,.8,.2,1)}
+.pne-root .vk-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.pne-root .vk-title{display:flex;gap:11px;align-items:flex-start;min-width:0}
+.pne-root .vk-badge{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:linear-gradient(160deg,var(--vk-2),var(--vk));color:#fff;box-shadow:0 6px 16px -8px rgba(224,123,57,.9)}
+.pne-root .vk-title b{display:block;font-size:14.5px;color:var(--text)}
+.pne-root .vk-title small{display:block;font-size:12.5px;line-height:1.6;color:var(--muted);margin-top:1px;min-height:20px}
+.pne-root .vk-x{flex:none;height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--line-2);background:transparent;color:var(--muted);font-family:inherit;font-size:12px;cursor:pointer;transition:color .15s,border-color .15s}
+.pne-root .vk-x:hover{color:var(--text);border-color:var(--vk)}
+.pne-root .vk-body{display:grid;grid-template-columns:132px 1fr;gap:16px;align-items:center;margin-top:12px}
+/* الدائرة: تتنفّس مع صوتك (‎--lv‎ من محلّل الصوت) وتموج حين يتحدّث المساعد */
+.pne-root .vk-orb{--lv:0;position:relative;width:132px;height:132px;border:0;padding:0;background:none;cursor:pointer;display:grid;place-items:center;border-radius:50%;-webkit-tap-highlight-color:transparent}
+.pne-root .vk-orb:disabled{cursor:default}
+.pne-root .vk-orb:focus-visible{outline:2px solid var(--vk-2);outline-offset:4px}
+.pne-root .vk-ring{position:absolute;inset:18px;border-radius:50%;border:1.5px solid rgba(224,123,57,.35);transition:transform .12s linear,opacity .2s}
+.pne-root .vk-orb .r1{transform:scale(calc(1 + var(--lv) * .22))}
+.pne-root .vk-orb .r2{inset:8px;opacity:.6;transform:scale(calc(1 + var(--lv) * .32))}
+.pne-root .vk-orb .r3{inset:0;opacity:.3;transform:scale(calc(1 + var(--lv) * .4))}
+.pne-root .vk-core{position:relative;display:grid;place-items:center;width:76px;height:76px;border-radius:50%;color:#fff;background:radial-gradient(circle at 35% 30%,var(--vk-2),var(--vk) 62%,#B85E22);box-shadow:0 10px 30px -10px rgba(224,123,57,.85),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .2s cubic-bezier(.2,.8,.2,1),filter .2s}
+.pne-root .vk-core svg{width:26px;height:26px}
+.pne-root .vk-orb:not(:disabled):hover .vk-core{transform:scale(1.04)}
+.pne-root .vk-orb.s-hearing .vk-core{transform:scale(calc(1 + var(--lv) * .12))}
+.pne-root .vk-orb.s-paused .vk-core,.pne-root .vk-orb.s-idle .vk-core,.pne-root .vk-orb.s-error .vk-core{filter:saturate(.35) brightness(.9)}
+.pne-root .vk-orb.s-paused .vk-ring,.pne-root .vk-orb.s-error .vk-ring{opacity:.15}
+.pne-root .vk-orb.s-speaking .vk-ring{animation:vk-ripple 2.2s cubic-bezier(.2,.6,.3,1) infinite}
+.pne-root .vk-orb.s-speaking .r2{animation-delay:.5s}.pne-root .vk-orb.s-speaking .r3{animation-delay:1s}
+@keyframes vk-ripple{0%{transform:scale(.82);opacity:.7}100%{transform:scale(1.18);opacity:0}}
+.pne-root .vk-orb.s-asking .vk-core,.pne-root .vk-orb.s-thinking .vk-core,.pne-root .vk-orb.s-transcribing .vk-core{animation:vk-breathe 1.6s ease-in-out infinite}
+@keyframes vk-breathe{0%,100%{transform:scale(1)}50%{transform:scale(.94)}}
+.pne-root .vk-dots{display:flex;gap:5px}.pne-root .vk-dots b{width:7px;height:7px;border-radius:50%;background:#fff;animation:vk-dot 1s ease-in-out infinite}
+.pne-root .vk-dots b:nth-child(2){animation-delay:.15s}.pne-root .vk-dots b:nth-child(3){animation-delay:.3s}
+@keyframes vk-dot{0%,100%{opacity:.35;transform:translateY(0)}50%{opacity:1;transform:translateY(-4px)}}
+.pne-root .vk-wave{display:flex;align-items:center;gap:3px;height:26px}.pne-root .vk-wave b{width:4px;border-radius:2px;background:#fff;animation:vk-bar .9s ease-in-out infinite}
+.pne-root .vk-wave b:nth-child(1){height:10px}.pne-root .vk-wave b:nth-child(2){height:18px;animation-delay:.12s}.pne-root .vk-wave b:nth-child(3){height:24px;animation-delay:.24s}.pne-root .vk-wave b:nth-child(4){height:16px;animation-delay:.36s}.pne-root .vk-wave b:nth-child(5){height:9px;animation-delay:.48s}
+@keyframes vk-bar{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
+/* المحادثة */
+.pne-root .vk-log{display:flex;flex-direction:column;gap:7px;max-height:188px;min-height:96px;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 2px 6px;scroll-behavior:smooth}
+.pne-root .vk-empty{margin:auto 0;font-size:13px;line-height:1.8;color:var(--muted)}
+.pne-root .vk-msg{display:flex;animation:bk-in .22s cubic-bezier(.2,.8,.2,1)}
+.pne-root .vk-msg span{max-width:88%;padding:8px 12px;border-radius:14px;font-size:13.5px;line-height:1.75;color:var(--text);unicode-bidi:plaintext}
+.pne-root .vk-msg.agent span{background:rgba(127,127,127,.11);border-start-start-radius:5px}
+.pne-root .vk-msg.user{justify-content:flex-end}
+.pne-root .vk-msg.user span{background:rgba(224,123,57,.15);border:1px solid rgba(224,123,57,.25);border-start-end-radius:5px}
+.pne-root .vk-msg.pending span{opacity:.6;letter-spacing:2px}
+.pne-root .vk-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line-2)}
+.pne-root .vk-foot small{font-size:12px;color:var(--muted)}
+.pne-root .vk-go{flex:none;height:32px;padding:0 14px;border:0;border-radius:9px;background:linear-gradient(160deg,var(--vk-2),var(--vk));color:#fff;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 6px 16px -8px rgba(224,123,57,.9);transition:filter .15s,opacity .15s}
+.pne-root .vk-go:hover:not(:disabled){filter:brightness(1.07)}
+.pne-root .vk-go:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
+.pne-root .vk-log{scrollbar-width:thin;scrollbar-color:rgba(127,127,127,.35) transparent}
+.pne-root .vk-log::-webkit-scrollbar{width:6px}.pne-root .vk-log::-webkit-scrollbar-thumb{background:rgba(127,127,127,.35);border-radius:3px}.pne-root .vk-log::-webkit-scrollbar-track{background:transparent}
+/* الثيم الفاتح */
+.pne-root .app.lite .vk-panel{border-bottom-color:#EFEBE2;background:linear-gradient(180deg,rgba(224,123,57,.07),rgba(224,123,57,.01))}
+.pne-root .app.lite .vk-title b,.pne-root .app.lite .vk-msg span{color:var(--lt-text)}
+.pne-root .app.lite .vk-title small{color:var(--lt-mut)}
+.pne-root .app.lite .vk-empty,.pne-root .app.lite .vk-foot small{color:var(--lt-faint)}
+.pne-root .app.lite .vk-x{border-color:var(--lt-line-2);color:var(--lt-mut)}
+.pne-root .app.lite .vk-x:hover{color:var(--lt-text);border-color:var(--vk)}
+.pne-root .app.lite .vk-foot{border-top-color:#EFEBE2}
+.pne-root .app.lite .vk-msg.agent span{background:#F3F0EA}
+.pne-root .app.lite .vk-msg.user span{background:rgba(224,123,57,.10);border-color:rgba(224,123,57,.28)}
+@media (max-width:640px){
+  .pne-root .bk-wrap .bk-tab.vk-tab{inset-inline-start:14px}
+  .pne-root .vk-body{grid-template-columns:1fr;justify-items:center;gap:10px}
+  .pne-root .vk-orb{width:112px;height:112px}
+  .pne-root .vk-log{width:100%;max-height:34dvh}
+  .pne-root .vk-foot{flex-direction:column;align-items:stretch}
+  .pne-root .vk-go{height:44px}
+  .pne-root .vk-x{height:36px}
+}
+@media (prefers-reduced-motion:reduce){.pne-root .vk-panel,.pne-root .vk-msg,.pne-root .vk-ring,.pne-root .vk-core,.pne-root .vk-dots b,.pne-root .vk-wave b{animation:none!important;transition:none!important}}
