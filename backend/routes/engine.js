@@ -3663,6 +3663,12 @@ router.get('/admin/projects', authenticateToken, isAdmin, async (req, res) => {
 });
 
 // حالةُ عقل المساعد الصوتيّ (HUMAIN): مُتاح؟ موقوفٌ مؤقّتاً (رصيد/ازدحام)؟ كم نداءً وكم أنفق منذ إقلاع هذه النسخة
+// GET /api/engine/geomolg/status — فحصٌ بلا أسرار: حجمُ فهرس GeoMOLG، وهل يقبل خادمُ البيانات توقيعَ خدمة المحرّك
+router.get('/geomolg/status', async (req, res) => {
+    const DATA_API = require('../dataengine/library').DATA_API;
+    const [gm, probe] = await Promise.all([gmIndex(DATA_API).catch(() => []), gmEnsure(DATA_API, '__probe__', null)]);
+    res.json({ ok: true, index: gm.length, missingFromLibrary: gmMissing(gm, await pnCatalog(DATA_API).catch(() => [])).length, auth: probe && probe.reason === 'not_in_index' ? 'ok' : (probe && probe.reason) || 'unknown' });
+});
 router.get('/admin/humain', authenticateToken, isAdmin, (req, res) => res.json({ ok: true, ...humain.status() }));
 
 /* ============================ المساعد الصوتيّ ============================
