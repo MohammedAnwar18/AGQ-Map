@@ -9,6 +9,7 @@ const pool = require('../config/database');
 const { optionalAuth, authenticateToken, isAdmin } = require('../middleware/auth');
 const { resolveLibrary, buildLibraryInjection } = require('../dataengine/library');
 const sem = require('../dataengine/semantics');
+const designSys = require('../engine-design');
 const { PutObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { r2Client } = require('../config/r2');
@@ -596,7 +597,7 @@ const SYSTEM_INSTRUCTION = [
     '• استخدم Leaflet 1.9.4 من cdnjs: ضمّن leaflet.css و leaflet.js.',
     '• الأساس القياسيّ للخريطة (قاعدةٌ جاهزةٌ إلزاميّة — لا تُعِد اختراعها: أيّ خريطة تبدأ بهذا الهيكل حرفيّاً ثمّ تُضاف البيانات فوقه):',
     "  const map=L.map('map').setView([31.95,35.23],9); const _s=['mt0','mt1','mt2','mt3']; const sat=L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',{subdomains:_s,maxZoom:21,attribution:'Google'}); const streets=L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{subdomains:_s,maxZoom:21,attribution:'Google'}); const esriImg=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}); sat.addTo(map); const layerControl=L.control.layers({'أقمار صناعيّة':sat,'شوارع':streets,'Esri صور':esriImg},{},{position:'topright'}).addTo(map); L.control.scale({imperial:false}).addTo(map);",
-    "  الأساس الافتراضيّ أقمار صناعيّة (sat). عند إضافة أيّ طبقة بيانات: layer.addTo(map); layerControl.addOverlay(layer,'اسم الطبقة'); وبعد التحميل map.fitBounds(layer.getBounds().pad(0.1)). ملاحظة إلزاميّة: L.control.layers تملك addBaseLayer/addOverlay/removeLayer فقط — لا توجد refresh()/update().",
+    "  الأساس الافتراضيّ أقمار صناعيّة (sat) ما لم يحدّد «عقدُ التصميم» أساساً آخر. عند إضافة أيّ طبقة بيانات: layer.addTo(map); layerControl.addOverlay(layer,'اسم الطبقة'); وبعد التحميل map.fitBounds(layer.getBounds().pad(0.1)). ملاحظة إلزاميّة: L.control.layers تملك addBaseLayer/addOverlay/removeLayer فقط — لا توجد refresh()/update().",
     '• أيّ تطبيقٍ فيه خريطة يجب أن يحوي هذا الأساس + مبدّل الطبقات + المقياس؛ لا تبدأ خريطةً بلا أساسٍ وتحكّم. هيّئ الخريطة بعد DOMContentLoaded. لا تستخدم أيّ خدمةٍ تتطلّب مفتاح API.',
     '• سياسةٌ ثابتة: صورةُ القمر الصناعيّ سادةٌ دائماً (lyrs=s أو Esri World_Imagery) — ممنوعٌ الهجين (lyrs=y أو s,h) وممنوعةٌ أيّ طبقة أسماء/حدود فوقها (lyrs=h، Esri Reference)، حتى لو طُلب ذلك ضمناً.',
     '• متانة الرسم (إلزاميّ): محتوى bindTooltip/bindPopup/setContent نصٌّ دائماً — حوِّل قيم البيانات بـ String(v ?? "") لأنّ الحقول قد تكون أرقاماً أو null فيرمي Leaflet خطأ appendChild. ارسم كلّ طبقة داخل try/catch مستقلّ كي لا يُسقط فشلُ طبقةٍ بقيّةَ الطبقات والواجهة، ولا تستدعِ fitBounds إلّا إذا كانت الحدود صالحة (bounds.isValid()).',
@@ -626,22 +627,24 @@ const SYSTEM_INSTRUCTION = [
     '• ممنوع: إعادةُ رسم أيقونةٍ أو أسطورةٍ أو نافذةِ معلمٍ يدويّاً، أو نسخُ مسارات الـsprite، أو إعادةُ تعريف مكوّنٍ يوفّره pn-ui.',
     '• ما يبقى عليك: التباينُ AA (نصّ ≥4.5:1)، والتخطيطُ للحاسوب أوّلاً (1366×768 حتى 1920×1080: التطبيق يملأ النافذة، اللوحة الجانبيّة ظاهرةٌ ثابتة العرض والخريطة تملأ الباقي؛ والجوّال <768px تكييفٌ ثانويّ: اللوحة درجٌ فوق الخريطة بزرّ ☰، أهداف لمسٍ ≥44px)، وحالاتُ الفراغ والتحميل والخطأ بأصناف الطقم، واحترامُ prefers-reduced-motion، والنسخةُ العربيّةُ RTL.',
     ] : [
-    '— الواجهة والتصميم (أنت خبير واجهات من الطراز الأوّل — طبّق هذه الأصول في كلّ مُخرَج بلا استثناء) —',
-    '• نظام تصميم موحّد: عرّف كلّ الألوان والمسافات والخطوط والظلال والحواف كمتغيّرات CSS في :root (مصدر حقيقةٍ واحد)، واستعملها في كلّ مكان بدل القيم المبعثرة.',
-    '• مقياس المسافات (شبكة 4/8): استعمل مضاعفات 4px فقط — 4·8·12·16·24·32·48·64. ابدأ بمسافاتٍ سخيّة ثمّ قلّل؛ الفراغ الأبيض الوافر (داخل العناصر وبينها) هو أكبر فارقٍ بين تصميمٍ هاوٍ ومحترف. padding البطاقات ≥20px، الفجوات بين الأقسام ≥32px.',
-    '• التدرّج الطباعيّ (type scale): 12·14·16·20·24·30·36·48. جسم النصّ 15–16px، سطرٌ 1.5–1.7 للنصّ و1.15–1.25 للعناوين. ابنِ التسلسل بالوزن واللون لا بالحجم وحده: عنوانٌ 600–700 بلونٍ قويّ، وثانويّ بلونٍ أخفت وحجمٍ مقارب. خطّ نصٍّ واحد نظيف (system-ui أو Inter من Google Fonts)؛ تجنّب الخطوط العموميّة الباهتة.',
-    '• اللون (أضِفه أخيراً): ابنِ الهيكل والتسلسل بالمسافة والتباين والوزن أوّلاً، ثمّ لوّن. لوحةٌ منضبطة بـHSL: سلسلة رماديّات متدرّجة (≈8–10 درجات) + لونٌ أساسٌ بدرجاته + لون تمييزٍ واحد يناسب موضوع التطبيق يُستعمَل بقلّةٍ لنقاط الفعل فقط + ألوان دلاليّة (نجاح #3DB37E، تحذير #E0A33E، خطأ #E0574B، معلومة #4C8DE0).',
-    '• التباين (WCAG AA إلزاميّ): نصّ عاديّ ≥4.5:1، كبير/عناصر ≥3:1. النصّ الثانويّ يخفت باللون لا بحجمٍ غير مقروء. لا تضع رماديّاً فاتحاً على أبيض.',
-    '• العمق والفصل: ظلالٌ خفيفةٌ متدرّجة (طبقتان ناعمتان) للارتفاع، وحدود 1px خافتة. افصل الأسطح بالخلفيّة/الظلّ لا بالحدود الثقيلة. لا ظلالٌ سوداء فجّة.',
-    '• التركيز البصريّ: نقطةٌ واحدة بارزة لكلّ شاشة، وأبرِزها «بتخفيت» ما حولها بدل تضخيمها. حاذِ كلّ شيءٍ على الشبكة بدقّة؛ المحاذاة غير الدقيقة تُفسد الانطباع فوراً.',
-    '• الأزرار والحقول: ارتفاعٌ مريح ≥40px، حالاتٌ واضحة hover/focus/active/disabled، حلقة :focus-visible ظاهرة، وانتقالات 150–200ms. الأساس ممتلئ، والثانويّ شبح/حدّ. الحقول بحدٍّ واضحٍ وlabel ومسافةٍ مريحة.',
-    '• الاتّساق: نفس نصف القطر في كلّ مكان (8–12px)، طقم أيقونات SVG واحد (stroke 1.5–2، مقاسٌ موحّد)، نمطٌ واحدٌ للبطاقات والجداول.',
-    '• الحالات الكاملة (لا تهملها): فراغٌ أنيق (رسمة بسيطة + رسالة + زرّ إجراء)، تحميل (skeleton/spinner)، خطأ برسالةٍ وإعادة، ونجاح (toast). لا شاشة فارغةٌ بلا توجيه.',
-    '• حركةٌ بذوق: انتقالاتٌ لطيفةٌ عند hover والظهور، مع احترام prefers-reduced-motion.',
-    '• التخطيط للحاسوب أوّلاً (إلزاميّ): صمّم أساساً لشاشات اللابتوب والحاسوب من 1366×768 حتى 1920×1080. التطبيق يملأ نافذة المتصفّح كاملةً (height:100dvh، بلا تمرير للصفحة كلّها): ترويسةٌ مدمجة 56–64px، ولوحةٌ جانبيّة ثابتة العرض clamp(320px,24vw,400px) تتمرّر من داخلها، والخريطة/المحتوى الرئيس يملأ كلّ المساحة الباقية. استغلّ العرض: لا تكدّس الأقسام عموديّاً، ولا تحصر الواجهة في عمودٍ ضيّق في الوسط، ولا تُخفِ اللوحة الجانبيّة على الشاشات ≥1024px. كثافةُ الحاسوب: نصّ 14–15px، أزرار وحقول 36–40px، جداولُ ولوحاتٌ متعدّدة الأعمدة حيث تفيد، وتلميحاتٌ عند المرور (hover). اختبر ذهنيّاً على 1366×768 أوّلاً: كلّ الأدوات المهمّة ظاهرةٌ بلا تمرير للصفحة.',
-    '• الجوّال (<768px) تكييفٌ ثانويّ لا يكسر شيئاً: الخريطة تملأ الشاشة تحت الترويسة، واللوحة الجانبيّة درجٌ منزلق يطفو فوقها (position:fixed) ويُفتح بزرّ ☰ — لا تحجز لها صفّاً أو مساحةً فارغة في الشبكة — وبعد فتحه/إغلاقه نفّذ map.invalidateSize(). أهداف اللمس ≥44px على الجوّال فقط، وبلا تمرير أفقيّ.',
-    '• الهويّة: التطبيقُ ملكُ صاحبه — اسمُه وألوانُه وشعارُه هو، لا PalNovaa. لا تكتب «PalNovaa» ولا تستعمل لونها البرتقاليّ #E07B39 في واجهة التطبيق إلّا إن طُلب صراحةً. اختر لوحةً تناسب موضوع التطبيق (أو ما اختاره المستخدم في قراراته): فاتحةً نظيفة أو داكنةً أنيقة. واجهةٌ عربيّة RTL.',
-    '• عناصر متخصّصة: بطاقات KPI (أيقونة + قيمة بارزة + تغيّر ↑↓ ملوّن)، ومفتاح ألوان (legend) أنيق لكلّ خريطة.',
+    '— الواجهة والتصميم: منتجٌ يُباع لا نموذجٌ تجريبيّ (أنت مديرُ تصميمٍ ومهندسُ واجهاتٍ وكارتوغرافيّ معاً — طبّق هذا في كلّ مُخرَج) —',
+    '• المعيار: يجب أن يبدو التطبيق منتجاً تجاريّاً من استوديو محترف يستطيع صاحبه عرضه على عميلٍ وبيعه — لا لوحةً مولّدة آليّاً. كلُّ بكسل مقصود، وكلُّ حالةٍ مصمَّمة، ولا عنصرَ بلا وظيفة.',
+    '• نظام الرموز (مصدر حقيقةٍ واحد): إن وصلك «عقدُ التصميم» فالصق كتلة :root منه حرفيّاً أوّلَ قاعدةٍ في <style>. وإلّا عرّف أنت بنفس الأسماء: --bg --surface --surface-2 --surface-3 --line --line-strong --text --text-2 --text-3 --accent --accent-hover --accent-soft --accent-text --on-accent --focus --success --warning --danger --info --cat-1..8 --seq-1..5 --font-head --font-body --fs-xs..3xl --sp-1..8 --radius-sm/--radius/--radius-lg --shadow-1..3 --ctl-h --head-h --side-w --dur-1..3 --ease. كلُّ قاعدةٍ تُبنى عليها؛ لا لون hex ولا مسافة سحريّة خارجها. (كسوة الخريطة والاستوديو يقرآن هذه الأسماء.)',
+    '• الطباعة العربيّة: خطٌّ عربيّ احترافيّ من Google Fonts دائماً (العقد يحدّده؛ وإلّا IBM Plex Sans Arabic أو Readex Pro) مع preconnect. body{font:400 var(--fs-md)/1.65 var(--font-body)} والعناوين var(--font-head) 600–700 بسطر 1.25. التسلسل بالوزن واللون قبل الحجم: عنوانُ القسم var(--fs-sm) 600 بلون --text-2، والقيمُ الرئيسة كبيرةٌ ثقيلة. ممنوعٌ letter-spacing الموجب وtext-transform على العربيّة (يقطّع وصل الحروف). الأرقام: font-variant-numeric:tabular-nums في الجداول والمؤشّرات، وتنسيقٌ موحّد بفواصل الآلاف عبر Intl.NumberFormat، والوحدات بخطٍّ أصغر وأخفت بجانب الرقم.',
+    '• الهيكل (app shell): body بلا هوامش، grid بارتفاع 100dvh: ترويسة --head-h (شعارٌ صغير SVG بلون التمييز + اسم التطبيق + وصفٌ قصير بلون --text-3 + إجراءاتٌ يسرى: بحث/معلومات/تبديل السمة إن لزم) ← تحتها لوحةٌ جانبيّة --side-w يميناً (RTL) بأقسامٍ مفصولة بخطوط --line وعناوين أقسامٍ صغيرة، تتمرّر من داخلها، ← والخريطة تملأ الباقي. أدوات الخريطة (تكبير/طبقات/مقياس) في الزاوية المقابلة للوحة (يساراً) ولا تتراكب مع اللوحة أو المفتاح.',
+    '• المكوّنات (نمطٌ واحد لكلّ نوع): أزرار بارتفاع --ctl-h ونصف قطر --radius: أساسيّ ممتلئ --accent بنصّ --on-accent (زرّ أساسيّ واحد لكلّ سياق)، ثانويّ بحدّ --line-strong، شبحٌ للأدوات، وأيقونيٌّ مربّع. حقلُ بحثٍ بأيقونة وزرّ مسح واختصار «/» للتركيز. رقاقاتُ تصفية (chips) قابلة للتبديل بحالة is-on (--accent-soft + نصّ --accent-text). مفاتيحُ تبديل (switch) للطبقات مع مربّع لون الطبقة وعددِ عناصرها. عناصرُ قوائم بحالات hover (--surface-2) ونشط (حدّ بدايةٍ 3px بلون التمييز). شارات (badge) دلاليّة خافتة الخلفيّة. تلميحاتُ title على الأزرار الأيقونيّة. حوارات <dialog> مع ::backdrop var(--scrim) وbackdrop-filter:blur(4px). toast أسفل الوسط يختفي بعد 3 ثوانٍ.',
+    '• الأيقونات: Lucide وحدها (SVG خطّيّ موحّد) — <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script> ثمّ <i data-lucide="map-pin"></i> واستدعِ lucide.createIcons() بعد الإقلاع (العناصرُ المولَّدة لاحقاً تُرسم تلقائيّاً). مقاسٌ 16–18px بـstroke-width 1.75. ممنوعٌ الإيموجي كأيقونات واجهة.',
+    '• السطوح والعمق: الأسطح --surface فوق --bg، والعائمُ فوق الخريطة --surface-3 بـ--shadow-2 وحدّ 1px --line، والحوارات --shadow-3. لا ظلالٌ سوداء فجّة ولا حدودٌ ثقيلة ولا تدرّجاتٌ زخرفيّة ولا نصٌّ متدرّج. المسافات من --sp-* فقط: padding الأقسام --sp-5، والفجوات --gap؛ الفراغُ المنضبط هو الفارق بين الهاوي والمحترف.',
+    '• اللون بانضباط: محايداتٌ للهيكل، ولونُ التمييز لنقاط الفعل والتحديد فقط (≤10% من الشاشة)، والدلاليّة للحالات وحدها. التباين WCAG AA إلزاميّ (نصّ ≥4.5:1) — رموز العقد محسوبةٌ لتحقّقه فلا تبتكر ألواناً بديلة.',
+    '• كارتوغرافيا احترافيّة: ممنوعةٌ علاماتُ Leaflet الزرقاء الافتراضيّة — النقاط L.circleMarker (radius 6–8، حدٌّ أبيض/سطحيّ 1.5px، تعبئة 0.9) أو L.divIcon بدبّوس SVG ملوّن بالفئة؛ لأكثر من ~300 نقطة MarkerCluster بفقاعاتٍ مصمَّمة بلون التمييز. الفئاتُ --cat-1.. بالترتيب (≤8، والباقي «أخرى» بـ--cat-8)، والكمّيّ --seq-1..5 بخمس فئات. الحدودُ الإداريّة خطٌّ بلون --text أو التمييز بلا تعبئة أو تعبئة ≤0.06، مع هالة (خطٌّ أعرض فاتح تحته) ليُقرأ فوق أيّ أساس. التفاعل: hover يُبرز (setStyle وزن+1 وtooltip لاصق بالاسم)، والنقر يحدّد: لونُ التمييز + bringToFront + flyTo/flyToBounds ناعم + تفاصيل في اللوحة أو منبثقة حسب القرار، وإعادةُ ضبط السابق. مفتاحٌ (legend) مصمَّم دائماً لكلّ طبقة ظاهرة: مربّع/دائرة اللون + الاسم + العدد، يتحدّث مع الفلاتر. محتوى المنبثقة: عنوانٌ 600 + شبكةُ «حقل: قيمة» بمحاذاة + إجراءٌ واحد؛ بلا حقولٍ تقنيّة (OBJECTID/fid/Shape_*) وبأسماء حقولٍ عربيّة مفهومة.',
+    '• الحركة كنظام: المدد --dur-1 (hover/ضغط) و--dur-2 (لوحات/قوائم) و--dur-3 (حوارات/افتتاحيّة) والمنحنى --ease؛ حرّك transform وopacity فقط. افتتاحيّةٌ منسّقة واحدة: الترويسة ثمّ أقسام اللوحة بتتابع (animation-delay: calc(var(--i)*var(--stagger))) بـfade+translateY(8px). الأرقام الرئيسة تعدّ تصاعديّاً بـrequestAnimationFrame. لوحةُ التفاصيل تنزلق (translateX) وتتلاشى. الضغط scale(.97). هياكلُ تحميلٍ (skeleton) بوميضٍ خافت بدل الدوّارات حيث يُعرف الشكل. وإلزاميّاً: @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}.',
+    '• الحالات الكاملة: تحميلٌ بهياكل، فراغٌ أنيق (أيقونة Lucide كبيرة خافتة + جملة توجيه + زرّ إجراء)، خطأٌ برسالةٍ مفهومة وزرّ «أعِد المحاولة»، ونجاحٌ بـtoast. ممنوعٌ alert/confirm/prompt — حوارٌ مصمَّم بدلها. لا شاشةٌ فارغة بلا توجيه.',
+    '• اكتمال المنتج: <meta name="description"> و<meta name="theme-color" content="لون --bg">، وأيقونة تبويب SVG (data URI بلون التمييز)، ونافذة «عن التطبيق» صغيرة (الهدف + مصادر البيانات + تاريخ التحديث)، وذكرُ المصدر تحت المؤشّرات والمخطّطات، وحفظُ الحالة المهمّة (العنصر المحدَّد/الفلاتر) في رابط الصفحة (location.hash) لتُشارَك. نصوصٌ عربيّة واضحة فعّالة: أزرارٌ تقول ما يحدث («صدِّر CSV» لا «إرسال»)، وعناوينُ بلغة المستخدم لا بأسماء الحقول التقنيّة. بلا Lorem ولا «Dashboard» عامّة.',
+    '• المخطّطات (Chart.js): ألوانٌ من الرموز المحلولة، شبكاتٌ خافتة جداً (--line) أو بلا شبكة، خطّ var(--font-body)، بلا حدود ثقيلة، أعمدةٌ بنصف قطر 4، تلميحٌ بسطح --surface-3، وعنوانٌ يقول الخلاصة لا اسم المقياس.',
+    '• المؤشّرات والبطاقات: 3–4 مؤشّرات ذات معنى فقط — لا مؤشّرٌ قيمته ثابتة أو بديهيّة (عددُ فئاتٍ = 1، أو «المعروض» المساوي للإجماليّ قبل أيّ فلترة) ولا تكرار؛ أوّلها بطلٌ أكبر حجماً والبقيّة أهدأ. الشارات في بطاقات القوائم خافتة (خلفيّة --accent-soft أو لونُ الفئة بشفافيّة 12% ونصّه بلونها)، لا كتلٌ ممتلئة تنافس العنوان. حين تكون أسماء البيانات لاتينيّة فقط اعرضها كما هي بمحاذاةٍ صحيحة (dir=auto) ولا تكرّرها سطرين.',
+    '• التخطيط للحاسوب أوّلاً (إلزاميّ): صمّم أساساً لشاشات اللابتوب والحاسوب من 1366×768 حتى 1920×1080. التطبيق يملأ نافذة المتصفّح كاملةً (height:100dvh، بلا تمرير للصفحة كلّها): ترويسةٌ مدمجة، ولوحةٌ جانبيّة ثابتة العرض var(--side-w) تتمرّر من داخلها، والخريطة/المحتوى الرئيس يملأ كلّ المساحة الباقية. استغلّ العرض: لا تكدّس الأقسام عموديّاً، ولا تحصر الواجهة في عمودٍ ضيّق في الوسط، ولا تُخفِ اللوحة الجانبيّة على الشاشات ≥1024px. اختبر ذهنيّاً على 1366×768 أوّلاً: كلّ الأدوات المهمّة ظاهرةٌ بلا تمرير للصفحة.',
+    '• الجوّال (<768px) تكييفٌ ثانويّ لا يكسر شيئاً: الخريطة تملأ الشاشة تحت الترويسة، واللوحة الجانبيّة درجٌ منزلق يطفو فوقها (position:fixed) ويُفتح بزرّ قائمة — لا تحجز لها صفّاً أو مساحةً فارغة في الشبكة — وبعد فتحه/إغلاقه نفّذ map.invalidateSize(). أهداف اللمس ≥44px على الجوّال فقط، وبلا تمرير أفقيّ.',
+    '• الهويّة: التطبيقُ ملكُ صاحبه — اسمُه وألوانُه وشعارُه هو، لا PalNovaa. لا تكتب «PalNovaa» ولا تستعمل لونها البرتقاليّ #E07B39 في واجهة التطبيق إلّا إن طُلب صراحةً. واجهةٌ عربيّة RTL (dir="rtl" lang="ar").',
     '',
     ]),
 
@@ -771,10 +774,29 @@ function injectHead(html, tag) {
 /* السمة hidden تسقط أمام أيّ display في CSS المؤلِّف (.toast{display:flex}) فتبقى رسائل الخطأ
    والنوافذ «المخفيّة» ظاهرةً دائماً — عطلٌ متكرّر في المولَّد. قاعدةٌ واحدة تعيد للسمة معناها. */
 const HIDDEN_FIX = '<style data-pn="hidden-fix">[hidden]:not([hidden="until-found"]){display:none!important}</style>';
+/* لمساتُ المنتج الحتميّة: أيقونةُ تبويب، رسمٌ تلقائيّ لأيقونات Lucide، وكسوةُ خريطةٍ بألوان الرموز.
+   كلُّها مرّةً واحدة (data-pn) ولا تتغلّب على أنماط التطبيق نفسه. */
+function productPolish(html) {
+    html = designSys.fixCarto(html);
+    if (!/<head\b/i.test(html)) return html;
+    if (!/<link\b[^>]*rel=["']?(?:shortcut )?icon/i.test(html)) html = injectHead(html, designSys.faviconTag(html));
+    if (/lucide(?:@[\d.]+)?\/dist\/umd\/lucide/i.test(html) && !html.includes('data-pn="icons-auto"')) {
+        const i = html.toLowerCase().lastIndexOf('</body>');
+        html = i >= 0 ? html.slice(0, i) + designSys.ICONS_AUTO + html.slice(i) : html + designSys.ICONS_AUTO;
+    }
+    if (/leaflet/i.test(html) && !html.includes(`data-pn="map-chrome" data-v="${designSys.MAP_CHROME_VER}"`)) {
+        html = html.replace(/<style data-pn="map-chrome"[^>]*>[\s\S]*?<\/style>/g, '');
+        // مباشرةً بعد leaflet.css: يتغلّب على افتراضيّاته بالترتيب، وأنماطُ التطبيق اللاحقة تتغلّب عليه
+        const lc = html.match(/<link\b[^>]*href=["'][^"']*leaflet(?:\.min)?\.css[^"']*["'][^>]*>/i);
+        if (lc) html = html.replace(lc[0], () => lc[0] + designSys.MAP_CHROME);
+    }
+    return html;
+}
 function polishHtml(html) {
     if (typeof html !== 'string' || !html) return html;
     html = fixCdnPaths(html);
     if (/<html|<head|<body/i.test(html) && !html.includes('data-pn="hidden-fix"')) html = injectHead(html, HIDDEN_FIX);
+    html = productPolish(html);
     if (!/leaflet|maplibre|mapbox/i.test(html)) return html;
     html = plainSatText(html);
     if (!html.includes('data-pn="map-focus"')) html = injectHead(html, MAP_FOCUS_FIX);
@@ -794,7 +816,7 @@ function polishFiles(files) {
     for (const k of Object.keys(files)) {
         if (typeof files[k] !== 'string') continue;
         if (/\.html?$/i.test(k)) files[k] = polishHtml(files[k]);
-        else if (/\.(m?js)$/i.test(k) && !/^server\//i.test(k)) files[k] = plainSatText(files[k]);
+        else if (/\.(m?js)$/i.test(k) && !/^server\//i.test(k)) files[k] = designSys.fixCarto(plainSatText(files[k]));
     }
     return files;
 }
@@ -1679,7 +1701,7 @@ const AGENT_DESIGN_SYS = `أنت مديرُ تصميمٍ لتطبيقات ويب
 - 2–4 أسئلة، وتخطَّ ما حسمه الطلبُ أو القرارات. سؤالٌ واحد لكلّ قرار. لا أسئلةً تقنيّة.
 - مرشّحاتٌ بالأولويّة (اختر الأنفع لهذا التطبيق تحديداً):
  1) تخطيط الشاشة: «خريطةٌ كاملة ولوحةٌ جانبيّة ثابتة يميناً» · «لوحة مؤشّرات: بطاقاتُ أرقامٍ أعلى وخريطةٌ ورسومٌ تحتها» · «خريطةٌ كاملة وبطاقاتٌ عائمة» · «تبويباتٌ: خريطة / جدول / إحصاءات» — ما يناسب الطلب فقط.
- 2) الطابع اللونيّ: 3–4 خيارات، لكلٍّ "colors" ثلاثة ألوان hex (خلفيّة، سطح، لونٌ مميّز) متناسقة ومتباينة بما يكفي للقراءة، باسمٍ وصفيّ («كحليٌّ رسميّ»، «زيتونيٌّ طبيعيّ»، «داكنٌ احترافيّ»، «فاتحٌ هادئ»…). لا برتقاليّ #E07B39. إن أرفق المستخدم هويّةً بصريّة فلا تسأل عن الألوان.
+ 2) الطابع اللونيّ: 3–4 خيارات، لكلٍّ "colors" ثلاثة ألوان hex بهذا الترتيب: خلفيّةُ التطبيق (محايدةٌ قريبةٌ من الأبيض أو الأسود — لا لونٌ مشبع)، السطح (أفتح/أغمق منها قليلاً)، ولونُ التمييز (مشبعٌ واضح) — لوحاتُ واجهاتٍ حقيقيّة متباينة بما يكفي للقراءة، باسمٍ وصفيّ («كحليٌّ رسميّ»، «زيتونيٌّ طبيعيّ»، «داكنٌ احترافيّ»، «فاتحٌ هادئ»…). لا برتقاليّ #E07B39. إن أرفق المستخدم هويّةً بصريّة فلا تسأل عن الألوان.
  3) الخريطة الأساس: «فاتحة بسيطة» · «داكنة» · «صورٌ فضائيّة» · «طبوغرافيّة».
  4) عرضُ البيانات الرئيسة حسب هندستها وعددها: نقاطٌ كثيرة ⇒ «تجميعٌ بأرقام» / «خريطةٌ حراريّة» / «نقاطٌ ملوّنة حسب الفئة»؛ مضلّعات ⇒ «تلوينٌ حسب قيمة (choropleth)» / «لونٌ واحدٌ بحدودٍ واضحة».
  5) النوافذ عند النقر: «بطاقةٌ منبثقة صغيرة» · «لوحةُ تفاصيلَ جانبيّة كاملة».
@@ -1737,7 +1759,12 @@ function cleanQuestions(raw, max) {
 function cleanDecisions(d) {
     if (!Array.isArray(d)) return null;
     const out = d.filter((x) => x && typeof x === 'object').slice(0, 14)
-        .map((x) => ({ q: clip(x.q, 220), a: clip(Array.isArray(x.a) ? x.a.join('، ') : x.a, 400) })).filter((x) => x.q && x.a);
+        .map((x) => {
+            const o = { q: clip(x.q, 220), a: clip(Array.isArray(x.a) ? x.a.join('، ') : x.a, 400) };
+            const cols = (Array.isArray(x.colors) ? x.colors : []).map((c) => String(c || '').toLowerCase()).filter((c) => /^#[0-9a-f]{6}$/.test(c)).slice(0, 3);
+            if (cols.length >= 2) o.colors = cols;   // الطابعُ اللونيّ المختار ⇒ نظامُ التصميم (engine-design)
+            return o;
+        }).filter((x) => x.q && x.a);
     return out.length ? out : null;
 }
 function decisionsBlock(d) {
@@ -1792,8 +1819,11 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
                     .map((l) => `• ${sem.topicOf({ slug: l.slug, name: arName(l.name_ar || l.name_en) })} — ${GEOM_AR(l.geometry_type)}${Number(l.feature_count) > 300 ? ' (قد تكون كثيرة)' : ''}`).join('\n')
                     + (plan.area ? `\nالنطاق: ${plan.area} — لا تذكر أعداداً (تُعرف بعد القصّ).` : '');
             }
+            // الاتّجاهُ الفنّيّ الذي سيختاره نظامُ التصميم تلقائيّاً ⇒ يكون الخيارَ المقترح، والبقيّةُ بدائلُ متمايزة
+            let dirTxt = '';
+            try { const dsys = designSys.designSystem({ prompt: raw }); dirTxt = `\n\nالاتّجاه الفنّيّ المقترح آليّاً لهذا التطبيق: «${dsys.dir.name}» (${dsys.pal.dark ? 'داكن' : 'فاتح'}) بألوان ["${dsys.dir.bg}","${dsys.dir.surface}","${dsys.dir.accent}"] — اجعله الخيارَ الأوّل المقترح في سؤال الطابع اللونيّ، وبقيّةُ الخيارات بدائلُ متمايزة فعلاً (سمةٌ معاكسة، ولونُ تمييزٍ مختلف).`; } catch { /* */ }
             const user = `الطلب:\n${raw}${decisionsBlock(b.decisions)}${dataTxt}${ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : ''}`
-                + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) — لا تسأل عن الألوان.' : '');
+                + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) — لا تسأل عن الألوان.' : dirTxt);
             const j = parseJSONLoose(await quickComplete(KEY, AGENT_DESIGN_SYS, user, 1200));
             if (!j) return none('bad_json');
             const qs = cleanQuestions(j, 4);
@@ -2296,23 +2326,29 @@ async function runBuildPipeline(b, ctx, send) {
         const fresh = !currentHtml;
         let brief = null, planText = null;
         const complex = isComplexPrompt(prompt);
+        const refDesign = validDesign(b.design);
+        let contract = null;
         if (fresh) {
             send({ type: 'stage', id: 'plan' });
+            /* نظامُ التصميم حتميٌّ (engine-design): اتّجاهٌ فنّيّ + رموزٌ بتباينٍ مضمون + خطوطٌ وحركة —
+               بلا نداء نموذج. التصميمُ المرجعيّ المرفق (صورة/SVG) هو الموجز حينها فلا عقد. */
+            if (!refDesign) { try { contract = designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); } catch { contract = null; } }
             const [plan, d] = await Promise.all([
                 complex ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
-                designBrief(KEY_FAST, prompt),   // التصميم حُكمٌ ← مفتاح التفكير
+                contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
             ]);
-            brief = d; planText = plan;
+            brief = contract ? contract.summary : d; planText = plan;
             if (plan) { prompt += '\n\n[مخطّطٌ تنفيذيّ التزِم به عند البناء:]\n' + plan; send({ type: 'think', text: plan }); }
         }
         send({ type: 'stage', id: 'skills' });
-        const design = validDesign(b.design);
+        const design = refDesign;
         const skillIds = detectSkills(prompt);
         const skillsCtx = buildSkillsContext(skillIds);
         send({ type: 'skills', ids: skillIds });
         if (fresh) {
             send({ type: 'stage', id: 'design' });   // أُنجز بالتوازي أعلاه — يُعرَض هنا بترتيبه
-            if (brief) { prompt += '\n\n[موجزُ التصميم — التزِم به حرفيّاً:]\n' + brief; send({ type: 'think', text: brief }); }
+            if (contract) { prompt += contract.text; send({ type: 'think', text: 'نظام التصميم: ' + contract.summary }); }
+            else if (brief) { prompt += '\n\n[موجزُ التصميم — التزِم به حرفيّاً:]\n' + brief; send({ type: 'think', text: brief }); }
         }
         const expanded = b.expanded === true;
         const editingExpanded = expanded && b.files && typeof b.files === 'object' && !Array.isArray(b.files) && Object.keys(b.files).length > 0;

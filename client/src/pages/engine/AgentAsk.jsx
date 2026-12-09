@@ -14,13 +14,16 @@ export function toDecisions(questions, answers) {
   const out = [];
   for (const q of questions) {
     const a = answers[q.id];
-    let txt = '';
+    let txt = '', picked = [];
     if (a && !a.skipped) {
-      const sel = (a.sel || []).map((i) => q.options[i]?.label).filter(Boolean);
+      picked = a.sel || [];
+      const sel = picked.map((i) => q.options[i]?.label).filter(Boolean);
       txt = [...sel, (a.text || '').trim()].filter(Boolean).join('، ');
     }
-    if (!txt) { const r = recLabels(q); if (r.length) txt = `${r.join('، ')} (اقتراح الوكيل)`; }
-    if (txt) out.push({ q: q.q, a: txt });
+    if (!txt) { const r = recLabels(q); picked = q.rec || []; if (r.length) txt = `${r.join('، ')} (اقتراح الوكيل)`; }
+    // ألوانُ الطابع المختار تصل الخادمَ كما هي ⇒ نظامُ التصميم يشتقّ منها لوحةً كاملة
+    const colors = picked.length === 1 ? q.options[picked[0]]?.colors : null;
+    if (txt) out.push(Array.isArray(colors) && colors.length >= 2 ? { q: q.q, a: txt, colors } : { q: q.q, a: txt });
   }
   return out;
 }
