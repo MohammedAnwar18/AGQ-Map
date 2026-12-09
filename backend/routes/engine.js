@@ -2843,6 +2843,16 @@ router.put('/projects/:slug', optionalAuth, async (req, res) => {
             publicUrl = await publishToR2(slug, b.html);
             if (publicUrl) { await pool.query(`UPDATE engine_projects SET public_url=$1 WHERE slug=$2`, [publicUrl, slug]); r.rows[0].public_url = publicUrl; }
         }
+        // مستودع GitHub مربوط ⇒ التغييرُ commitٌ هناك أيضاً (≤9s؛ الحفظُ لا ينتظر أكثر)
+        if (files || htmlChanging) {
+            try {
+                const link = await ghx.linkOf(pool, slug);
+                if (link) {
+                    const pr = (await pool.query('SELECT slug, title, summary, html, files FROM engine_projects WHERE slug=$1', [slug])).rows[0];
+                    if (pr) await Promise.race([ghx.pushProject(pool, pr, `PalNovaa Engine: ${String(b.title || pr.title || 'تحديث').slice(0, 60)}`), new Promise((r2) => setTimeout(r2, 9000))]);
+                }
+            } catch (ge) { console.warn('engine: github sync', ge.message); }
+        }
         return res.json({ ok: true, project: r.rows[0], url: `/pe/${slug}`, public_url: publicUrl });
     } catch (err) {
         return res.status(500).json({ ok: false, reason: String(err.message || 'db error') });
@@ -2883,10 +2893,106 @@ router.delete('/projects/:slug', optionalAuth, async (req, res) => {
         if (cur.rows.length && !canEdit(cur.rows[0], req)) return res.status(403).json({ ok: false, reason: 'forbidden' });
         await pool.query(`DELETE FROM engine_projects WHERE slug=$1`, [req.params.slug]);
         await removeFromR2(req.params.slug);
+        await ghx.unlink(pool, req.params.slug).catch(() => {});
         return res.json({ ok: true });
     } catch (err) {
         return res.status(500).json({ ok: false, reason: String(err.message || 'db error') });
     }
+});
+
+/* ============================ GitHub ============================
+   مستودعٌ لكود التطبيق: التعديلُ هناك يُنشر هنا تلقائيّاً، والتعديلُ هنا يصل هناك.
+   الاستضافةُ والروابط والدومينات تبقى عندنا. (التفاصيل في engine-github.js) */
+const ghx = require('../engine-github');
+/* تطبيقُ ملفّات المستودع على المشروع: لقطةٌ قبل التغيير، ثمّ النشرُ على رابطنا */
+async function applyRepoFiles(slug, files) {
+    await ensureTable();
+    const cur = await pool.query('SELECT id FROM engine_projects WHERE slug=$1', [slug]);
+    if (!cur.rows.length) throw new Error('المشروع غير موجود');
+    const id = cur.rows[0].id;
+    await snapshot(id, 'من GitHub');
+    const multi = Object.keys(files).length > 1;
+    await pool.query('UPDATE engine_projects SET html=$1, files=$2::jsonb, updated_at=now() WHERE id=$3', [files['index.html'], multi ? JSON.stringify(files) : null, id]);
+    const url = multi ? await publishFilesToR2(slug, files) : await publishToR2(slug, files['index.html']);
+    if (url) await pool.query('UPDATE engine_projects SET public_url=$1 WHERE id=$2', [url, id]);
+}
+const ghOwnedProject = async (req, slug) => {
+    const uid = ownerOf(req);
+    if (!uid) return { err: [401, 'login'] };
+    await ensureTable();
+    const r = await pool.query('SELECT slug, title, summary, html, files, owner_id FROM engine_projects WHERE slug=$1', [String(slug || '')]);
+    if (!r.rows.length) return { err: [404, 'not_found'] };
+    if (String(r.rows[0].owner_id || '') !== String(uid)) return { err: [403, 'forbidden'] };
+    return { uid, project: r.rows[0] };
+};
+const ghLinkView = (l) => l && ({ owner: l.owner, repo: l.repo, branch: l.branch, private: !!l.private, url: `https://github.com/${l.owner}/${l.repo}`, hook: !!l.hook_id, lastSync: l.last_sync_at, lastError: l.last_error || null });
+
+// GET /api/engine/github/status?slug=
+router.get('/github/status', optionalAuth, async (req, res) => {
+    try {
+        const uid = ownerOf(req);
+        if (!uid) return res.json({ ok: true, enabled: ghx.enabled(), loggedIn: false });
+        const acct = await ghx.tokenOf(pool, uid);
+        let link = null;
+        if (req.query.slug) { const l = await ghx.linkOf(pool, String(req.query.slug)); if (l && String(l.user_id) === String(uid)) link = ghLinkView(l); }
+        return res.json({ ok: true, enabled: ghx.enabled(), loggedIn: true, connected: !!acct, login: acct ? acct.login : null, link });
+    } catch (err) { return res.json({ ok: false, reason: String(err.message) }); }
+});
+// POST /api/engine/github/connect → { url } (نافذةٌ منبثقة إلى GitHub)
+router.post('/github/connect', optionalAuth, (req, res) => {
+    const uid = ownerOf(req);
+    if (!uid) return res.status(401).json({ ok: false, reason: 'login' });
+    if (!ghx.enabled()) return res.json({ ok: false, reason: 'disabled' });
+    return res.json({ ok: true, url: ghx.connectStart(res, uid) });
+});
+router.post('/github/disconnect', optionalAuth, async (req, res) => {
+    const uid = ownerOf(req);
+    if (!uid) return res.status(401).json({ ok: false, reason: 'login' });
+    await ghx.disconnect(pool, uid).catch(() => {});
+    return res.json({ ok: true });
+});
+// POST /api/engine/github/export { slug, name, private, url }
+router.post('/github/export', optionalAuth, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const o = await ghOwnedProject(req, b.slug);
+        if (o.err) return res.status(o.err[0]).json({ ok: false, reason: o.err[1] });
+        if (await ghx.linkOf(pool, o.project.slug)) return res.json({ ok: false, reason: 'already_linked' });
+        const url = /^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(String(b.url || '')) ? String(b.url) : `https://palnovaa.com/pe/${o.project.slug}`;
+        const out = await ghx.exportProject(pool, { userId: o.uid, project: o.project, name: b.name, isPrivate: b.private !== false, url });
+        return res.json(out);
+    } catch (err) { console.warn('engine: github export', err.message); return res.json({ ok: false, reason: 'error', detail: String(err.message).slice(0, 200) }); }
+});
+// POST /api/engine/github/pull { slug } — سحبُ آخر commit يدويّاً
+router.post('/github/pull', optionalAuth, async (req, res) => {
+    try {
+        const o = await ghOwnedProject(req, (req.body || {}).slug);
+        if (o.err) return res.status(o.err[0]).json({ ok: false, reason: o.err[1] });
+        const link = await ghx.linkOf(pool, o.project.slug);
+        if (!link) return res.json({ ok: false, reason: 'not_linked' });
+        return res.json(await ghx.pullProject(pool, link, null, applyRepoFiles));
+    } catch (err) { return res.json({ ok: false, reason: 'error', detail: String(err.message).slice(0, 200) }); }
+});
+// POST /api/engine/github/push { slug } — دفعُ النسخة الحاليّة يدويّاً
+router.post('/github/push', optionalAuth, async (req, res) => {
+    try {
+        const o = await ghOwnedProject(req, (req.body || {}).slug);
+        if (o.err) return res.status(o.err[0]).json({ ok: false, reason: o.err[1] });
+        const sha = await ghx.pushProject(pool, o.project, 'PalNovaa Engine: مزامنة يدويّة');
+        return res.json(sha ? { ok: true, sha } : { ok: false, reason: 'push_failed' });
+    } catch (err) { return res.json({ ok: false, reason: 'error' }); }
+});
+// POST /api/engine/github/unlink { slug } — فكُّ الربط (المستودع يبقى)
+router.post('/github/unlink', optionalAuth, async (req, res) => {
+    const o = await ghOwnedProject(req, (req.body || {}).slug);
+    if (o.err) return res.status(o.err[0]).json({ ok: false, reason: o.err[1] });
+    await ghx.unlink(pool, o.project.slug).catch(() => {});
+    return res.json({ ok: true });
+});
+// POST /api/engine/github/webhook — push من GitHub (موقَّعٌ بسرّ المستودع)
+router.post('/github/webhook', async (req, res) => {
+    try { const out = await ghx.handleWebhook(req, pool, applyRepoFiles); return res.status(out.status).json(out.body); }
+    catch (err) { console.warn('engine: github webhook', err.message); return res.status(500).json({ ok: false }); }
 });
 
 /* ============================ النُّسَخ (versions) ============================ */

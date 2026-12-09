@@ -22,6 +22,8 @@ const { githubStart, githubCallback, githubEnabled } = require('../controllers/g
 router.get('/github/enabled', githubEnabled);
 router.get('/github', githubStart);
 router.get('/github/callback', githubCallback);
+// ربطُ GitHub لتصدير التطبيقات (مسارٌ فرعيّ من رابط الاستدعاء المسجَّل — يقبله GitHub)
+router.get('/github/callback/repo', (req, res) => require('../engine-github').connectCallback(req, res, require('../config/database')));
 
 // التحقق من OTP
 router.post('/verify-otp', verifyOtp);

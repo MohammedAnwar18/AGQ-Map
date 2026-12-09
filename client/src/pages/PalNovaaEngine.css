@@ -2734,3 +2734,41 @@
   .pne-root .sidebar>.history{flex:none;overflow:visible;padding-bottom:12px}
   .pne-root .sidebar>.side-foot{position:sticky;bottom:0;flex:none;margin-top:auto;background:var(--sb);z-index:1;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 }
+/* ===== GitHub: مستودعٌ لكود التطبيق (GitHubModal) — على نسق نافذة الدومين ===== */
+.pne-root .gh-modal .modal-head .s-ic{color:var(--text)}
+.pne-root .gh-how{display:flex;flex-direction:column;gap:10px;margin:2px 0 16px}
+.pne-root .gh-how>div{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.pne-root .gh-how span{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent-soft,rgba(224,123,57,.12));color:var(--accent-2);font-size:12px;font-weight:700}
+.pne-root .gh-how p{margin:0;font-size:12.5px;line-height:1.7;color:var(--muted)}
+.pne-root .gh-how p b{display:block;color:var(--text);font-size:13.5px;font-weight:600}
+.pne-root .gh-big{width:100%;height:44px;justify-content:center;gap:10px;font-size:14px}
+.pne-root .gh-acct{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:14px}
+.pne-root .gh-acct>span{display:grid;place-items:center;color:var(--text)}
+.pne-root .gh-acct b{flex:1;font-size:13.5px;color:var(--text);text-align:start}
+.pne-root .gh-form{display:flex;flex-direction:column;gap:8px}
+.pne-root .gh-form label{font-size:12.5px;color:var(--muted);font-weight:600}
+.pne-root .gh-name{display:flex;align-items:center;height:42px;border:1px solid var(--line-2);border-radius:10px;background:var(--bg);overflow:hidden;transition:border-color .15s}
+.pne-root .gh-name:focus-within{border-color:var(--accent)}
+.pne-root .gh-name span{padding:0 4px 0 12px;color:var(--muted);font-size:13.5px;white-space:nowrap;font-family:ui-monospace,Menlo,monospace}
+.pne-root .gh-name input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--text);font-size:13.5px;font-family:ui-monospace,Menlo,monospace;padding:0 12px 0 0}
+.pne-root .gh-sub{font-size:11.5px;color:var(--faint)}
+.pne-root .gh-vis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 8px}
+.pne-root .gh-vis button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:11px 13px;border:1px solid var(--line-2);border-radius:11px;background:transparent;color:var(--text);cursor:pointer;text-align:start;font-family:inherit;transition:border-color .15s,background .15s}
+.pne-root .gh-vis button b{font-size:13.5px;font-weight:600}
+.pne-root .gh-vis button small{font-size:11.5px;color:var(--muted)}
+.pne-root .gh-vis button.on{border-color:var(--accent);background:var(--accent-soft,rgba(224,123,57,.1))}
+.pne-root .gh-clone{display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;border-radius:9px;background:var(--bg);border:1px solid var(--line)}
+.pne-root .gh-clone code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text-2,var(--text))}
+.pne-root .gh-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pne-root .gh-acts .btn{height:36px;gap:8px}
+.pne-root .gh-modal a.btn{text-decoration:none}
+.pne-root .gh-modal .modal-body,.pne-root .gh-modal .dm-card{grid-template-columns:minmax(0,1fr)}
+.pne-root .gh-modal .dm-card-h{flex-wrap:wrap}
+.pne-root .gh-modal .dm-card-h>a{flex:1 1 0;min-width:0}
+.pne-root .gh-modal .dm-card,.pne-root .gh-modal .dm-card-name{min-width:0;overflow-wrap:anywhere}
+.pne-root .gh-acts .btn.ghost{margin-inline-start:auto}
+@media (max-width:640px){
+  .pne-root .gh-vis{grid-template-columns:1fr}
+  .pne-root .gh-acts .btn{flex:1 1 calc(50% - 8px);justify-content:center}
+  .pne-root .gh-acts .btn.ghost{margin-inline-start:0}
+}
