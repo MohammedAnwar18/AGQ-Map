@@ -2447,7 +2447,7 @@ async function runBuildPipeline(b, ctx, send) {
             const [plan, d, bpr] = await Promise.all([
                 complex && !wantProduct ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
-                wantProduct ? product.blueprint((sys, usr) => quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000), userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0]).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
+                wantProduct ? product.blueprint((sys, usr) => quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000), userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0], b.decisions).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
             ]);
             bp = bpr;
             if (wantProduct && !bp) await insight.record({ kind: 'gate', ok: false, ident, model: MODEL_NAME, expanded: true, message: 'لا وصفَ تطبيق (blueprint null)' }).catch(() => {});

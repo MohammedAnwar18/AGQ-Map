@@ -39,9 +39,34 @@ function parse(txt) {
     return null;
 }
 /* complete(system, user) → نصّ. أيُّ فشلٍ ⇒ null ويكمل البناء كما كان */
-async function blueprint(complete, request, geoText) {
-    const j = parse(await complete(BLUEPRINT_SYS, 'الطلب:\n' + String(request).slice(0, 6000) + (geoText ? '\n\nالبياناتُ المكانيّة المتوفّرة فعلاً (لا غيرها):\n' + String(geoText).slice(0, 5000) : '')));
-    if (!j || j.simple === true) return null;
+const MULTI_RE = /صفحات|بو[ّ]?اب[ةه]|منص[ّ]?[ةه]|موقع\s+(?:إ?لكترون|ويب|كامل)|portal|multi-?page/i;
+const ONE_RE = /صفح[ةه]\s+واحد/;
+const PAGES_RE = /صفح|أقسام|تبويب/;
+/* صفحاتٌ اختارها صاحبُ الطلب بنفسه («…الصفحات…؟ ← أ، ب») — آخرُ ملجأ حين لا يخرج وصفٌ من النموذج */
+function skeleton(decisions, hasGeo) {
+    const picked = [];
+    for (const d of Array.isArray(decisions) ? decisions : []) {
+        if (!d || !PAGES_RE.test(String(d.q || ''))) continue;
+        for (const x of String(d.a || '').split(/[،,؛|\n]+/)) { const s = x.trim().slice(0, 50); if (s.length > 1 && !picked.includes(s)) picked.push(s); }
+    }
+    if (picked.length < 2) return null;
+    const pages = picked.slice(0, 8).map((title, n) => ({ path: n ? '/p' + (n + 1) : '/', title, purpose: hasGeo ? 'صفحةٌ كاملةٌ من بيانات العقد المكانيّ وحدها' : '' }));
+    return { name: '', accounts: false, signup: false, pages, collections: [] };
+}
+async function blueprint(complete, request, geoText, decisions) {
+    const req = String(request);
+    const usr = 'الطلب:\n' + req.slice(0, 6000) + (geoText ? '\n\nالبياناتُ المكانيّة المتوفّرة فعلاً (لا غيرها):\n' + String(geoText).slice(0, 5000) : '');
+    const multi = MULTI_RE.test(req) && !ONE_RE.test(req);
+    const good = (x) => { const m = x && x.simple !== true && kit.cleanManifest(x); return !!(m && m.pages.length); };
+    let j = null, failed = null;
+    try { j = parse(await complete(BLUEPRINT_SYS, usr)); } catch (e) { failed = e; }
+    // «بسيط» حكمٌ صحيحٌ لأداةٍ بصفحة؛ أمّا من طلب صفحاتٍ أو بوّابةً فلا يُسلَّم بلا صفحات
+    if (!good(j) && (multi || !j)) {
+        try { j = parse(await complete(BLUEPRINT_SYS, usr + (multi ? '\n\nمهمّ: المطلوبُ متعدّدُ الصفحات حتماً — لا تُعِد simple. أعِد وصفاً مختصراً صحيحَ JSON فيه كلُّ الصفحات التي اختارها صاحبُ الطلب.' : ''))); }
+        catch (e) { failed = e; }
+    }
+    if (!good(j)) j = multi ? skeleton(decisions, !!geoText) : null;
+    if (!j) { if (failed) throw failed; return null; }
     const m = kit.cleanManifest(j);
     if (!m || !m.pages.length) return null;
     // هاتفٌ/عنوانٌ لم يذكره صاحبُ الطلب اختراعٌ مهما بدا معقولاً: يُترك للمدير يملؤه
@@ -75,4 +100,4 @@ const promptOf = (bp) => `
 [وصفُ التطبيق المعتمد — ابنِ كلّ صفحاته، واستعمل أسماء المجموعات والحقول حرفيّاً كما هي:]
 ${JSON.stringify({ name: bp.manifest.name, tagline: bp.manifest.tagline, accounts: bp.manifest.accounts, pages: bp.manifest.pages, collections: bp.manifest.collections.map((c) => ({ name: c.name, label: c.label, access: c.access, fields: c.fields, ...(c.unique ? { unique: c.unique } : {}), ...(c.seed ? { seeded: c.seed.length } : {}) })), roles: bp.manifest.roles, settings: bp.manifest.settings, navigation: bp.navigation })}`;
 
-module.exports = { isProduct, hasManifest, manifestOf, blueprint, promptOf, RULES, BLUEPRINT_SYS, PRODUCT_RE };
+module.exports = { isProduct, hasManifest, manifestOf, blueprint, skeleton, promptOf, RULES, BLUEPRINT_SYS, PRODUCT_RE };
