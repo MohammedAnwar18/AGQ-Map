@@ -71,6 +71,12 @@ const server = app.listen(PORT, '127.0.0.1', () => {
     if (!process.env.JWT_SECRET) console.warn('⚠️  JWT_SECRET غير مضبوط — مسارات الأدمن سترفض كلّ طلب');
 });
 
+/* فهرسُ GeoMOLG: يُبنى بعد الإقلاع إن كان فارغاً أو أقدم من أسبوع، ثمّ فحصٌ يوميّ (الزحفُ مهذّبٌ وبطيءٌ عمداً) */
+process.env.PALNOVAA_DATA_SERVER = '1';
+const geomolg = require('./geomolg');
+setTimeout(() => geomolg.refreshIfStale(), 20000);
+setInterval(() => geomolg.refreshIfStale(), 24 * 3600e3).unref();
+
 for (const sig of ['SIGINT', 'SIGTERM']) {
     process.on(sig, () => { console.log(`\n${sig}: إغلاق…`); server.close(() => process.exit(0)); });
 }

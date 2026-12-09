@@ -1840,16 +1840,18 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
 
         /* ـــ الفهم أوّلاً: المكانُ ومستواه من النصّ حتميّاً، ثمّ كتالوجُ المعاني لهذا المكان ـــ */
         const g = sem.govOrCity(raw);
-        const [rows, town] = await Promise.all([
+        const [rows, town, gm] = await Promise.all([
             pnCatalog(DATA_API).catch(() => []),
             findTownFromText(raw, null, DATA_API).catch(() => null),
+            mode === 'static' ? Promise.resolve([]) : gmIndex(DATA_API).catch(() => []),
         ]);
         const cat = sem.dedupe(catalogFor(rows, town?.id));
+        const gmTxt = isEdit ? '' : gmCatalogText(gm, rows);
         const ambiguous = !!(g && !g.explicit && !isEdit);
         const placeTxt = town ? `«${town.name}» (${town.level === 'governorate' ? 'محافظة' : 'هيئة محليّة: مدينة/بلدة/قرية'})` : 'لم يُعرف من النصّ';
         const ctxTxt = `\n\nالمكان في المكتبة: ${placeTxt}`
             + (ambiguous ? `\nتنبيه: «${g.name}» اسمُ مدينةٍ ومحافظة ولم يحدّد الطلب — سيُسأل المستخدم عن ذلك تلقائيّاً، فلا تسأل عنه أنت (اجعل level=lgu مبدئيّاً).` : '')
-            + `\n\nكتالوج مكتبة PalNovaa لهذا المكان (slug — الموضوع [الجهة، النوع] — العدد — ملاحظة):\n${sem.semanticCatalog(cat, !isEdit).slice(0, 9000)}`;
+            + `\n\nكتالوج مكتبة PalNovaa لهذا المكان (slug — الموضوع [الجهة، النوع] — العدد — ملاحظة):\n${sem.semanticCatalog(cat, !isEdit).slice(0, 9000)}` + gmTxt;
         const user = (isEdit ? `تطبيقٌ قائم: «${clip(b.title, 120)}» — ${clip(b.summary, 300)}\nطلبُ التعديل:\n${raw}` : `الطلب:\n${raw}`)
             + (ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : '') + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) من موقعه.' : '') + ctxTxt;
         const out = await quickComplete(KEY, mode === 'static' ? AGENT_STATIC_SYS : AGENT_ASK_SYS, user, 1500);
@@ -1858,7 +1860,7 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
         let questions = cleanQuestions(j, isEdit ? 2 : 6);
         if (ambiguous) questions = [areaLevelQuestion(g), ...questions.filter((q) => !/مدين|محافظ/.test(q.q) || q.type !== 'single').slice(0, 5)];
         if (mode === 'static') return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions });
-        const plan = cleanAgentPlan({ ...(j.plan || {}), ambiguous }, new Set(cat.map((l) => l.slug)));
+        const plan = cleanAgentPlan({ ...(j.plan || {}), ambiguous }, new Set([...cat.map((l) => l.slug), ...gmMissing(gm, rows).map((g) => g.slug)]));
         if (plan && !plan.area && town) plan.area = town.name;
         return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions, plan: plan || undefined, design: !isEdit });
     } catch (e) {
@@ -1870,7 +1872,7 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
    القصُّ بمعرّف الحدّ (in=) لا بالاسم التقريبيّ (place=) فلا تُقصّ «محافظة نابلس» بحدود مدينة نابلس. */
 async function libraryFromPlan(plan, decisions, rawPrompt) {
     const DATA_API = require('../dataengine/library').DATA_API;
-    const rows = await pnCatalog(DATA_API).catch(() => []);
+    let rows = await pnCatalog(DATA_API).catch(() => []);
     if (!rows.length) return null;
     const answers = (cleanDecisions(decisions) || []).map((x) => x.a).join('\n');
     // المستوى: جوابُ سؤال «مدينة أم محافظة؟» يحسم، وإلّا ما فهمه الوكيل
@@ -1881,13 +1883,29 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
         const g = sem.govOrCity(plan.area);
         const text = level === 'governorate' ? `محافظة ${g ? g.name : plan.area.replace(/^محافظة\s+/, '')}` : plan.area.replace(/^محافظة\s+/, '');
         const t = await findTownFromText(text, null, DATA_API).catch(() => null);
-        if (t) place = { id: t.id, name: t.name, level: t.level === 'governorate' ? 'governorate' : 'lgu', en: g?.en };
+        if (t) place = { id: t.id, name: t.name, level: t.level === 'governorate' ? 'governorate' : 'lgu', en: g?.en, layer: t.layer || null };
+    }
+    /* طبقاتُ GeoMOLG التي اختارها الوكيل وليست عندنا ⇒ تُجلب الآن (بالتوازي، ≤4) */
+    const fetched = [], pendingGm = [];
+    const notLocal = plan.layers.filter((s) => !rows.some((l) => l.slug === s || l.slug.replace(/_in\d+$/, '') === s));
+    if (notLocal.length) {
+        const gm = await gmIndex(DATA_API).catch(() => []);
+        const known = new Map(gm.map((x) => [x.slug, x]));
+        const want = notLocal.filter((s) => known.has(s)).slice(0, 4);
+        const res = await Promise.all(want.map((s) => gmEnsure(DATA_API, s, place && place.layer ? { id: place.id, layer: place.layer } : null).then((r) => ({ s, r }))));
+        for (const { s, r } of res) {
+            if (r && r.ok && r.pending) pendingGm.push({ slug: r.slug, info: known.get(s) });
+            else if (r && r.ok) fetched.push(r.slug);
+            else console.warn('engine: geomolg ensure', s, r && r.reason, r && r.detail);
+        }
+        if (fetched.length) { pnCatCache.at = 0; rows = await pnCatalog(DATA_API).catch(() => rows); }
     }
     const cat = sem.dedupe(catalogFor(rows, place && place.level === 'lgu' ? place.id : null));
     const valid = new Set(cat.map((l) => l.slug));
     const pick = new Set(plan.layers.map((s) => (valid.has(s) ? s : cat.find((c) => c.slug.replace(/_in\d+$/, '') === s.replace(/_in\d+$/, ''))?.slug)).filter(Boolean));
     // طبقاتٌ اختارها المستخدم بالاسم في أجوبته (أسئلة «أيّ الطبقات؟»)
     for (const c of cat) { const t = sem.topicOf(c); if (answers && (answers.includes(t) || answers.includes(arName(c.name).split(' — ')[0]))) pick.add(c.slug); }
+    for (const s of fetched) pick.add(s);   // نسخةُ مكانٍ لمحافظة (_inID) لا تظهر في كتالوج البلدة — تُضاف صراحةً
     const raw = new Map(rows.map((l) => [l.slug, l]));
     const layers = [...pick].map((s) => raw.get(s)).filter(Boolean).map((l) => ({
         slug: l.slug, name: sem.topicOf({ slug: l.slug, name: arName(l.name_ar || l.name_en) }), geometry: l.geometry_type, count: l.feature_count,
@@ -1899,6 +1917,8 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
         const bl = bSlug && raw.get(bSlug);
         if (bl && !layers.some((l) => l.slug === bl.slug)) layers.unshift({ slug: bl.slug, name: place.level === 'governorate' ? 'حدود المحافظة' : 'حدود البلدة/المدينة', geometry: bl.geometry_type, count: bl.feature_count, fields: [], is_boundary: true, name_field: bl.name_field, minzoom: bl.minzoom, selfBoundary: true });
     }
+    // جلبٌ لم ينتهِ خلال مهلة البناء ⇒ الطبقةُ مسجّلةٌ وتكتمل في الخلفيّة (التطبيقُ يقرؤها حيّةً)
+    for (const p of pendingGm) if (!layers.some((l) => l.slug === p.slug)) layers.push({ slug: p.slug, name: (p.info && (p.info.name_ar || p.info.name_en)) || p.slug, geometry: p.info && p.info.geometry, count: null, fields: [], is_boundary: false, name_field: null, minzoom: 12, pending: true });
     if (!layers.length && !place) return null;
     const places = await require('../dataengine/library').resolveMapPlaces(rawPrompt, null).catch(() => null);
     return { layers, place, places, plan: { ...plan, level } };
@@ -2104,6 +2124,45 @@ async function pnCatalog(DATA_API) {
     pnLayerCache = { at: Date.now(), slugs: L.map((l) => l.slug) };
     return L;
 }
+/* ـــ GeoMOLG: فهرسُ كلّ طبقات خادم وزارة الحكم المحلّي (يُبنى على خادم البيانات) ـــ
+   ما ليس في مكتبتنا يظهر للوكيل في قسمٍ «يُجلب تلقائيّاً»، فيختاره بالمعنى كأيّ طبقة،
+   وعند البناء يُجلب للمكتبة (كاملاً أو مقصوصاً بالمكان) بلا سؤال المستخدم. */
+let gmCache = { at: 0, rows: null };
+async function gmIndex(DATA_API) {
+    if (gmCache.rows && Date.now() - gmCache.at < 15 * 60e3) return gmCache.rows;
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 6000);
+    try {
+        const r = await fetch(`${DATA_API}/data/geomolg/index`, { signal: ac.signal });
+        const j = r.ok ? await r.json() : null;
+        const L = (j && Array.isArray(j.layers)) ? j.layers : [];
+        if (L.length) gmCache = { at: Date.now(), rows: L };
+        return L.length ? L : (gmCache.rows || []);
+    } catch { return gmCache.rows || []; } finally { clearTimeout(t); }
+}
+const GM_GEOM = (g) => (/point/i.test(g || '') ? 'نقاط' : /line/i.test(g || '') ? 'خطوط' : /polygon/i.test(g || '') ? 'مضلّعات' : '');
+/* ما ليس في المكتبة من GeoMOLG (لا كاملاً ولا بنسخةِ مكان) */
+function gmMissing(gm, rows) {
+    const have = new Set((rows || []).map((l) => String(l.slug).replace(/_in\d+$/, '')));
+    return (gm || []).filter((g) => !g.in_library && !have.has(g.slug));
+}
+function gmCatalogText(gm, rows, max = 7000) {
+    const L = gmMissing(gm, rows);
+    if (!L.length) return '';
+    const lines = L.map((g) => `• ${g.slug} — ${g.name_ar || g.name_en}${g.name_ar && g.name_en ? ` (${g.name_en})` : ''} — ${GM_GEOM(g.geometry)}`);
+    return `\n\nطبقاتٌ إضافيّة من GeoMOLG (وزارة الحكم المحلّي) — ليست مخزّنةً بعد لكنّها تُجلب تلقائيّاً عند البناء؛ اخترها في plan.layers بالـslug حرفيّاً كأيّ طبقة متى طابقت الموضوع (ولا تضعها في missing):\n${lines.join('\n').slice(0, max)}`;
+}
+/* جلبُ طبقة GeoMOLG للمكتبة — بتوقيع خدمةٍ قصير (خادمُ البيانات يقبل admin أو service:engine) */
+async function gmEnsure(DATA_API, slug, place) {
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 62000);
+    try {
+        const tok = require('jsonwebtoken').sign({ userId: 0, role: 'service', svc: 'engine' }, process.env.JWT_SECRET, { expiresIn: '3m' });
+        const r = await fetch(`${DATA_API}/data/geomolg/ensure`, { method: 'POST', signal: ac.signal,
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify({ slug, place }) });
+        const j = await r.json().catch(() => null);
+        return j || { ok: false, reason: 'http_' + r.status };
+    } catch (e) { return { ok: false, reason: 'net', detail: String(e.message || e).slice(0, 120) }; } finally { clearTimeout(t); }
+}
+
 const SKIP_FIELD = /^(objectid|globalid|shape|se_anno|created_|last_edited_|editor|layername|link$|.*_image_name|ref_c_)/i;
 function catalogFor(rows, placeId) {
     const id = placeId ? String(placeId) : null;
@@ -2133,7 +2192,7 @@ async function findTownFromText(raw, pn, DATA_API) {
         const r = await fetch(`${DATA_API}/data/places/match?text=${encodeURIComponent(String(raw).slice(0, 1200))}`, { signal: ac.signal });
         clearTimeout(t);
         const j = r.ok ? await r.json() : null;
-        if (j?.place?.id) return { id: String(j.place.id), name: j.place.name, level: j.place.level || 'locality' };
+        if (j?.place?.id) return { id: String(j.place.id), name: j.place.name, level: j.place.level || 'locality', layer: j.place.layer || null };
     } catch { /* */ }
     // ٢) احتياطيّ: بحثٌ تقريبيّ بما بعد «بلدة/قرية/في»
     const probe = { area: '', layers: [], __raw: raw };
@@ -3634,11 +3693,13 @@ async function voiceDataContext(history) {
         const cached = voiceTownCache.get(key);
         const townP = cached && Date.now() - cached.at < 600000 ? Promise.resolve(cached.town)
             : findTownFromText(said, null, DATA_API).catch(() => null).then((town) => { if (voiceTownCache.size > 300) voiceTownCache.clear(); voiceTownCache.set(key, { at: Date.now(), town }); return town; });
-        const [rows, town, cats] = await Promise.all([
+        const [rows, town, cats, gm] = await Promise.all([
             pnCatalog(DATA_API).catch(() => []),
             townP,
             require('../services/placeVocab').loadCategories(pool).catch(() => []),
+            gmIndex(DATA_API).catch(() => []),
         ]);
+        const gmNames = [...new Set(gmMissing(gm, rows).map((g) => g.name_ar || g.name_en).filter(Boolean))].join('، ').slice(0, 2200);
         const g = sem.govOrCity(said);
         const place = g && !g.explicit ? `ملتبس: «${g.name}» اسمُ مدينةٍ ومحافظة ولم يحدّد — اسأله أيّهما يقصد.`
             : town ? `«${town.name}» (${town.level === 'governorate' ? 'محافظة' : 'هيئة محليّة: مدينة/بلدة/قرية'})` : 'لم يُحدَّد بعد — اسأله عن المنطقة.';
@@ -3653,7 +3714,7 @@ async function voiceDataContext(history) {
 ${cat}
 مواقع خريطة PalNovaa (يضيفها المستخدمون، معظمها في رام الله والبيرة): ${places}
 ناسا: حرائق نشطة شبه لحظيّة، صور أقمار صناعيّة يوميّة، بيانات مناخ (حرارة/أمطار/إشعاع)، أحداث طبيعيّة.
-بيانات المستخدم: يمكنه رفع CSV / GeoJSON / رابط ArcGIS.`;
+${gmNames ? `طبقاتٌ تُجلب تلقائيّاً من GeoMOLG عند البناء (متاحةٌ أيضاً): ${gmNames}\n` : ''}بيانات المستخدم: يمكنه رفع CSV / GeoJSON / رابط ArcGIS.`;
     } catch (e) { console.warn('engine: voice data ctx', e.message); return ''; }
 }
 

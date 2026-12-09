@@ -986,6 +986,38 @@ router.post('/layers/geojson', authenticateToken, isAdmin, async (req, res) => {
     } finally { client.release(); }
 });
 
+/* ===================== GeoMOLG — مصدرٌ حيّ عند البناء =====================
+   GET  /api/data/geomolg/index   — كلُّ طبقات GeoMOLG المفهرسة + هل هي في المكتبة (للمحرّك)
+   POST /api/data/geomolg/ensure  — { slug, place:{id,layer} } يجلب الطبقة للمكتبة إن لم تكن (خدمة المحرّك/الأدمن)
+   POST /api/data/geomolg/reindex — إعادةُ زحفٍ في الخلفيّة (أدمن)
+   الجلبُ والزحفُ على خادم البيانات وحده: عمليّاتٌ طويلة لا تصلح لدوالّ Vercel. */
+const onDataServer = () => process.env.PALNOVAA_DATA_SERVER === '1';
+const serviceOrAdmin = (req, res, next) => (req.user && (req.user.role === 'admin' || (req.user.role === 'service' && req.user.svc === 'engine')) ? next() : bad(res, 403, 'غير مسموح'));
+let gmIdxCache = { at: 0, rows: null };
+router.get('/geomolg/index', async (req, res) => {
+    try {
+        res.set('Access-Control-Allow-Origin', '*');
+        if (!onDataServer()) return bad(res, 404, 'متاحٌ على خادم البيانات فقط');
+        if (!gmIdxCache.rows || Date.now() - gmIdxCache.at > 5 * 60e3) gmIdxCache = { at: Date.now(), rows: await require('../dataengine/geomolg').listIndex() };
+        res.set('Cache-Control', 'public, max-age=300');
+        return res.json({ ok: true, count: gmIdxCache.rows.length, layers: gmIdxCache.rows });
+    } catch (e) { return bad(res, 500, String(e.message || e)); }
+});
+router.post('/geomolg/ensure', authenticateToken, serviceOrAdmin, async (req, res) => {
+    try {
+        if (!onDataServer()) return bad(res, 404, 'متاحٌ على خادم البيانات فقط');
+        const b = req.body || {};
+        const out = await require('../dataengine/geomolg').ensureLayer(String(b.slug || '').slice(0, 100), b.place && typeof b.place === 'object' ? { id: String(b.place.id || ''), layer: String(b.place.layer || '') } : null);
+        if (out.ok) gmIdxCache.at = 0;
+        return res.json(out);
+    } catch (e) { return res.json({ ok: false, reason: 'error', detail: String(e.message || e).slice(0, 200) }); }
+});
+router.post('/geomolg/reindex', authenticateToken, isAdmin, async (req, res) => {
+    if (!onDataServer()) return bad(res, 404, 'متاحٌ على خادم البيانات فقط');
+    require('../dataengine/geomolg').buildIndex({ log: console.log }).then(() => { gmIdxCache.at = 0; }).catch((e) => console.warn('geomolg reindex', e.message));
+    return res.json({ ok: true, note: 'بدأ الزحف في الخلفيّة (دقائق)' });
+});
+
 router.post('/migrate', authenticateToken, isAdmin, async (req, res) => {
     try {
         await ensureSchema();
