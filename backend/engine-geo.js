@@ -68,7 +68,7 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
         if (!boundary) { const b = (lib.layers || []).find((l) => l.selfBoundary) || (place.layer ? { slug: place.layer } : null); if (b) boundary = `${DATA_API}/data/query?layer=${encodeURIComponent(b.slug)}&in=${encodeURIComponent(place.id)}`; }
     }
     // حدودُ الجيران (طبقاتُ حدودٍ أخرى) ليست معالمَ داخل المكان
-    const isBoundary = (l) => l.selfBoundary || (place && (l.is_boundary || (sem.senseOf(l.slug) || {}).role === 'boundary'));
+    const isBoundary = (l) => l.selfBoundary || (place && !l.live && (l.is_boundary || (sem.senseOf(l.slug) || {}).role === 'boundary'));
     const chosen = (lib.layers || []).filter((l) => !isBoundary(l)).map((l) => ({ ...l, picked: true }));
     const all = place && place.level !== 'governorate' && wantsAll(prompt);
     if (all) for (const c of sem.dedupe(catalog)) if (!isBoundary(c) && (!c.live || LIVE_ALL.test(c.slug)) && !chosen.some((l) => l.slug.replace(/_in\d+$/, '') === c.slug.replace(/_in\d+$/, ''))) chosen.push({ ...c, picked: false });
@@ -84,7 +84,7 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
         if (fs && fs.length && place && place.level !== 'governorate' && fs.every((f) => /Polygon/.test(f.geometry.type) && f.properties && f.properties.CommunityName_Arabic && !String(f.properties.CommunityName_Arabic).includes(place.name))) fs = [];
         if (fs && !fs.length && !l.pending) return { slug: l.slug, name: l.name, empty: true, picked: l.picked };
         const s = sem.senseOf(l.slug), title = fs ? titleField(fs) : l.name_field || null;
-        return { id: l.slug, url, name: shortName(s ? s.topic : l.name).replace(place ? /\s+(?:في\s+)?الضفة الغربي[ةه]$/ : /$^/, ''), geom: geomOf((fs && fs[0] && fs[0].geometry.type) || l.geometry), count: n, title, fields: fs ? fieldList(fs, title) : [], picked: l.picked, pending, live: !!l.live, cut, names: title && fs ? [...new Set(fs.map((f) => String(f.properties[title] || '').trim()).filter(Boolean))].slice(0, 4) : [] };
+        return { id: l.slug, url, name: shortName(s && !l.live ? s.topic : l.name).replace(place ? /\s+(?:في\s+)?الضفة الغربي[ةه]$/ : /$^/, ''), geom: geomOf((fs && fs[0] && fs[0].geometry.type) || l.geometry), count: n, title, fields: fs ? fieldList(fs, title) : [], picked: l.picked, pending, live: !!l.live, cut, names: title && fs ? [...new Set(fs.map((f) => String(f.properties[title] || '').trim()).filter(Boolean))].slice(0, 4) : [] };
     };
     const out = [], empty = [];
     for (let i = 0; i < chosen.length; i += 8) for (const r of await Promise.all(chosen.slice(i, i + 8).map((l) => test(l).catch(() => null)))) if (r) (r.empty ? empty : out).push(r);

@@ -77,7 +77,7 @@ function dedupe(cat) {
 function senseLine(l, withFields = true) {
     const s = senseOf(l.slug);
     const geo = /point/i.test(l.geometry || '') ? 'نقاط' : /line/i.test(l.geometry || '') ? 'خطوط' : /polygon/i.test(l.geometry || '') ? 'مضلّعات' : '';
-    const topic = s ? s.topic : l.name;
+    const topic = s && !l.live ? s.topic : l.name;   // الحيّةُ باسمها الرسميّ: قاعدةُ العائلة (boundaries_*) تُسمّي المختلفاتِ اسماً واحداً
     const town = /_in\d+$/.test(l.slug) ? ' (نسخةٌ مُنقّحة لهذه البلدة)' : '';
     const tags = [s && OWNER_AR[s.owner], s && ROLE_AR[s.role]].filter(Boolean).join('، ');
     return `• ${l.slug} — ${topic}${town}${tags ? ` [${tags}]` : ''} — ${l.live ? 'GeoMOLG مباشر ·' : Number(l.count || 0).toLocaleString('en')} ${geo}`
@@ -116,4 +116,14 @@ function govOrCity(text) {
     return null;
 }
 
-module.exports = { senseOf, semanticCatalog, senseLine, topicOf, dedupe, govOrCity, GOV_NAMES, GAPS, PREFER_GOV };
+/* بحثٌ لفظيٌّ بسيط عن طبقةٍ تحمل كلَّ كلمات العبارة (بعد نزع أل التعريف والجمع) */
+const STOP = /^(طبق|بيان|داتا|خريط|معلوم|حدود|داخل|ضمن|بلد|قري|مدين|محافظ|غير|متوفر|جيومولج|مكتب|جميع|كافه)/;
+const words = (t) => norm(t).replace(/[^؀-ۿ\s]/g, ' ').split(/\s+/).map((w) => w.replace(/^(و|ف)?(ب|ل|ك)?(ال|لل)/, '').replace(/(ات|ون|ين|يه|ه|ي)$/, '')).filter((w) => w.length >= 3 && !STOP.test(w));
+function findByWords(text, cat) {
+    const w = words(text);
+    if (!w.length || w.length > 4) return null;
+    const hits = cat.filter((l) => { const n = words(l.name); return w.every((x) => n.some((y) => y === x || (x.length > 3 && y.startsWith(x)))); });
+    return hits.sort((a, b) => words(a.name).length - words(b.name).length)[0] || null;
+}
+
+module.exports = { words, findByWords, senseOf, semanticCatalog, senseLine, topicOf, dedupe, govOrCity, GOV_NAMES, GAPS, PREFER_GOV };

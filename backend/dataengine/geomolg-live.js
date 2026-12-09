@@ -110,7 +110,8 @@ async function fetchLive(L, area, limit) {
     const kept = area ? await clipTo(area.wkt, raw) : raw;
     return { truncated, skipped, features: kept.map((f) => {
         const p = {};
-        for (const [k, v] of Object.entries(f.properties || {})) if (v != null && v !== '' && !DROP.test(k)) p[k] = v;
+        // الطبقاتُ المربوطة (join) تُسبق حقولُها باسم الجدول: «A1_UMPs.CommunityName_Arabic»
+        for (const [k0, v] of Object.entries(f.properties || {})) { const k = k0.split('.').pop(); if (v != null && v !== '' && !(k in p) && !DROP.test(k)) p[k] = v; }
         return { type: 'Feature', id: f.id != null ? f.id : p.OBJECTID, properties: p, geometry: f.geometry };
     }) };
 }

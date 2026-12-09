@@ -1885,6 +1885,17 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
         if (mode === 'static') return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions });
         const plan = cleanAgentPlan({ ...(j.plan || {}), ambiguous }, new Set([...cat.map((l) => l.slug), ...gmMissing(gm, rows).map((g) => g.slug)]));
         if (plan && !plan.area && town) plan.area = town.name;
+        /* «ناقص» لا يُقبل من الذكاء بلا تحقّق: ما له طبقةٌ في الكتالوج (مكتبةً أو GeoMOLG) يُختار حتماً */
+        if (plan && plan.missing.length) {
+            plan.missing = plan.missing.filter((m) => {
+                const hit = sem.findByWords(m, cat);
+                if (!hit) return true;
+                if (!plan.layers.includes(hit.slug)) plan.layers.push(hit.slug);
+                const w = sem.words(m);
+                questions = questions.filter((q) => !(/مقصود|تقصد|متوف|مسج|ناقص|بديل|غير موجود/.test(q.q) && sem.words(q.q).some((x) => w.includes(x))));
+                return false;
+            });
+        }
         return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions, plan: plan || undefined, design: !isEdit, product: !isEdit && (j.product === true || (j.product !== false && product.isProduct(raw))) });
     } catch (e) {
         return none('error');
@@ -1933,7 +1944,7 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
     for (const s of fetched) pick.add(s);   // نسخةُ مكانٍ لمحافظة (_inID) لا تظهر في كتالوج البلدة — تُضاف صراحةً
     const raw = new Map(rows.map((l) => [l.slug, l]));
     const layers = [...pick].map((s) => raw.get(s)).filter(Boolean).map((l) => ({
-        slug: l.slug, name: sem.topicOf({ slug: l.slug, name: arName(l.name_ar || l.name_en) }), geometry: l.geometry_type, count: l.feature_count,
+        slug: l.slug, name: l.live ? arName(l.name_ar || l.name_en) : sem.topicOf({ slug: l.slug, name: arName(l.name_ar || l.name_en) }), geometry: l.geometry_type, count: l.feature_count,
         fields: (l.fields || []).map((f) => f && f.name).filter((n) => n && !SKIP_FIELD.test(n)).slice(0, 20), is_boundary: !!l.is_boundary, name_field: l.name_field, minzoom: l.minzoom, ...(l.live ? { live: true } : {}),
     }));
     // حدُّ المكان نفسه بمستواه — يُضاف دائماً حين يُعرف المكان
@@ -2176,7 +2187,8 @@ async function gmIndex(DATA_API) {
 const GM_GEOM = (g) => (/point/i.test(g || '') ? 'نقاط' : /line/i.test(g || '') ? 'خطوط' : /polygon/i.test(g || '') ? 'مضلّعات' : '');
 /* ما ليس في المكتبة من GeoMOLG (لا كاملاً ولا بنسخةِ مكان) */
 function gmMissing(gm, rows) {
-    const have = new Set((rows || []).map((l) => String(l.slug).replace(/_in\d+$/, '')));
+    // نسخةٌ لبلدةٍ أخرى (buildings_02_0_in311) لا تعني أنّ الطبقة عندنا لهذه البلدة
+    const have = new Set((rows || []).map((l) => String(l.slug)));
     return (gm || []).filter((g) => !g.in_library && !have.has(g.slug) && !govs.isDuplicate(g.slug));
 }
 function gmCatalogText(gm, rows, max = 7000) {
@@ -2209,6 +2221,7 @@ function catalogFor(rows, placeId) {
         slug: l.slug, geometry: l.geometry_type, count: l.feature_count, ...(l.live ? { live: true } : {}),
         name: (() => {
             const s = sem.senseOf(l.slug), base = String(l.name_ar || l.name_en || l.slug).replace(/\s+/g, ' ').trim();
+            if (l.live) return base + (s && s.owner === 'isr' ? ' [إسرائيليّ]' : '');
             if (!s) return base + (l.is_boundary ? ' — طبقة حدود' : '');
             const tag = s.owner === 'isr' ? ' [إسرائيليّ]' : s.owner === 'pal' && s.role === 'feature' ? ' [فلسطينيّ]' : '';
             return s.topic + tag + (/_in\d+$/.test(l.slug) ? ' — ' + (base.split('—').pop() || '').trim() : '') + (s.note ? ` (${s.note})` : '');
