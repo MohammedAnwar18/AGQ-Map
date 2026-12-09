@@ -12,6 +12,8 @@ const govs = require('../dataengine/govs');
 const sem = require('../dataengine/semantics');
 const designSys = require('../engine-design');
 const humain = require('../engine-humain');   // عقلُ المساعد الصوتيّ (HUMAIN) — يتوقّف وحده عند نفاد الرصيد
+const product = require('../engine-product');   // وضع المنتج: صفحات + حسابات + إدارة
+const appKit = require('../engine-app');   // التطبيقاتُ الكاملة: وصفُها وقواعدُها
 const { PutObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { r2Client } = require('../config/r2');
@@ -396,13 +398,19 @@ const canEdit = (project, req) => {
 async function publishToR2(slug, html) {
     if (!R2_ON) return null;
     try {
-        const published = polishHtml(String(html).replace(/<!--PNE:[\s\S]*?-->\s*/, ''));   // الحرّاس عند كلّ نشر — حتى للتطبيقات القديمة والمعدّلة يدوياً
+        await appKit.syncApp(slug, html).catch((e) => console.warn('engine: syncApp', e.message));
+        const published = appKit.publishInject(slug, polishHtml(String(html).replace(/<!--PNE:[\s\S]*?-->\s*/, '')));   // الحرّاس عند كلّ نشر — حتى للتطبيقات القديمة والمعدّلة يدوياً
         await r2Client.send(new PutObjectCommand({
             Bucket: R2_BUCKET, Key: appKey(slug), Body: published,
             ContentType: 'text/html; charset=utf-8', CacheControl: 'public, max-age=60'
         }));
         return r2Base ? `${r2Base}/${appKey(slug)}` : null;
     } catch (e) { console.warn('engine: R2 publish failed:', e.message); return null; }
+}
+async function putMedia(slug, name, buf, mime) {
+    if (!R2_ON) return false;
+    await r2Client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: `apps/${slug}/media/${name}`, Body: buf, ContentType: mime, CacheControl: 'public, max-age=31536000, immutable' }));
+    return true;
 }
 async function removeFromR2(slug) {
     if (!R2_ON) return;
@@ -416,10 +424,15 @@ async function publishFilesToR2(slug, files) {
     const entries = Object.entries(files).filter(([p]) => p && !cleanRel(p).includes('..') && !/^server\//i.test(cleanRel(p)));
     if (!entries.length) return null;
     try {
+        const man = await appKit.syncApp(slug, files['index.html']).catch((e) => { console.warn('engine: syncApp', e.message); return null; });
+        if (man) {
+            if (!files['sitemap.xml']) entries.push(['sitemap.xml', appKit.sitemap(slug, man)]);
+            if (!files['robots.txt']) entries.push(['robots.txt', `User-agent: *\nDisallow: /admin\nSitemap: https://${slug}.palnovaa.com/sitemap.xml\n`]);
+        }
         for (const [path, content] of entries) {
             const key = cleanRel(path);
             let body = key === 'index.html' ? String(content).replace(/<!--PNE:[\s\S]*?-->\s*/, '') : String(content);
-            if (/\.html?$/i.test(key)) body = polishHtml(body);
+            if (/\.html?$/i.test(key)) body = appKit.publishInject(slug, polishHtml(body));
             else if (/\.m?js$/i.test(key)) body = plainSatText(body);
             await r2Client.send(new PutObjectCommand({
                 Bucket: R2_BUCKET, Key: `apps/${slug}/${key}`, Body: body,
@@ -478,7 +491,7 @@ async function getAccount(ident) {
         await pool.query(`UPDATE engine_accounts SET plan='free', allowance_micro=$2 WHERE ident=$1`, [ident, FREE_MICRO]);
         a = { ...a, plan: 'free', allowance_micro: FREE_MICRO };
     }
-    // تهيئةُ الرصيد مرّةً لكلّ حساب: مجّانيّ ٢/٤، وPro فعّالٌ قائمٌ ٦/١٨ (ويتحوّل لباقةٍ بلا انتهاء)
+    // تهيئةُ الرصيد مرّةً لكلّ حساب: مجّانيّ ١/٢، وPro فعّالٌ قائمٌ ٥/١٦ (ويتحوّل لباقةٍ بلا انتهاء)
     if (a.credits_v == null) {
         const pro = a.plan === 'pro';
         const P = pro ? CREDITS.pro.projects : CREDITS.free.projects, E = pro ? CREDITS.pro.edits : CREDITS.free.edits;
@@ -491,13 +504,13 @@ async function getAccount(ident) {
 
 /* ============================ الرصيد بالمشاريع والتعديلات ============================
    بدل التوكِنز: كلُّ بناءٍ جديدٍ ناجح = مشروع، وكلُّ تعديلٍ ناجحٍ على مشروعٍ قائم = تعديلٌ واحد.
-   التعديلاتُ رصيدٌ مشترك لكلّ المشاريع (١٨ قد تذهب كلُّها لمشروعٍ واحد أو تتوزّع).
+   التعديلاتُ رصيدٌ مشترك لكلّ المشاريع (١٦ قد تذهب كلُّها لمشروعٍ واحد أو تتوزّع).
    الإصلاحُ الذاتيّ التلقائيّ (خطأ JavaScript يرصده المحرّك) مجّانيّ — حتى حدٍّ يوميّ يمنع استغلالَ صيغته.
    الخصمُ بعد النجاح فقط: بناءٌ فشل لا يكلّف شيئاً. */
 const intEnv = (k, d) => Math.max(0, parseInt(process.env[k] || String(d), 10) || d);
 const CREDITS = {
-    free: { projects: intEnv('PALNOVAA_FREE_PROJECTS', 2), edits: intEnv('PALNOVAA_FREE_EDITS', 4) },
-    pro: { projects: intEnv('PALNOVAA_PRO_PROJECTS', 6), edits: intEnv('PALNOVAA_PRO_EDITS', 18) },
+    free: { projects: intEnv('PALNOVAA_FREE_PROJECTS', 1), edits: intEnv('PALNOVAA_FREE_EDITS', 2) },
+    pro: { projects: intEnv('PALNOVAA_PRO_PROJECTS', 5), edits: intEnv('PALNOVAA_PRO_EDITS', 16) },
     topup: { edits: intEnv('PALNOVAA_TOPUP_EDITS', 5), ils: Number(process.env.PALNOVAA_TOPUP_ILS || 7), maxPacks: 4 },
 };
 const HEAL_RE = /^التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "[\s\S]{0,700}"\. أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء\.$/;
@@ -609,7 +622,7 @@ const SYSTEM_INSTRUCTION = [
     '',
     '— البيانات والموصّلات —',
     '• إن زُوِّدت بروابط بياناتٍ حقيقيّة (datasets) فاجلبها فعليّاً عبر fetch واعرضها، وعالِج الفشل بلُطف (رسالة + زرّ إعادة).',
-    '• إن لم تُزوَّد ببيانات: ولّد بياناتٍ تجريبيّة واقعيّة ومتنوّعة مناسبة للسياق بأسماءٍ عربيّة صحيحة — بإيجاز: 12–25 عنصراً تكفي للعرض (لا مئات الأسطر المكرّرة؛ كلّ سطرٍ زائدٍ توكِنز مهدورة).',
+    '• المُخرَج منتجٌ فعليّ يُنشر اليوم، لا عرضٌ تجريبيّ: ممنوعٌ اختراعُ أشخاصٍ أو منشآتٍ أو أسعارٍ أو هواتف أو تقييماتٍ أو إحصاءات، وممنوعةٌ كلمات «تجريبيّ/مثال/Demo». إن لم تُزوَّد ببيانات ولا بمكتبة فابنِ التطبيق كاملَ الوظائف بحالةٍ فارغةٍ أنيقة وطريقةِ إدخالٍ حقيقيّة (نموذج، نقرٌ على الخريطة، رفعُ ملفّ) تعمل فوراً.',
     '• «قرارات المستخدم» إن أُرفقت بالطلب (أجاب عنها في أسئلة الوكيل قبل البناء) مُلزِمةٌ حرفيّاً وتتقدّم على أيّ افتراضٍ عامّ هنا: الاسم، الألوان، طريقة الدخول وحقوله، البيانات، الميزات.',
     '• موصّلات مجّانيّة بلا مفتاح: OpenStreetMap Overpass API (amenities, buildings, roads)، Open-Meteo (طقس)، Open-Elevation، Nominatim (ترميز جغرافيّ).',
     '• خدمات ArcGIS REST (مثل GeoMOLG الفلسطينيّ): الطريقة الموثوقة هي استعلام الطبقة كـGeoJSON (نقطة query تدعم CORS وتعيد الإسقاط إلى 4326): fetch("<svc>/<MapServer|FeatureServer>/<layerId>/query?where=1=1&outFields=*&outSR=4326&returnGeometry=true&f=geojson&resultRecordCount=4000") ثمّ L.geoJSON(data,{style,pointToLayer:circleMarker,onEachFeature:bindPopup}).addTo(map) وmap.fitBounds. تجنّب esri featureLayer وdynamicMapLayer الافتراضيّ (f:json) لأنّ نقطة export في هذه الخوادم بلا CORS فتظهر فارغة؛ للطبقات النقطيّة التي لا تدعم query فقط استعمل L.esri.dynamicMapLayer({url,f:"image",useCors:false}).',
@@ -872,7 +885,7 @@ const MULTIFILE_HINT = '\n\n[وضع المشروع الموسّع — إلزام
   + 'قواعد صارمة:\n'
   + '- اربط الملفّات داخل index.html بوسومٍ عاديّة بمساراتٍ نسبيّة: <link rel="stylesheet" href="css/style.css"> و<script src="js/app.js"></script>.\n'
   + '- استعمل سكربتات عاديّة (classic) بترتيب تحميلٍ صحيح؛ لا تستورد وحداتِ ESM محلّيّةً بعضها من بعض (استعمل نطاقاً عامّاً أو نمطَ وحدةٍ بسيطاً) حتى تعمل المعاينة والنشر سواءً. مكتبات CDN الخارجيّة تبقى كما هي مع crossorigin="anonymous".\n'
-  + '- صفحاتٌ فرعيّة: ملفّاتٌ منفصلة داخل pages/ مع روابطٍ بينها بمساراتٍ نسبيّة.\n'
+  + '- صفحاتٌ متعدّدة: داخل index.html الواحد بتوجيهٍ داخليّ (PN.page إن ذُكرت مكتبة pn-app، وإلّا hash) — لا ملفّات html فرعيّة (لا تعمل في المعاينة).\n'
   + '- منطقُ الخادم (عند الحاجة فقط): ملفّاتٌ داخل server/<name>.js تُنفَّذ معزولةً على خادم PalNovaa وتُستدعى من الواجهة بـ PN.fn("<name>", body) — لا تربطها بوسم <script> ولا تستوردها في الواجهة.\n'
   + '- لا تكتب أيّ شرحٍ خارج الملفّات. ابدأ مباشرةً بالسطر: ===FILE: index.html===';
 
@@ -1620,10 +1633,10 @@ async function quickComplete(KEY, system, user, maxTokens, fastModel) {
     try { return await call(gm); }
     catch (e) { if (gm === prov.model) throw e; return call(prov.model); }   // الموديل الخفيف غير متاح ← الرئيس
 }
-const ENHANCER_SYS = 'أنت خبيرٌ في صياغة أوصاف تطبيقات الويب لمحرّك بناءٍ بالذكاء الاصطناعيّ متخصّص بالخرائط وGIS. خذ وصف المستخدم المختصر ووسّعه إلى مواصفةٍ غنيّةٍ واضحةٍ قابلةٍ للتنفيذ، محافظاً على نيّته تماماً دون تغيير الفكرة. غطِّ: الأقسام/الصفحات، الميزات الرئيسة، نوع البيانات (أو بيانات تجريبيّة واقعيّة)، عناصر الخريطة إن لزمت، لوحات المؤشّرات والفلاتر والتفاعلات، ولمسات تجربة المستخدم. اكتب بالعربيّة بإيجازٍ منظّم (جملة تمهيديّة ثمّ نقاط)، بلا أيّ كودٍ وبلا ماركداون ثقيل، وبما لا يتجاوز ~170 كلمة. أخرِج الوصف المحسّن فقط.';
+const ENHANCER_SYS = 'أنت خبيرٌ في صياغة أوصاف تطبيقات الويب لمحرّك بناءٍ بالذكاء الاصطناعيّ متخصّص بالخرائط وGIS. خذ وصف المستخدم المختصر ووسّعه إلى مواصفةٍ غنيّةٍ واضحةٍ قابلةٍ للتنفيذ، محافظاً على نيّته تماماً دون تغيير الفكرة. غطِّ: الأقسام/الصفحات، الميزات الرئيسة، نوع البيانات الحقيقيّة ومصدرها، عناصر الخريطة إن لزمت، لوحات المؤشّرات والفلاتر والتفاعلات، ولمسات تجربة المستخدم. اكتب بالعربيّة بإيجازٍ منظّم (جملة تمهيديّة ثمّ نقاط)، بلا أيّ كودٍ وبلا ماركداون ثقيل، وبما لا يتجاوز ~170 كلمة. أخرِج الوصف المحسّن فقط.';
 
 /* ---- التخطيط الصامت (plan-then-build) للطلبات المعقّدة فقط ---- */
-const PLANNER_SYS = 'أنت مخطّطٌ معماريّ لتطبيقات الويب في مجال الخرائط وGIS. من وصف المستخدم، أخرِج مخطّطاً تنفيذيّاً موجزاً جداً (نقاط فقط): الأقسام/التبويبات، المكوّنات الرئيسة، البيانات المطلوبة (أو تجريبيّة واقعيّة)، عناصر الخريطة، لوحات المؤشّرات والفلاتر، وترتيب التخطيط العامّ. بلا أيّ كود، بلا شرحٍ زائد، بالعربيّة، وبما لا يتجاوز ~120 كلمة.';
+const PLANNER_SYS = 'أنت مخطّطٌ معماريّ لتطبيقات الويب في مجال الخرائط وGIS. من وصف المستخدم، أخرِج مخطّطاً تنفيذيّاً موجزاً جداً (نقاط فقط): الأقسام/التبويبات، المكوّنات الرئيسة، البيانات المطلوبة (الحقيقيّة ومصدرها)، عناصر الخريطة، لوحات المؤشّرات والفلاتر، وترتيب التخطيط العامّ. بلا أيّ كود، بلا شرحٍ زائد، بالعربيّة، وبما لا يتجاوز ~120 كلمة.';
 // يُفعَّل للطلبات المعقّدة فقط حتى لا يبطّئ البسيطة
 function isComplexPrompt(p) {
     const s = (p || '').trim();
@@ -1681,7 +1694,7 @@ router.post('/enhance', optionalAuth, async (req, res) => {
    ويكمل البناء كما كان. الأجوبةُ تصل البناءَ «قراراتٍ» مُلزِمة (decisionsBlock) في آخر الطلب. */
 const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات ويب جغرافيّة. عملُك مرحلتان في ردٍّ واحد: (أ) تفهم الطلب فهماً منطقيّاً دقيقاً وتختار بياناته من المكتبة بالمعنى لا باللفظ، (ب) تسأل صاحبه فقط عن القرارات التي تغيّر النتيجة فعلاً.
 أعِد JSON واحداً فقط بلا أيّ نصٍّ آخر:
-{"understood":"ما فهمتَه في جملةٍ واحدة (الموضوع + الجهة + النطاق)","plan":{"subject":"ما المعالم المطلوبة","owner":"pal|isr|any","area":"اسم المكان كما في الطلب أو \"\"","level":"lgu|governorate|westbank|none","layers":["slug",…],"missing":["ما طُلب وليس في المكتبة"]},"questions":[{"id":"latin_snake","q":"السؤال؟","why":"قصيرٌ جدّاً (اختياريّ)","type":"single|multi|text","options":[{"label":"خيارٌ قصير","hint":"توضيحٌ قصير (اختياريّ)"}],"rec":0}]}
+{"understood":"ما فهمتَه في جملةٍ واحدة (الموضوع + الجهة + النطاق)","plan":{"subject":"ما المعالم المطلوبة","owner":"pal|isr|any","area":"اسم المكان كما في الطلب أو \"\"","level":"lgu|governorate|westbank|none","layers":["slug",…],"missing":["ما طُلب وليس في المكتبة"]},"product":true|false,"questions":[{"id":"latin_snake","q":"السؤال؟","why":"قصيرٌ جدّاً (اختياريّ)","type":"single|multi|text","options":[{"label":"خيارٌ قصير","hint":"توضيحٌ قصير (اختياريّ)"}],"rec":0}]}
 
 (أ) الفهم قبل البيانات — فكّر بهذا الترتيب:
  1) الموضوع: ما المعالم بالضبط؟ (مدارس؟ حدود؟ بؤر؟ قطع أراضٍ؟) — ميّز الموضوع عن المكان: «مستوطنات حول نابلس» موضوعُها المستوطنات ومكانُها نابلس.
@@ -1696,10 +1709,11 @@ const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات و
 - بناءٌ جديد: 2–4 أسئلة مرتّبة من الأهمّ، وأقلّ إن كان الطلب مفصّلاً. تعديلٌ قائم: 0 في الغالب (سؤالٌ واحد فقط إن استحال التنفيذ بلا معلومة).
 - كلّ سؤال 2–5 خيارات ملموسة (لا «أخرى»)، و"rec" = رقمُ الأنسب (أو مصفوفة في multi). type "text" للاسم والعنوان مع خياراتٍ مقترحة.
 - الأولويّات:
- 1) البيانات: إن وُجد في missing شيءٌ جوهريّ فاسأل: كيف نتصرّف؟ (مثل «اعرض البؤر المتوفّرة فقط» · «بياناتٌ تجريبيّة واقعيّة للمستوطنات» · «سأرفع بياناتي»). أكثرُ من طبقةٍ مطابقة فعلاً ⇒ multi بأسمائها العربيّة وأعدادها. طبقةٌ واحدة واضحة ⇒ لا سؤال.
+ 1) البيانات: إن وُجد في missing شيءٌ جوهريّ فاسأل: كيف نتصرّف؟ (مثل «اعرض البؤر المتوفّرة فقط» · «سأرفع بياناتي» · «أُدخلها بنفسي داخل التطبيق» — ولا تقترح بياناتٍ تجريبيّة أبداً). أكثرُ من طبقةٍ مطابقة فعلاً ⇒ multi بأسمائها العربيّة وأعدادها. طبقةٌ واحدة واضحة ⇒ لا سؤال.
  2) الدخول والحسابات — فقط إن اقتضى الطلب مستخدمين/حسابات/تسجيلاً/إدارةً/حجوزات/إضافةَ محتوى من الزوّار. الخيارات تحديداً: «حساباتٌ خاصّة بالتطبيق (بريد وكلمة مرور) بواجهةٍ تحمل اسم تطبيقك» (الموصى به) · «الدخول بحساب PalNovaa» · «بلا تسجيل دخول». ثمّ حقولُ التسجيل multi والصلاحيّات إن لزم.
  3) اسمُ التطبيق كما يظهر في الترويسة (text مع 2–3 اقتراحات).
  4) الميزات الأساسيّة multi الملائمة للطلب فقط (بحث، فلترة، إحصاءات، جداول، تصدير CSV/PDF، طباعة، قياس…).
+- product=true حين يكون الطلبُ موقعاً أو نظاماً أو خدمةً لها مستخدمون أو محتوىً يُدار (متجر، حجوزات، عيادة، دليل، بلاغات، منصّة…) ⇒ سيُبنى بصفحاتٍ متعدّدة وحساباتٍ ولوحة إدارة؛ وfalse لأداة خريطةٍ أو تحليلٍ واحدة. عند true اجعل من الأسئلة: الصفحات المطلوبة (multi بأسمائها المناسبة لهذا النشاط، ومعظمها مقترح)، واسم المشروع كما يظهر للزوّار، ومن يستطيع التسجيل وماذا يفعل. لا تسأل عن حساب المدير (بريدُه وكلمةُ مروره) — يُسأل عنه آليّاً بعد أسئلتك في نافذةٍ آمنة.
 - الخيارات بأسماءٍ عربيّة واضحة، لا slug. التسميات ≤ 60 حرفاً والتوضيحات ≤ 90.`;
 
 const AGENT_DESIGN_SYS = `أنت مديرُ تصميمٍ لتطبيقات ويب جغرافيّة احترافيّة (للحاسوب أوّلاً: 1366–1920px). المضمونُ حُسم، والآن تسأل صاحب التطبيق عن قرارات الشكل قبل كتابة الكود، كي لا يُعاد التصميم بعده.
@@ -1863,7 +1877,7 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
         if (mode === 'static') return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions });
         const plan = cleanAgentPlan({ ...(j.plan || {}), ambiguous }, new Set([...cat.map((l) => l.slug), ...gmMissing(gm, rows).map((g) => g.slug)]));
         if (plan && !plan.area && town) plan.area = town.name;
-        return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions, plan: plan || undefined, design: !isEdit });
+        return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions, plan: plan || undefined, design: !isEdit, product: !isEdit && (j.product === true || (j.product !== false && product.isProduct(raw))) });
     } catch (e) {
         return none('error');
     }
@@ -2401,7 +2415,7 @@ async function runBuildPipeline(b, ctx, send) {
         // وهما مستقلّان ⇒ ننفّذهما بالتوازي فنكلّف أطولَهما لا مجموعَهما. والمخطّط
         // للطلبات المعقّدة وحدها، فلا يدفع الطلبُ البسيط ثمنَ نداءٍ لا يحتاجه.
         const fresh = !currentHtml;
-        let brief = null, planText = null;
+        let brief = null, planText = null, bp = null;
         const complex = isComplexPrompt(prompt);
         const refDesign = validDesign(b.design);
         let contract = null;
@@ -2410,17 +2424,24 @@ async function runBuildPipeline(b, ctx, send) {
             /* نظامُ التصميم حتميٌّ (engine-design): اتّجاهٌ فنّيّ + رموزٌ بتباينٍ مضمون + خطوطٌ وحركة —
                بلا نداء نموذج. التصميمُ المرجعيّ المرفق (صورة/SVG) هو الموجز حينها فلا عقد. */
             if (!refDesign) contract = early;
-            const [plan, d] = await Promise.all([
-                complex ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
+            /* منتجٌ كامل (صفحات/حسابات/إدارة): الوصفُ يحلّ محلّ المخطّط الموجز */
+            const wantProduct = b.expanded === true && (b.product === true || (b.product !== false && product.isProduct(userPrompt)));
+            const [plan, d, bpr] = await Promise.all([
+                complex && !wantProduct ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
+                wantProduct ? product.blueprint((sys, usr) => quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000), userPrompt).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
             ]);
+            bp = bpr;
+            if (bp) { prompt += product.promptOf(bp); send({ type: 'think', text: `الموقع: ${bp.manifest.pages.map((p) => p.title).join(' · ')}\nالإدارة: ${bp.manifest.collections.map((c) => c.label).join(' · ')}` }); }
             brief = contract ? contract.summary : d; planText = plan;
             if (plan) { prompt += '\n\n[مخطّطٌ تنفيذيّ التزِم به عند البناء:]\n' + plan; send({ type: 'think', text: plan }); }
         }
         send({ type: 'stage', id: 'skills' });
         const design = refDesign;
-        const skillIds = detectSkills(prompt);
-        const skillsCtx = buildSkillsContext(skillIds);
+        const productOn = !!bp || (!fresh && product.hasManifest(b));
+        // مكتبةُ المنتج تغطّي الحسابات والصفحات — مهارتاها القديمتان تتعارضان معها
+        const skillIds = detectSkills(productOn ? userPrompt : prompt).filter((s) => !productOn || !['auth', 'multipage', 'serverFunctions'].includes(s));
+        const skillsCtx = buildSkillsContext(skillIds) + (productOn ? product.RULES : '');
         send({ type: 'skills', ids: skillIds });
         if (fresh) {
             send({ type: 'stage', id: 'design' });   // أُنجز بالتوازي أعلاه — يُعرَض هنا بترتيبه
@@ -2462,6 +2483,10 @@ async function runBuildPipeline(b, ctx, send) {
           ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
           : (curHtml ? applyEdits(text, curHtml, prompt) : parseGenerated(text, prompt));
         syncExpanded(out, b.files, editingExpanded);
+        if (bp && out.html) {
+            out.html = appKit.embedManifest(out.html, bp.manifest);
+            if (out.files && out.files['index.html']) out.files['index.html'] = appKit.embedManifest(out.files['index.html'], bp.manifest);
+        }
         if (!out.html || out.html.length < 60) {
             await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
                 mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
@@ -2520,7 +2545,7 @@ async function runBuildPipeline(b, ctx, send) {
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
             message: `editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
-        send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null });
+        send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null, product: !!bp || undefined });
         return;
     } catch (err) {
         let m = String(err.message || 'error');
@@ -2625,6 +2650,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             brand: brandKit.validBrand(b.brand) ? b.brand : undefined,
             decisions: cleanDecisions(b.decisions) || undefined,
             agentPlan: cleanAgentPlan(b.agentPlan) || undefined,
+            product: typeof b.product === 'boolean' ? b.product : undefined,
         };
         if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
         const id = await jobs.create({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, payload });
@@ -4611,4 +4637,5 @@ router._keyPool = KEY_POOL_INTERNAL;   // للاختبار فقط (لا يُكش
 router._quick = { quickComplete, designBrief, silentPlan, pickProvider };   // للاختبار فقط
 // لعامل الخلفيّة (backend/workers/engineWorker.js) — نفسُ خطّ الإنتاج والتقنين
 router._build = { _agent: { libraryFromPlan, precisionBlock, cleanAgentPlan }, runBuildPipeline, getAccount, ensureTable, creditGate, balanceOf, _invoice: { invoiceMail, genInvoiceNo }, _static: { guardStaticPlan, refineStaticTown, enforceLibrary, catalogFor, pnCatalog, findTownFromText }, _pub: { publishFilesToR2, publishToR2, snapshot, polishHtml, polishFiles, assembleProject }, _req: { codeContext, anthroRequest, oaiMessages, geminiContents, callModel, pickProvider, keyForTask } };
+router._internal = { putMedia };
 module.exports = router;

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import DomainModal from './engine/DomainModal';
 import GitHubModal from './engine/GitHubModal';
+import AppAdminModal, { AdminAsk, setAppAdmin } from './engine/AppAdmin';
 import { getImageUrl } from '../services/api';
 import useEngineBranding from '../hooks/useEngineBranding';
 import './PalNovaaEngine.css';
@@ -242,6 +243,7 @@ export default function PalNovaaEnginePage() {
   const buildIdRef = useRef(0);
   /* وضعُ الوكيل (افتراضيّ): يسأل قبل أن يبني — القراراتُ تمنع جولاتِ تعديلٍ لاحقة */
   const agentOn = true;   // يعمل دائماً بلا زرٍّ ظاهر (قرار المستخدم 2026-12-09)
+  const adminCred = useRef(null);   // حسابُ مدير التطبيق الجديد: في الذاكرة فقط حتى يُحفظ المشروع، ولا يدخل المحادثة
   const askWait = useRef({});   // id ← resolve(decisions|null|'__abort')
   const cancelAsks = () => { Object.values(askWait.current).forEach((f) => { try { f('__abort'); } catch { /* */ } }); askWait.current = {}; };
   const timerRef = useRef(null);
@@ -688,7 +690,7 @@ export default function PalNovaaEnginePage() {
   const withContext = (text) => {
     let p = text.trim(); const parts = [];
     const realSrc = attached.filter((k) => SRC[k]?.real), hintSrc = attached.filter((k) => !SRC[k]?.real);
-    if (hintSrc.length) parts.push('مصادر لاستخدامها (أو محاكاتها ببياناتٍ تجريبيّة واقعيّة): ' + hintSrc.map((k) => SRC[k]?.ctx || k).join('، ') + '.');
+    if (hintSrc.length) parts.push('مصادر لاستخدامها (بياناتٌ حقيقيّة منها فقط، بلا محاكاة): ' + hintSrc.map((k) => SRC[k]?.ctx || k).join('، ') + '.');
     // بياناتُ ناسا حقيقيّةٌ دائماً — لا محاكاة: تُجلب من خادمنا كما تشرح مهارةُ «بيانات ناسا»
     if (realSrc.length) parts.push('بيانات ناسا الحقيقيّة (اجلبها فعليّاً من https://data.palnovaa.com/api/nasa ولا تُحاكِها): ' + realSrc.map((k) => SRC[k].ctx).join('، ') + (nasaDaysRef.current > 1 && realSrc.includes('nasa_firms') ? `، وفترةُ الحرائق الافتراضيّة ${nasaDaysRef.current} أيام` : '') + '.');
     if (mode && mode !== MODES[0]) parts.push('نوع المُخرَج المطلوب: ' + mode + '.');
@@ -874,7 +876,8 @@ export default function PalNovaaEnginePage() {
     /* الوكيل مرحلتان: (١) الفهم والمضمون — يفهم الطلب بالمعنى ويختار البيانات ثمّ يسأل عن المضمون،
        (٢) التصميم — تخطيطٌ وطابعٌ وخريطةٌ وعرضُ بيانات، قبل كتابة سطر كود. أيُّ فشلٍ ⇒ بناءٌ مباشر كما كان */
     let decisions = [];
-    let agentPlan = null;
+    let agentPlan = null, isProductApp;
+    if (!isEdit) adminCred.current = null;
     const isHealMsg = /^التطبيق يُصدر خطأ JavaScript/.test(rawText);
     const askPhase = async (qId, payload, head, loadText) => {
       setMessages((m) => [...m, { id: qId, role: 'ai', kind: 'ask', state: 'loading', head, loadText }]);
@@ -897,11 +900,22 @@ export default function PalNovaaEnginePage() {
       if (p1.abort) { setBusy(false); return; }   // غادر المحادثة أثناء الأسئلة
       decisions = p1.dec;
       agentPlan = p1.d?.plan || null;
+      if (!isEdit && typeof p1.d?.product === 'boolean') isProductApp = p1.d.product;
       if (p1.d?.design && !isEdit) {
         const p2 = await askPhase(`d${bId}`, { prompt: rawText.trim(), mode: 'design', decisions, plan: agentPlan, hasBrand: !!brand, datasets: ds },
           'التصميم', 'أجهّز خيارات التصميم…');
         if (p2.abort) { setBusy(false); return; }
         decisions = [...decisions, ...p2.dec];
+      }
+      // موقعٌ بحساباتٍ وإدارة ⇒ نسأل عن حساب المدير (يُعيَّن بعد الحفظ، ولا يصل النموذج)
+      if (isProductApp && user && !adminRef.current && !decisions.some((x) => /بلا تسجيل دخول|بدون تسجيل/.test(x.a || ''))) {
+        const aId = `a${bId}`;
+        setMessages((m) => [...m, { id: aId, role: 'ai', kind: 'ask', state: 'admin', head: 'حساب المدير' }]);
+        const r = await new Promise((ok) => { askWait.current[aId] = ok; });
+        delete askWait.current[aId];
+        setMessages((m) => m.filter((x) => x.id !== aId));
+        if (r === '__abort') { setBusy(false); return; }
+        adminCred.current = r || null;
       }
     }
     setMessages((m) => [...m, { id: `b${bId}`, role: 'ai', kind: 'build', progress: 0, state: 'running', stage: 'think', done: [], think: '', startAt: Date.now() }]);
@@ -915,7 +929,7 @@ export default function PalNovaaEnginePage() {
 
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
-    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined };
+    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined, product: isProductApp };
     // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
     jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
       .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })
@@ -1019,7 +1033,13 @@ export default function PalNovaaEnginePage() {
     if (res?.ok) {
       const s = res.project?.slug || slug; setSlug(s);
       if (res.public_url) setPublicUrl(res.public_url);
-      setDirty(false); loadProjects(); return s;
+      setDirty(false); loadProjects();
+      if (adminCred.current && s) {
+        const cred = adminCred.current; adminCred.current = null;
+        const d = await setAppAdmin(s, cred).catch(() => null);
+        setMessages((m) => [...m, { id: `adm${Date.now()}`, role: 'ai', kind: 'note', text: d?.ok ? `لوحة الإدارة جاهزة: ${appLink(s).replace(/\/+$/, '')}/admin — ادخل بحساب المدير الذي اخترته.` : 'تعذّر تعيين حساب المدير — عيّنه من زرّ «الإدارة» فوق المعاينة.' }]);
+      }
+      return s;
     }
     showToast(res?.reason === 'forbidden' ? 'هذا المشروع ليس لك' : 'تعذّر الحفظ'); return null;
   };
@@ -1774,7 +1794,7 @@ export default function PalNovaaEnginePage() {
 
     { id: 'quota', t: 'الرصيدُ والخطط', body: (<>
       <p>الرصيد بالمشاريع والتعديلات: كلُّ بناءٍ جديدٍ ناجح يُحسب <b>مشروعاً</b>، وكلُّ طلبٍ ناجحٍ على مشروعٍ قائم يُحسب <b>تعديلاً</b>. التعديلاتُ رصيدٌ مشتركٌ لكلّ مشاريعك.</p>
-      <p>الخطّةُ المجّانيّة: <b>مشروعان و4 تعديلات</b>. باقةُ <b>Pro</b> بـ<b>25₪</b> دفعةً واحدة: <b>6 مشاريع و18 تعديلاً</b>، وتشحن التعديلات متى شئت: <b>5 تعديلات بـ7₪</b>. الإصلاحُ التلقائيّ للأخطاء والبناءُ الفاشل لا يُخصمان. ترى رصيدك في <b>الإعدادات</b> وفي مساحة البدء.</p>
+      <p>الخطّةُ المجّانيّة: <b>مشروعٌ واحد وتعديلان</b>. باقةُ <b>Pro</b> بـ<b>25₪</b> دفعةً واحدة: <b>5 مشاريع و16 تعديلاً</b>، وتشحن التعديلات متى شئت: <b>5 تعديلات بـ7₪</b>. الإصلاحُ التلقائيّ للأخطاء والبناءُ الفاشل لا يُخصمان. ترى رصيدك في <b>الإعدادات</b> وفي مساحة البدء.</p>
     </>) },
   ];
 
@@ -2372,6 +2392,7 @@ export default function PalNovaaEnginePage() {
                       <div className="ai-av">{Ico.cube}</div>
                       <div className="body">
                         {m.state === 'loading' && <AgentLoading text={m.loadText} />}
+                        {m.state === 'admin' && <AdminAsk onDone={(c) => askWait.current[m.id]?.(c)} />}
                         {m.state === 'asking' && (
                           <AgentAsk understood={m.understood} questions={m.questions || []} head={m.head || 'قبل أن أبدأ'}
                             finishLabel={html ? 'نفّذ التعديل' : 'ابدأ البناء'} nextLabel={m.id.startsWith('q') && !html ? 'التالي: التصميم' : undefined}
@@ -2387,13 +2408,13 @@ export default function PalNovaaEnginePage() {
                       <div className="ai-av">{Ico.cube}</div>
                       <div className="body">
                         {m.need === 'project'
-                          ? <p>استخدمتَ كلَّ مشاريعك الجديدة. باقة <b>Pro</b> تضيف <b>6 مشاريع و18 تعديلاً</b> بـ<b>25₪</b> دفعةً واحدة — بلا اشتراكٍ شهريّ. ومشاريعُك الحاليّة تبقى قابلةً للتعديل من رصيدك.</p>
+                          ? <p>استخدمتَ كلَّ مشاريعك الجديدة. باقة <b>Pro</b> تضيف <b>5 مشاريع و16 تعديلاً</b> بـ<b>25₪</b> دفعةً واحدة — بلا اشتراكٍ شهريّ. ومشاريعُك الحاليّة تبقى قابلةً للتعديل من رصيدك.</p>
                           : <p>نفد رصيد التعديلات. اشحن <b>5 تعديلات بـ7₪</b> وتكمل من حيث توقّفت — الرصيدُ مشتركٌ لكلّ مشاريعك.</p>}
                         <div className="suggests">
                           {m.need === 'project'
                             ? <button className="suggest" style={{ borderColor: 'var(--accent-line)', color: 'var(--accent-2)' }} onClick={goPro}>{m.plan === 'pro' ? 'باقة Pro جديدة — 25₪' : 'ترقية إلى Pro — 25₪'}</button>
                             : <button className="suggest" style={{ borderColor: 'var(--accent-line)', color: 'var(--accent-2)' }} onClick={goTopup}>اشحن 5 تعديلات — 7₪</button>}
-                          {m.need !== 'project' && m.plan !== 'pro' && <button className="suggest" onClick={goPro}>أو Pro: 6 مشاريع و18 تعديلاً — 25₪</button>}
+                          {m.need !== 'project' && m.plan !== 'pro' && <button className="suggest" onClick={goPro}>أو Pro: 5 مشاريع و16 تعديلاً — 25₪</button>}
                         </div>
                       </div>
                     </div>
@@ -2539,6 +2560,7 @@ export default function PalNovaaEnginePage() {
                 )}
                 <div className={`url ${slug ? 'live' : ''}`}><i /><span>{urlText}</span></div>
                 <button className="icon-btn" title="تنزيل HTML" onClick={downloadHtml} disabled={!html}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></svg></button>
+                {!adminView && /id=["']pn-app["']/.test(html || '') && <button className="btn pv-domain" title="لوحة إدارة الموقع وحساب المدير" onClick={() => setModal('appadmin')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 4 6v6c0 5 3.5 7.6 8 9 4.5-1.4 8-4 8-9V6z" /></svg><span>الإدارة</span></button>}
                 {!adminView && <button className="btn pv-domain pv-github" title="GitHub — مستودعٌ لكود التطبيق، والاستضافة تبقى هنا" onClick={() => setModal('github')}><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg><span>GitHub</span></button>}
                 {!adminView && <button className="btn pv-domain" title="اربط تطبيقك بدومينٍ خاصّ — ابحث، اشترِ، واربط" onClick={() => setModal('domain')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg><span>دومين</span></button>}
                 <button className="btn pv-live" title="فتح الرابط الدائم للتطبيق المنشور" onClick={openLive} disabled={!slug}>{Ico.ext}<span>الفتح الدائم</span></button>
@@ -2802,6 +2824,7 @@ export default function PalNovaaEnginePage() {
             <button className="menu-item" onClick={() => { loadVersions(); setMenu((m) => ({ ...m, name: 'versions' })); }}><span className="mi-ic">{Ico.history}</span><span><b>النُّسَخ والتراجع</b><small>استرجِع أيّ نسخةٍ سابقة من التطبيق</small></span></button>
             <button className="menu-item" onClick={() => { setMenu(null); forkProject(); }}><span className="mi-ic">{Ico.fork}</span><span><b>نسخ المشروع</b><small>نسخةٌ مستقلّة تجرّب عليها بحرّيّة</small></span></button>
             <button className="menu-item" onClick={() => { setMenu(null); downloadHtml(); }} disabled={!html}><span className="mi-ic">HTML</span><span><b>تنزيل الملفّ</b><small>التطبيق كملفّ HTML واحد</small></span></button>
+            {/id=["']pn-app["']/.test(html || '') && <button className="menu-item" onClick={() => { setMenu(null); setModal('appadmin'); }}><span className="mi-ic">AD</span><span><b>الإدارة</b><small>لوحة إدارة الموقع وحساب المدير</small></span></button>}
             <button className="menu-item" onClick={() => { setMenu(null); setModal('github'); }}><span className="mi-ic">GH</span><span><b>GitHub</b><small>مستودعٌ للكود ونشرٌ تلقائيّ منه</small></span></button>
             <button className="menu-item" onClick={() => { setMenu(null); setModal('domain'); }}><span className="mi-ic">WWW</span><span><b>ربط دومين خاصّ</b><small>ابحث، اشترِ، واربط باسمك</small></span></button>
             {DESKTOP && <button className="menu-item" onClick={() => { setMenu(null); setDesk('projects'); }}><span className="mi-ic">PC</span><span><b>سطح المكتب</b><small>حفظٌ على الجهاز ومعالجةٌ محلّيّة</small></span></button>}
@@ -2860,6 +2883,7 @@ export default function PalNovaaEnginePage() {
       )}
 
       {/* ============ MODAL: دومين خاص ============ */}
+      {modal === 'appadmin' && <AppAdminModal slug={slug} user={user} onClose={() => setModal(null)} toast={showToast} />}
       {modal === 'github' && <GitHubModal slug={slug} user={user} title={title} onClose={() => setModal(null)} toast={showToast} onPulled={() => slug && openProject({ slug, title })} />}
       {modal === 'domain' && <DomainModal slug={slug} user={user} onClose={() => setModal(null)} toast={showToast} />}
 
@@ -3173,7 +3197,7 @@ export default function PalNovaaEnginePage() {
             <div className="pnw-media"><img src="/engine-welcome.png" alt="PalNovaa Engine 1.0" /></div>
             <div className="pnw-body">
               <h2 className="pnw-title">تستخدم الآن نموذج <span>PalNovaa Engine 1.0</span></h2>
-              <p className="pnw-sub">ولديك رصيدٌ مجّانيّ: <b>{credits ? `${projTxt(credits.pC)} و${editsTxt(credits.eC)}` : 'مشروعان و4 تعديلات'}</b> — ابدأ ببناء أوّل تطبيقٍ لك الآن.</p>
+              <p className="pnw-sub">ولديك رصيدٌ مجّانيّ: <b>{credits ? `${projTxt(credits.pC)} و${editsTxt(credits.eC)}` : 'مشروعٌ واحد وتعديلان'}</b> — ابدأ ببناء أوّل تطبيقٍ لك الآن.</p>
               <button className="pnw-cta" onClick={closeWelcome}>لنبدأ البناء</button>
             </div>
           </div>

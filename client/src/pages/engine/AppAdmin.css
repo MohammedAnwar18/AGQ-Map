@@ -1,0 +1,17 @@
+/* خصوصيّةٌ ≥ (0,1,1): `.pne-root *{margin:0}` و`.pne-root button{…}` تغلب ما دونها */
+label.aa-l.aa-l{display:flex;flex-direction:column;gap:5px;margin:10px 0 0;font-size:12.5px;font-weight:600}
+label.aa-l.aa-l small{font-weight:400;font-size:11.5px;opacity:.7}
+label.aa-l.aa-l input{width:100%;min-height:42px;padding:9px 12px;border-radius:10px;font:inherit;font-weight:400;font-size:14px;text-align:left;box-sizing:border-box}
+.aa-body.aa-body label.aa-l input{border:1px solid var(--line-2,#3a4049);background:var(--surface-2,rgba(127,127,127,.08));color:inherit}
+.aa-pw.aa-pw{position:relative;display:block}
+.aa-pw.aa-pw input{padding-right:70px!important}
+.aa-pw.aa-pw button{position:absolute;right:6px;top:6px;height:30px;padding:0 10px;border:0;background:transparent;color:inherit;opacity:.75;font:inherit;font-size:12px;cursor:pointer}
+p.aa-err.aa-err{margin:8px 0 0;font-size:12.5px;color:#e5534b}
+.aa-body.aa-body{display:flex;flex-direction:column;gap:6px}
+.aa-link.aa-link{display:flex;align-items:center;gap:8px;min-width:0}
+.aa-link.aa-link bdi{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+ul.aa-list.aa-list{list-style:none;margin:8px 0;padding:0}
+ul.aa-list.aa-list li{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line-2,rgba(127,127,127,.2));font-size:13px}
+ul.aa-list.aa-list em{font-style:normal;font-size:11.5px;opacity:.75}
+b.aa-t.aa-t{font-size:13px;margin-top:8px}
+.aa-body.aa-body .gh-big{margin-top:14px}

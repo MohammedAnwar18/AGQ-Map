@@ -3,7 +3,7 @@ import React from 'react';
 /* ============================================================================
    رصيدُ المحرّك: مشاريع + تعديلات (بدل التوكِنز)
    - المشروع = بناءٌ جديد ناجح. التعديل = طلبٌ ناجحٌ على مشروعٍ قائم. التعديلاتُ رصيدٌ مشتركٌ لكلّ المشاريع.
-   - الألوان بنسبة الرصيد من سقف الباقة (على باقة 18): 18–9 أخضر · 8–5 برتقاليّ · 4 فأقلّ أحمر.
+   - الألوان بنسبة الرصيد من سقف الباقة (على باقة 16): 16–8 أخضر · 7–5 برتقاليّ · 4 فأقلّ أحمر.
    - الأرقام كلّها من الخادم (/engine/balance) — لا شيء هنا يقرّر الحدّ.
    ============================================================================ */
 
@@ -11,7 +11,7 @@ export function creditsOf(balance) {
   if (!balance || balance.edits_cap == null) return null;
   const eL = Math.max(0, Number(balance.edits_left) || 0), eC = Math.max(1, Number(balance.edits_cap) || 1);
   const pL = Math.max(0, Number(balance.projects_left) || 0), pC = Math.max(1, Number(balance.projects_cap) || 1);
-  const redAt = Math.max(1, Math.round((eC * 4) / 18));
+  const redAt = Math.max(1, Math.round((eC * 4) / 16));
   const tone = eL <= redAt ? 'low' : eL / eC >= 0.5 ? 'ok' : 'mid';
   const pTone = pL === 0 ? 'low' : pL === 1 ? 'mid' : 'ok';
   return { eL, eC, pL, pC, tone, pTone, pro: balance.plan === 'pro' };
@@ -81,7 +81,7 @@ export function CreditMeter({ credits: c, variant = 'full', onTopup, onUpgrade }
 }
 
 /* تنبيهٌ لطيفٌ فوق بار الطلب.
-   scope='edit' داخل مشروع: يظهر حين يصير الرصيد أحمر (≤4 على باقة 18) أو ينفد.
+   scope='edit' داخل مشروع: يظهر حين يصير الرصيد أحمر (≤4 على باقة 16) أو ينفد.
    scope='project' في الصفحة الرئيسيّة: حين يتبقّى مشروعٌ واحد أو لا شيء. */
 export function CreditAlert({ credits: c, scope, onTopup, onUpgrade, onDismiss }) {
   if (!c) return null;
@@ -97,7 +97,7 @@ export function CreditAlert({ credits: c, scope, onTopup, onUpgrade, onDismiss }
     tone = c.pL === 0 ? 'out' : 'mid';
     title = c.pL === 0 ? 'استخدمتَ كلَّ مشاريعك' : 'تبقّى لك مشروعٌ جديدٌ واحد';
     text = c.pL === 0
-      ? (c.pro ? 'باقة Pro جديدة تضيف 6 مشاريع و18 تعديلاً — بـ25₪.' : 'ترقَّ إلى Pro: 6 مشاريع و18 تعديلاً بـ25₪، دفعةً واحدة بلا اشتراك.')
+      ? (c.pro ? 'باقة Pro جديدة تضيف 5 مشاريع و16 تعديلاً — بـ25₪.' : 'ترقَّ إلى Pro: 5 مشاريع و16 تعديلاً بـ25₪، دفعةً واحدة بلا اشتراك.')
       : 'ما زال بإمكانك تعديلُ مشاريعك الحاليّة من رصيد التعديلات.';
     act = c.pro ? 'باقة جديدة' : 'ترقية إلى Pro'; fn = onUpgrade;
   }

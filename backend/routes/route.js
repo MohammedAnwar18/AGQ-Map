@@ -265,6 +265,7 @@ function shapeTrip(trip, native) {
     const steps = [];
     for (const leg of trip.legs) {
         const pts = leg.shape ? decodePolyline6(leg.shape) : [];
+        const base = Math.max(0, coords.length - 1);
         // لا نُكرّر نقطةَ الوصل بين الساقين
         for (let i = (coords.length && pts.length ? 1 : 0); i < pts.length; i++) coords.push(pts[i]);
         legs.push({
@@ -277,6 +278,8 @@ function shapeTrip(trip, native) {
                 distance_km: round(m.length, 3),
                 duration_min: round((m.time || 0) / 60, 1),
                 street: (m.street_names || [])[0] || null,
+                type: Number.isFinite(m.type) ? m.type : null,
+                at: base + (m.begin_shape_index || 0),   // موضعُ المناورة في geometry — للملاحة خطوةً بخطوة
             });
         }
     }

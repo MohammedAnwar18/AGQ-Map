@@ -19,7 +19,9 @@
   var AUTH = 'https://palnovaa.com';
   var host = (w.location && w.location.hostname || '').toLowerCase();
   var m = /^([a-z0-9]{5,12})\.palnovaa\.com$/.exec(host);
-  var SLUG = m ? m[1] : null;
+  // دومينٌ خاصّ: اسمُ التطبيق يُحقَن عند النشر (والخادمُ يتحقّق أنّ الدومين لهذا التطبيق). إطارٌ معزول ⇒ معاينة
+  var SLUG = w.origin === 'null' ? null : m ? m[1] : (/^[a-z0-9]{5,12}$/.test(w.__PN_APP || '') ? w.__PN_APP : null);
+  var MANAGED = !!(w.document && w.document.getElementById('pn-app'));
   var PREVIEW = !SLUG;
   var KEY = 'pn_auth_v1';
   var subs = [];
@@ -83,6 +85,15 @@
       setRole: function (id, role) { return local('role', { id: id, role: role }, true).then(function (d) { return d.user; }); },
       setDisabled: function (id, disabled) { return local('role', { id: id, disabled: !!disabled }, true).then(function (d) { return d.user; }); },
     },
+    __local: function (op, o, withToken) { return local(op, o, withToken); },
+    // المعاينة وحدها: التنقّلُ بين زائرٍ وعميلٍ ومدير لرؤية التطبيق كما يراه كلٌّ منهم
+    previewAs: function (role) {
+      if (!PREVIEW) return;
+      if (!role) { auth.logout(); return; }
+      var em = role + '@preview.app', a = pvAcc[em] || (pvAcc[em] = { id: 'u_pv_' + role, email: em, password: '12345678', name: role === 'admin' ? 'مدير الموقع' : 'عميل', profile: {}, role: role, owner: role === 'admin' });
+      if (role === 'admin' && !pvAcc['user@preview.app']) pvAcc['user@preview.app'] = { id: 'u_pv_user', email: 'user@preview.app', password: '12345678', name: 'عميل', profile: {}, role: 'user' };
+      setSession({ token: null, expires: Date.now() + 864e5, user: pvUser(a) });
+    },
     onChange: function (f) { subs.push(f); return function () { subs = subs.filter(function (x) { return x !== f; }); }; },
     // يحمي صفحةً/قسماً: إن لم يكن مسجَّلاً يُحوَّل للدخول
     require: function (opts) {
@@ -93,13 +104,13 @@
   var MSG = {
     invalid_email: 'البريد الإلكترونيّ غير صالح', weak_password: 'كلمة المرور 8 أحرفٍ على الأقلّ', email_taken: 'هذا البريد مسجَّلٌ مسبقاً — سجّل الدخول بدلاً من ذلك',
     bad_credentials: 'البريد أو كلمة المرور غير صحيحة', invalid_code: 'الرمز غير صحيح أو انتهت صلاحيّته', rate_limited: 'محاولاتٌ كثيرة — انتظر قليلاً ثمّ أعد المحاولة',
-    unauthenticated: 'يلزم تسجيل الدخول', forbidden: 'لا تملك صلاحيّة هذا الإجراء', not_found: 'غير موجود', cannot_demote_self: 'لا يمكنك سحب صلاحيّة المدير من نفسك', server: 'تعذّر الاتّصال بالخادم — أعد المحاولة',
+    unauthenticated: 'يلزم تسجيل الدخول', forbidden: 'لا تملك صلاحيّة هذا الإجراء', not_found: 'غير موجود', signup_closed: 'التسجيل مغلقٌ حاليّاً', owner_only: 'هذا الإجراء لمالك الموقع وحده', owner_protected: 'لا يمكن تعديل حساب المالك', wrong_password: 'كلمة المرور غير صحيحة', invalid_invite: 'الدعوة غير صالحة أو انتهت مدّتها', cannot_demote_self: 'لا يمكنك سحب صلاحيّة المدير من نفسك', server: 'تعذّر الاتّصال بالخادم — أعد المحاولة',
   };
   function fail(code) { var e = new Error(MSG[code] || MSG.server); e.code = code || 'server'; return e; }
   function setSession(d) { session = { token: d.token, expires: d.expires, user: d.user }; auth.user = d.user; store.set(KEY, JSON.stringify(session)); emit(); return d.user; }
   /* المعاينة: حساباتٌ في الذاكرة بنفس السلوك (والرمز 123456 لاستعادة كلمة المرور) */
   var pvAcc = {};
-  function pvUser(a) { return { id: a.id, name: a.name, email: a.email, role: a.role, profile: a.profile || {}, username: null, picture: null, provider: 'local' }; }
+  function pvUser(a) { return { id: a.id, name: a.name, email: a.email, role: a.role, owner: !!a.owner, disabled: !!a.disabled, profile: a.profile || {}, username: null, picture: null, provider: 'local' }; }
   function previewLocal(op, o) {
     o = o || {};
     var email = String(o.email || '').trim().toLowerCase();
@@ -110,7 +121,7 @@
       if (String(o.password || '').length < 8) return Promise.reject(fail('weak_password'));
       if (pvAcc[email]) return Promise.reject(fail('email_taken'));
       var first = !Object.keys(pvAcc).length;
-      pvAcc[email] = { id: 'u_pv' + Math.random().toString(16).slice(2, 12), email: email, password: o.password, name: o.name || email.split('@')[0], profile: o.profile || {}, role: first ? 'admin' : 'user' };
+      pvAcc[email] = { id: 'u_pv' + Math.random().toString(16).slice(2, 12), email: email, password: o.password, name: o.name || email.split('@')[0], profile: o.profile || {}, role: first && !MANAGED ? 'admin' : 'user' };
       return ok(pvAcc[email]);
     }
     if (op === 'signin') { var a = pvAcc[email]; return a && a.password === o.password ? ok(a) : Promise.reject(fail('bad_credentials')); }
@@ -121,8 +132,10 @@
     if (op === 'profile') { if (o.name != null) me.name = o.name; if (o.profile) me.profile = Object.assign({}, me.profile, o.profile); return ok(me); }
     if (me.role !== 'admin') return Promise.reject(fail('forbidden'));
     var all = Object.keys(pvAcc).map(function (k) { return pvAcc[k]; });
+    if (op === 'invite') return Promise.resolve({ ok: true, sent: false, link: 'يعمل رابط الدعوة بعد النشر' });
+    if (op === 'transfer') { if (o.password !== me.password) return Promise.reject(fail('wrong_password')); all.forEach(function (x) { x.owner = x.id === o.id; if (x.owner) x.role = 'admin'; }); return ok(me); }
     if (op === 'users') return Promise.resolve({ ok: true, users: all.map(pvUser) });
-    if (op === 'role') { var t = all.find(function (x) { return x.id === o.id; }); if (!t) return Promise.reject(fail('not_found')); if (o.role) t.role = o.role; return Promise.resolve({ ok: true, user: pvUser(t) }); }
+    if (op === 'role') { var t = all.find(function (x) { return x.id === o.id; }); if (!t) return Promise.reject(fail('not_found')); if (o.role) t.role = o.role; if (typeof o.disabled === 'boolean') t.disabled = o.disabled; return Promise.resolve({ ok: true, user: pvUser(t) }); }
     return Promise.reject(fail('server'));
   }
   function local(op, o, withToken) {
@@ -145,7 +158,11 @@
     // عائدٌ من palnovaa.com ومعه رمزٌ لمرّةٍ واحدة؟
     var h = new URLSearchParams((w.location.hash || '').replace(/^#/, ''));
     var code = h.get('pn_code'), err = h.get('pn_error');
-    if (!code && !err) return Promise.resolve(auth.user);
+    if (!code && !err) {
+      // تحديثُ الدور من الخادم: منحُ الإدارة أو سحبُها يظهر بلا خروجٍ ودخول (والمفتاحُ يتجدّد)
+      if (session && session.user && session.user.provider === 'local') return Promise.race([local('me', {}, true).catch(function (e) { if (e.code === 'unauthenticated') { session = null; auth.user = null; store.del(KEY); emit(); } return auth.user; }), new Promise(function (ok) { setTimeout(function () { ok(auth.user); }, 2500); })]);
+      return Promise.resolve(auth.user);
+    }
     var state = h.get('pn_state'), want = store.get(KEY + '_state');
     var backHash = store.get(KEY + '_back_hash') || '';
     store.del(KEY + '_state'); store.del(KEY + '_back_hash');
