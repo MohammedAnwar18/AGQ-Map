@@ -3620,6 +3620,43 @@ function voiceAllow(req, kind, max) {
 }
 const voiceFallback = (sys, user) => quickComplete(OPENAI_KEY || keyForTask('plan'), sys, user, 900);
 
+/* سياقُ البيانات للوكيل الصوتيّ — المصادرُ نفسُها التي يقرأها وكيلُ البناء (/agent/ask):
+   كتالوجُ المعاني لطبقات المكتبة الرسميّة لهذا المكان (نسخُ البلدة المنقّحة إن وُجدت)، والمكانُ
+   ومستواه (مدينة/محافظة/ملتبس)، ومفاهيمُ مواقع خريطة PalNovaa بأعدادها، وناسا. كلُّه من خبأ:
+   الكتالوج 10 دقائق، التصنيفات دقيقة، والمكانُ لكلّ نصٍّ 10 دقائق ⇒ عشراتُ الملّي‑ثواني غالباً. */
+const voiceTownCache = new Map();
+async function voiceDataContext(history) {
+    try {
+        const said = (Array.isArray(history) ? history : []).filter((t) => t && t.role === 'user').slice(-8).map((t) => String(t.text || '')).join(' \n ').slice(0, 1500);
+        if (!said.trim()) return '';
+        const DATA_API = require('../dataengine/library').DATA_API;
+        const key = said.replace(/\s+/g, ' ').trim();
+        const cached = voiceTownCache.get(key);
+        const townP = cached && Date.now() - cached.at < 600000 ? Promise.resolve(cached.town)
+            : findTownFromText(said, null, DATA_API).catch(() => null).then((town) => { if (voiceTownCache.size > 300) voiceTownCache.clear(); voiceTownCache.set(key, { at: Date.now(), town }); return town; });
+        const [rows, town, cats] = await Promise.all([
+            pnCatalog(DATA_API).catch(() => []),
+            townP,
+            require('../services/placeVocab').loadCategories(pool).catch(() => []),
+        ]);
+        const g = sem.govOrCity(said);
+        const place = g && !g.explicit ? `ملتبس: «${g.name}» اسمُ مدينةٍ ومحافظة ولم يحدّد — اسأله أيّهما يقصد.`
+            : town ? `«${town.name}» (${town.level === 'governorate' ? 'محافظة' : 'هيئة محليّة: مدينة/بلدة/قرية'})` : 'لم يُحدَّد بعد — اسأله عن المنطقة.';
+        const cat = rows.length ? sem.semanticCatalog(sem.dedupe(catalogFor(rows, town && town.level !== 'governorate' ? town.id : null)), false).slice(0, 6500) : '(الكتالوج غير متاحٍ مؤقّتاً — لا تعِد بطبقاتٍ محدّدة.)';
+        const pv = require('../services/placeVocab');
+        const byConcept = new Map();
+        for (const c of cats) for (const k of pv.conceptsOf(c.category)) byConcept.set(k.label, (byConcept.get(k.label) || 0) + (c.count || 0));
+        const places = byConcept.size ? [...byConcept.entries()].sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l} (${n})`).join('، ') : 'لا شيء حالياً';
+        return `[بيانات PalNovaa المتاحة فعلاً]
+المكان المفهوم من كلامه: ${place}
+طبقات المكتبة الرسميّة (الموضوع [الجهة] — العدد — نوع الهندسة — ملاحظة):
+${cat}
+مواقع خريطة PalNovaa (يضيفها المستخدمون، معظمها في رام الله والبيرة): ${places}
+ناسا: حرائق نشطة شبه لحظيّة، صور أقمار صناعيّة يوميّة، بيانات مناخ (حرارة/أمطار/إشعاع)، أحداث طبيعيّة.
+بيانات المستخدم: يمكنه رفع CSV / GeoJSON / رابط ArcGIS.`;
+    } catch (e) { console.warn('engine: voice data ctx', e.message); return ''; }
+}
+
 // POST /api/engine/voice/turn { history:[{role,text}], name, finalize, audio?, mime? } → { heard, say, done, prompt, audio }
 // الصوتُ يأتي مع الطلب نفسه ⇒ تفريغٌ ثمّ ردٌّ في رحلةٍ واحدة (أسرع من طلبين متتاليين)
 router.post('/voice/turn', authenticateToken, async (req, res) => {
@@ -3633,12 +3670,14 @@ router.post('/voice/turn', authenticateToken, async (req, res) => {
             const b64 = String(b.audio);
             if (b64.length > 4_200_000) return res.json({ ok: false, reason: 'bad_audio' });
             const mime = /^audio\/[\w.+-]+/.test(String(b.mime || '')) ? String(b.mime).split(';')[0] : 'audio/webm';
-            try { heard = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY); }
+            const lastAgent = [...history].reverse().find((t) => t && t.role === 'agent');
+            try { heard = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY, lastAgent && lastAgent.text); }
             catch (e) { console.warn('engine: voice stt', String(e.message || e).slice(0, 160)); return res.json({ ok: false, reason: 'stt_failed' }); }
             if (heard.replace(/[\s.،؟?!]/g, '').length < 2) return res.json({ ok: true, heard: '', retry: true });
             history.push({ role: 'user', text: heard });
         }
-        const r = await voice.turn({ history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, acked: b.acked === true, fallback: voiceFallback });
+        const data = await voiceDataContext(history);
+        const r = await voice.turn({ history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, acked: b.acked === true, fallback: voiceFallback, data });
         if (!r) return res.json({ ok: false, reason: 'brain_failed', heard });
         res.json({ ok: true, heard, say: r.say, done: !!r.done, prompt: r.done ? r.prompt : '', brain: r.brain, slow: voice.slow(),
             audio: '/engine/voice/tts?' + voice.signTts(r.say, VOICE_SECRET) });
@@ -3659,7 +3698,8 @@ router.post('/voice/prompt', authenticateToken, async (req, res) => {
     try {
         if (!voiceAllow(req, 'prompt', 40)) return res.json({ ok: true, prompt: String(req.body?.draft || '') });
         const b = req.body || {};
-        const r = await voice.writePrompt({ history: b.history, name: String(b.name || '').slice(0, 60), draft: String(b.draft || '').slice(0, 2400) });
+        const data = await voiceDataContext(b.history);
+        const r = await voice.writePrompt({ history: b.history, name: String(b.name || '').slice(0, 60), draft: String(b.draft || '').slice(0, 2400), data });
         res.json({ ok: true, prompt: r.prompt, brain: r.brain });
     } catch (e) { console.warn('engine: voice prompt', e.message); res.json({ ok: true, prompt: String(req.body?.draft || '') }); }
 });
@@ -3678,7 +3718,7 @@ router.post('/voice/stt', authenticateToken, async (req, res) => {
         const b64 = String(req.body?.audio || '');
         if (!b64 || b64.length > 4_200_000) return res.json({ ok: false, reason: 'bad_audio' });
         const mime = /^audio\/[\w.+-]+/.test(String(req.body?.mime || '')) ? String(req.body.mime).split(';')[0] : 'audio/webm';
-        const text = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY);
+        const text = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY, String(req.body?.hint || '').slice(0, 300));
         res.json({ ok: true, text });
     } catch (e) { console.warn('engine: voice stt', String(e.message || e).slice(0, 160)); res.json({ ok: false, reason: 'stt_failed' }); }
 });

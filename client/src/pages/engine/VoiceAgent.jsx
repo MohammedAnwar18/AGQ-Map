@@ -172,7 +172,8 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
     const r = R.current;
     set('thinking');
     let s;
-    try { s = await jpost('/engine/voice/stt', { audio, mime }); } catch { fail('net'); return; }
+    const lastAgent = [...(r.history || [])].reverse().find((t) => t.role === 'agent');
+    try { s = await jpost('/engine/voice/stt', { audio, mime, hint: lastAgent ? lastAgent.text : '' }); } catch { fail('net'); return; }
     if (r.dead) return;
     if (s && s.error) { fail('login'); return; }
     if (!s || !s.ok) { fail(ERR[s?.reason] ? s.reason : 'brain_failed'); return; }
