@@ -9,6 +9,7 @@
    ============================================================================ */
 const sem = require('./dataengine/semantics');
 const govs = require('./dataengine/govs');
+const dataviz = require('./engine-dataviz');
 const carto = require('./engine-carto');
 const { DATA_API, PLACES_API } = require('./dataengine/library');
 
@@ -121,6 +122,7 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
     }
     // ③ الكارتوغراف: ترميزٌ موضوعاتيّ ومفتاحٌ مطابقٌ لكلّ طبقةٍ ذات معالم (من البيانات نفسها)
     for (const l of layers) { try { l.style = (l.features && l.features.length) ? carto.styleLayer(l, l.features, { role: (sem.senseOf(l.id) || {}).role }) : null; } catch { l.style = null; } }
+    let viz = ''; try { viz = dataviz.textFor(layers); } catch { /* */ }   // الرسومُ من الأرقام الفعليّة قبل أن تُنزع
     for (const l of layers) delete l.features;   // لا تُسرّب للعميل أو للنموذج
     const hasData = !!(data.boundary || Object.keys(data.layers).length);
 
@@ -129,7 +131,7 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
         ...(boundary ? { boundary } : {}),
         layers: layers.map((l) => ({ id: l.id, name: l.name, url: l.url, geom: l.geom, color: l.color, on: l.on, ...(l.count != null ? { count: l.count } : {}), ...(l.title ? { title: l.title } : {}), fields: l.fields.map((f) => f.name), ...(l.style ? { style: l.style } : {}) })),
     };
-    return { geo, layers, data: hasData ? data : null, baked, empty: empty.filter((e) => e.picked).map((e) => shortName((sem.senseOf(e.slug) || {}).topic || e.name)), text: textOf(geo, layers, empty.filter((e) => e.picked)) };
+    return { geo, layers, data: hasData ? data : null, baked, empty: empty.filter((e) => e.picked).map((e) => shortName((sem.senseOf(e.slug) || {}).topic || e.name)), text: textOf(geo, layers, empty.filter((e) => e.picked)) + viz };
 }
 /* خصائصُ المعلم المخبوزة: حقلُ الاسم + الحقولُ المعروضة فقط — لتصغير الحجم */
 function pickProps(p, title, names) {

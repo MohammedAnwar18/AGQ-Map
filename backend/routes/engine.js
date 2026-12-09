@@ -22,6 +22,9 @@ const { r2Client } = require('../config/r2');
 const { detectSkills, buildSkillsContext, TEMPLATES } = require('../engine-skills');
 const insight = require('../services/engineInsight');
 const router_ = require('../engine-router');          // راوتر النماذج والميزانيّة
+const eye = require('../engine-eye');                 // المختبر البصريّ
+const assets = require('../engine-assets');           // صورٌ مرخّصة
+const comps = require('../engine-components');        // مكوّناتٌ سلوكيّة (pn-ui)
 const ctxEngine = require('../engine-context');       // إدارة السياق في التعديل
 const geojsonvt = require('geojson-vt');
 const vtpbf = require('vt-pbf');
@@ -865,8 +868,11 @@ function syncExpanded(out, curFiles, editingExpanded) {
 }
 function polishOut(out) {
     if (!out) return out;
-    out.html = polishHtml(out.html);
-    if (out.files && typeof out.files === 'object') polishFiles(out.files);
+    out.html = comps.ensure(polishHtml(out.html));
+    if (out.files && typeof out.files === 'object') {
+        polishFiles(out.files);
+        if (typeof out.files['index.html'] === 'string') out.files['index.html'] = comps.ensure(out.files['index.html'], Object.values(out.files).filter((x) => typeof x === 'string').join('\n'));
+    }
     return out;
 }
 
@@ -2486,6 +2492,19 @@ async function runBuildInner(b, ctx, send) {
                     layers: (lib.layers || []).map((l) => ({ slug: l.slug, name: l.name, count: l.count })) });
             }
         }
+        /* ذاكرةُ المشروع: ما بدأ به صاحبُه وآخرُ ما طلبه — فلا ينقض تعديلٌ قراراً سابقاً. لمالك المشروع وحده. */
+        const uid = /^u:(.+)$/.exec(String(ident || ''));
+        if (isEditReq && !isHeal && !b.probe && uid && b.slug) {
+            try {
+                const r = await pool.query('SELECT thread FROM engine_projects WHERE slug = $1 AND owner_id::text = $2', [String(b.slug).slice(0, 40), uid[1]]);
+                const said = (Array.isArray(r.rows[0] && r.rows[0].thread) ? r.rows[0].thread : []).filter((m) => m && m.role === 'user' && typeof m.text === 'string' && m.text.trim() && m.text.trim() !== userPrompt).map((m) => clip(m.text, 220));
+                if (said.length) prompt += '
+
+[ذاكرةُ المشروع — سياقٌ لئلّا تنقض قراراً سابقاً؛ نفّذ الطلبَ أعلاه وحده:]
+• الفكرة: ' + said[0] + said.slice(1).slice(-4).map((x) => '
+• طُلب سابقاً: ' + x.slice(0, 120)).join('');
+            } catch { /* */ }
+        }
         let usedGeoportal = false;
         if (KIT_ON && isGeoportal(prompt)) { prompt += '\n\n' + GEO_LINES.join('\n'); usedGeoportal = true; send({ type: 'template', name: 'geoportal' }); }
 
@@ -2504,7 +2523,7 @@ async function runBuildInner(b, ctx, send) {
             if (!refDesign) contract = early;
             /* منتجٌ كامل (صفحات/حسابات/إدارة): الوصفُ يحلّ محلّ المخطّط الموجز */
             const wantProduct = b.expanded === true && (b.product === true || (b.product !== false && product.isProduct(userPrompt)));
-            const [plan, d, bpr] = await Promise.all([
+            const [plan, d, bpr, pics] = await Promise.all([
                 complex && !wantProduct ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
                 wantProduct ? product.blueprint(async (sys, usr) => {
@@ -2512,8 +2531,10 @@ async function runBuildInner(b, ctx, send) {
                     if (sr) { try { const o = await quickComplete(sr, sys, usr, 7000); if (o && o.trim()) return o; } catch (e) { const c = router_.classify(e); if (c) markKeyBusy(sr, c.ms); } }
                     return quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000);
                 }, userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0], b.decisions).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
+                wantProduct && !refDesign ? assets.find(userPrompt, (sys, usr) => quickComplete(KEY_FAST, sys, usr, 200)).catch(() => null) : Promise.resolve(null),
             ]);
             bp = bpr;
+            if (pics && bp) { prompt += assets.textOf(pics); send({ type: 'think', text: `صورٌ مرخّصة تناسب الموضوع: ${pics.length}` }); }
             if (wantProduct && !bp) await insight.record({ kind: 'gate', ok: false, ident, model: MODEL_NAME, expanded: true, message: 'لا وصفَ تطبيق (blueprint null)' }).catch(() => {});
             if (bp && geoC) bp.manifest.geo = geoContract.cleanGeo(geoC.geo);
             if (bp) { prompt += product.promptOf(bp); send({ type: 'think', text: `الموقع: ${bp.manifest.pages.map((p) => p.title).join(' · ')}\nالإدارة: ${bp.manifest.collections.map((c) => c.label).join(' · ')}` }); }
@@ -2540,6 +2561,7 @@ async function runBuildInner(b, ctx, send) {
         const curHtml = expanded ? '' : currentHtml;   // الوضع الموسّع يُولّد مجموعة ملفّات، لا فروقات ملفٍّ واحد
         const cur = editingExpanded ? { files: b.files } : curHtml;   // الكود الحاليّ بادئةٌ ثابتة (codeContext) لا داخل نصّ الطلب
         if (expanded && !editingExpanded) prompt += MULTIFILE_HINT;
+        if (comps.wants(userPrompt) && !isHeal && !b.probe) prompt += comps.TEXT;
         const t0 = Date.now();
         send({ type: 'stage', id: 'code' });
         // تبديلٌ تلقائيّ للمفتاح عند الازدحام — فقط قبل أن يبدأ البثّ (لا نكرّر نصّاً وصل المستخدم)
@@ -2691,6 +2713,37 @@ async function runBuildInner(b, ctx, send) {
                 before: review.before, after: review.after, skipped: !!review.skipped });
         }
 
+        /* ④ المختبر البصريّ: يُفتح التطبيقُ ببياناته في متصفّحٍ حقيقيّ ويُصوَّر؛ ما يظهر مكسوراً يُصلَح بجولةٍ
+           واحدة تُفتح بعدها ثانيةً، ولا تُقبل إلّا إن لم تُسِئ. (على عامل البناء وحده — لا خدمةَ عينٍ على Vercel) */
+        let eyeNote = '';
+        if (out.html && changed && !ctx.reqStart && (fresh || diff.hard) && router_.allow(0.9) && Date.now() - tStart < 900000 && eye.available()) {
+            try {
+                send({ type: 'think', text: 'أفتح التطبيق وأفحص شكله كما سيراه المستخدم' });
+                const full = geoContract.mergeData(vault.data, (geoC && geoC.data) || (geoExt && geoExt.data) || null);
+                const see = (o) => eye.look(full ? geoContract.embedGeoData(o.html, full) : o.html);
+                const seen = await see(out);
+                if (seen) {
+                    const visual = isPro || complex || bp ? await eye.judge({ shot: seen.shot, prompt: userPrompt, route: routeFor('look'), postJSON, spend: router_.spend }) : [];
+                    const w0 = eye.weigh(seen);
+                    eyeNote = `${w0}+${visual.length}`;
+                    if (w0 >= 3 || visual.length) {
+                        send({ type: 'think', text: `رأيتُ ${seen.errors.length + seen.issues.length + visual.length} ملاحظة على الشكل — أصلحها` });
+                        const base = out.files && typeof out.files === 'object' ? out.files : null;
+                        const up = routeFor(isPro || w0 >= 8 ? 'escalate' : 'edit', { eco }) || KEY;
+                        const r = await streamModel(up, eye.fixPrompt(seen, visual), base ? { files: base } : out.html, () => {}, skillsCtx, null, () => {});
+                        for (const k of Object.keys(r.usage || {})) usage[k] = (usage[k] || 0) + r.usage[k];
+                        const fx = settle(base ? applyMultiFileEdits(r.text, base, prompt) : applyEdits(r.text, out.html, prompt));
+                        if (fx && fx.html && fx.html.length > out.html.length * 0.6 && fx.mode !== 'files-noop' && !(fx.mode === 'diff' && !fx.applied)) {
+                            polishOut(fx);
+                            const again = await see(fx), w1 = again ? eye.weigh(again) : Infinity;
+                            const gateOk = !gateMan || acceptGate.inspect(fx.files || { 'index.html': fx.html }, gateMan).length <= acceptGate.inspect(base || { 'index.html': out.html }, gateMan).length;
+                            if (w1 <= w0 && gateOk) { out.html = fx.html; if (fx.files && base) out.files = fx.files; eyeNote += `→${w1}`; } else eyeNote += '→رُفض';
+                        } else eyeNote += '→بلا';
+                    }
+                }
+            } catch (e) { console.warn('engine: eye', String(e.message || e).slice(0, 200)); }
+        }
+
         // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
         send({ type: 'stage', id: 'test' });
         const issues = auditHtml(out.html);
@@ -2712,7 +2765,7 @@ async function runBuildInner(b, ctx, send) {
             mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
-            message: `${router_.report()} ${task}${diff.hard ? '!' : ''}${eco ? ' eco' : ''}${view ? ` ctx-${Math.round(view.saved / 1000)}k` : ''}${escalated ? ' esc:' + escalated : ''}${resume ? ' resumed' : ''} editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
+            message: `${router_.report()} ${task}${diff.hard ? '!' : ''}${eco ? ' eco' : ''}${view ? ` ctx-${Math.round(view.saved / 1000)}k` : ''}${escalated ? ' esc:' + escalated : ''}${resume ? ' resumed' : ''}${eyeNote ? ' eye:' + eyeNote : ''} editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null, product: !!bp || undefined });
         return;
     } catch (err) {
