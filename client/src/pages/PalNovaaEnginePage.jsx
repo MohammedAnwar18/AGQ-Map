@@ -19,6 +19,7 @@ import {
 import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
+import DeviceStage from './engine/DeviceStage';
 
 const ADMIN_RO = 'عرضٌ إداريّ للقراءة فقط — انسخه إلى حسابك لتعديله';
 
@@ -2536,8 +2537,8 @@ export default function PalNovaaEnginePage() {
               <div className="pv-body">
                 <div className={`pane ${tab === 'app' ? 'on' : ''}`}>
                   {!html && !liveDoc && (<div className="pv-empty">{busy ? <div className="ld"><div className="ring" /><span>يكتب PalNovaa تطبيقك مباشرةً… ستظهر المعاينة هنا وهي تُبنى</span></div> : <span>اكتب وصفاً وابدأ البناء لتظهر المعاينة هنا.</span>}</div>)}
-                  {(html || liveDoc) && <div className={`pv-stage dev-${device}`}><iframe ref={pvFrameRef} key={html ? pvKey : 'live'} className="pv-frame" title="preview" srcDoc={html ? previewDoc : liveDoc} sandbox="allow-scripts allow-popups allow-forms allow-modals"
-                    onLoad={() => { if (styleOpen && liveStyleRef.current) pushStyle(liveStyleRef.current); }} /></div>}
+                  {(html || liveDoc) && <DeviceStage device={device}><iframe ref={pvFrameRef} key={html ? pvKey : 'live'} className="pv-frame" title="preview" srcDoc={html ? previewDoc : liveDoc} sandbox="allow-scripts allow-popups allow-forms allow-modals"
+                    onLoad={() => { if (styleOpen && liveStyleRef.current) pushStyle(liveStyleRef.current); }} /></DeviceStage>}
                   {html && styleOpen && !busy && (
                     <StyleStudio html={html} readOnly={!!adminView} busy={busy} onPreview={pushStyle} onSave={saveStyle} onAi={styleByAi} onClose={closeStyle} />
                   )}

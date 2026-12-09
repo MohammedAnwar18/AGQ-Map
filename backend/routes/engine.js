@@ -10,6 +10,7 @@ const { optionalAuth, authenticateToken, isAdmin } = require('../middleware/auth
 const { resolveLibrary, buildLibraryInjection } = require('../dataengine/library');
 const sem = require('../dataengine/semantics');
 const designSys = require('../engine-design');
+const humain = require('../engine-humain');   // مديرُ الفنّ (HUMAIN) — اختياريّ، يتوقّف وحده عند نفاد الرصيد
 const { PutObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { r2Client } = require('../config/r2');
@@ -643,7 +644,7 @@ const SYSTEM_INSTRUCTION = [
     '• المخطّطات (Chart.js): ألوانٌ من الرموز المحلولة، شبكاتٌ خافتة جداً (--line) أو بلا شبكة، خطّ var(--font-body)، بلا حدود ثقيلة، أعمدةٌ بنصف قطر 4، تلميحٌ بسطح --surface-3، وعنوانٌ يقول الخلاصة لا اسم المقياس.',
     '• المؤشّرات والبطاقات: 3–4 مؤشّرات ذات معنى فقط — لا مؤشّرٌ قيمته ثابتة أو بديهيّة (عددُ فئاتٍ = 1، أو «المعروض» المساوي للإجماليّ قبل أيّ فلترة) ولا تكرار؛ أوّلها بطلٌ أكبر حجماً والبقيّة أهدأ. الشارات في بطاقات القوائم خافتة (خلفيّة --accent-soft أو لونُ الفئة بشفافيّة 12% ونصّه بلونها)، لا كتلٌ ممتلئة تنافس العنوان. حين تكون أسماء البيانات لاتينيّة فقط اعرضها كما هي بمحاذاةٍ صحيحة (dir=auto) ولا تكرّرها سطرين.',
     '• التخطيط للحاسوب أوّلاً (إلزاميّ): صمّم أساساً لشاشات اللابتوب والحاسوب من 1366×768 حتى 1920×1080. التطبيق يملأ نافذة المتصفّح كاملةً (height:100dvh، بلا تمرير للصفحة كلّها): ترويسةٌ مدمجة، ولوحةٌ جانبيّة ثابتة العرض var(--side-w) تتمرّر من داخلها، والخريطة/المحتوى الرئيس يملأ كلّ المساحة الباقية. استغلّ العرض: لا تكدّس الأقسام عموديّاً، ولا تحصر الواجهة في عمودٍ ضيّق في الوسط، ولا تُخفِ اللوحة الجانبيّة على الشاشات ≥1024px. اختبر ذهنيّاً على 1366×768 أوّلاً: كلّ الأدوات المهمّة ظاهرةٌ بلا تمرير للصفحة.',
-    '• الجوّال (<768px) تكييفٌ ثانويّ لا يكسر شيئاً: الخريطة تملأ الشاشة تحت الترويسة، واللوحة الجانبيّة درجٌ منزلق يطفو فوقها (position:fixed) ويُفتح بزرّ قائمة — لا تحجز لها صفّاً أو مساحةً فارغة في الشبكة — وبعد فتحه/إغلاقه نفّذ map.invalidateSize(). أهداف اللمس ≥44px على الجوّال فقط، وبلا تمرير أفقيّ.',
+    '• الجوّال (<768px) — التصميمُ للحاسوب أوّلاً، لكنّ الجوّال يجب أن يبدو تطبيقاً أصيلاً عالي الدقّة (كتطبيقات iOS/Android الاحترافيّة) لا موقعاً مضغوطاً: الخريطة تملأ 100dvh كاملةً، الترويسةُ شريطٌ عائمٌ مدمج (زوايا دائريّة، ظلّ ناعم، backdrop-filter خفيف) فوق الخريطة، واللوحةُ الجانبيّة تصير ورقةً سفليّة (bottom sheet: position:fixed; inset-inline:0; bottom:0) بزوايا علويّة 20px ومقبضٍ صغير في أعلاها، تُطوى/تُفرد بالنقر على المقبض أو السحب (درجتان على الأقلّ: مطويّة ~96px تُظهر العنوان والمؤشّر الأهمّ، ومفرودة ≤72dvh بتمريرٍ داخليّ overscroll-behavior:contain) — لا تحجز صفّاً في الشبكة، وبعد كلّ تغيّرٍ نفّذ map.invalidateSize(). أدواتُ الخريطة تبتعد عن الورقة، أهدافُ اللمس ≥44px، الحقول بخطّ 16px (يمنع تكبير iOS)، padding يحترم env(safe-area-inset-bottom/top)، النوافذ المنبثقة الطويلة تُعرض في الورقة لا فوق الخريطة، وبلا تمريرٍ أفقيّ أبداً.',
     '• الهويّة: التطبيقُ ملكُ صاحبه — اسمُه وألوانُه وشعارُه هو، لا PalNovaa. لا تكتب «PalNovaa» ولا تستعمل لونها البرتقاليّ #E07B39 في واجهة التطبيق إلّا إن طُلب صراحةً. واجهةٌ عربيّة RTL (dir="rtl" lang="ar").',
     '',
     ]),
@@ -776,9 +777,15 @@ function injectHead(html, tag) {
 const HIDDEN_FIX = '<style data-pn="hidden-fix">[hidden]:not([hidden="until-found"]){display:none!important}</style>';
 /* لمساتُ المنتج الحتميّة: أيقونةُ تبويب، رسمٌ تلقائيّ لأيقونات Lucide، وكسوةُ خريطةٍ بألوان الرموز.
    كلُّها مرّةً واحدة (data-pn) ولا تتغلّب على أنماط التطبيق نفسه. */
+const TOUCH_FIX = '<style data-pn="touch">html{-webkit-text-size-adjust:100%;text-size-adjust:100%}*{-webkit-tap-highlight-color:transparent}@media (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:max(16px,1em)}}</style>';
 function productPolish(html) {
     html = designSys.fixCarto(html);
     if (!/<head\b/i.test(html)) return html;
+    /* الجوّال كتطبيقٍ أصيل: viewport صحيح (مع viewport-fit=cover لتعمل safe-area) وحمايةٌ من تكبير iOS للحقول */
+    const vp = html.match(/<meta\b[^>]*name=["']viewport["'][^>]*>/i);
+    if (!vp) html = injectHead(html, '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">');
+    else if (!/viewport-fit/i.test(vp[0])) html = html.replace(vp[0], () => vp[0].replace(/content=(["'])([^"']*)\1/i, (m, q, c) => `content=${q}${c.replace(/[\s,]+$/, '')},viewport-fit=cover${q}`));
+    if (!html.includes('data-pn="touch"')) html = injectHead(html, TOUCH_FIX);
     if (!/<link\b[^>]*rel=["']?(?:shortcut )?icon/i.test(html)) html = injectHead(html, designSys.faviconTag(html));
     if (/lucide(?:@[\d.]+)?\/dist\/umd\/lucide/i.test(html) && !html.includes('data-pn="icons-auto"')) {
         const i = html.toLowerCase().lastIndexOf('</body>');
@@ -2276,6 +2283,11 @@ async function runBuildPipeline(b, ctx, send) {
     const userPrompt = prompt;                    // نصُّ المستخدم قبل الحقن — للمراجِع
     const brand = brandKit.validBrand(b.brand);   // هويّةٌ مستوردة من موقع (اختياريّة)
     if (brand) prompt += '\n\n' + brandKit.brandBlock(brand, { editing: !!currentHtml || !!(b.files && Object.keys(b.files || {}).length) });
+    /* عقدُ التصميم حتميٌّ ورخيص ⇒ يُحسَب مبكّراً، فيبدأ «المفهوم الإبداعيّ» (HUMAIN) فوراً
+       بالتوازي مع جلب البيانات والمخطّط — فلا يُطيل البناء. التصميمُ المرجعيّ المرفق يُلغيهما. */
+    const early = !currentHtml && !validDesign(b.design) ? (() => { try { return designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); } catch { return null; } })() : null;
+    const conceptP = early && humain.enabled('concept') ? humain.concept({ prompt: userPrompt, contractSummary: early.summary, decisions: b.decisions }).catch(() => null) : null;
+    let conceptRes = null, passRes = null;
     /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
        والكودُ الحاليّ مُخزّنٌ مؤقّتاً عنده فالكلفةُ معقولة. للـPro دائماً، ولإصلاح الأخطاء للجميع.
        إن ازدحم Claude، حلقةُ التبديل أدناه تعود لمفاتيح الكود تلقائيّاً. */
@@ -2332,11 +2344,13 @@ async function runBuildPipeline(b, ctx, send) {
             send({ type: 'stage', id: 'plan' });
             /* نظامُ التصميم حتميٌّ (engine-design): اتّجاهٌ فنّيّ + رموزٌ بتباينٍ مضمون + خطوطٌ وحركة —
                بلا نداء نموذج. التصميمُ المرجعيّ المرفق (صورة/SVG) هو الموجز حينها فلا عقد. */
-            if (!refDesign) { try { contract = designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); } catch { contract = null; } }
-            const [plan, d] = await Promise.all([
+            if (!refDesign) contract = early;
+            const [plan, d, cpt] = await Promise.all([
                 complex ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
+                conceptP || Promise.resolve(null),
             ]);
+            conceptRes = cpt;
             brief = contract ? contract.summary : d; planText = plan;
             if (plan) { prompt += '\n\n[مخطّطٌ تنفيذيّ التزِم به عند البناء:]\n' + plan; send({ type: 'think', text: plan }); }
         }
@@ -2348,6 +2362,10 @@ async function runBuildPipeline(b, ctx, send) {
         if (fresh) {
             send({ type: 'stage', id: 'design' });   // أُنجز بالتوازي أعلاه — يُعرَض هنا بترتيبه
             if (contract) { prompt += contract.text; send({ type: 'think', text: 'نظام التصميم: ' + contract.summary }); }
+            if (contract && conceptRes) {
+                prompt += '\n\n[المفهومُ الإبداعيّ من مدير الفنّ — طبّقه بدقّةٍ داخل حدود عقد التصميم (الرموز والخطوط منه لا من هنا):]\n' + conceptRes.text;
+                send({ type: 'think', text: 'مدير الفنّ — المفهوم الإبداعيّ:\n' + conceptRes.text });
+            }
             else if (brief) { prompt += '\n\n[موجزُ التصميم — التزِم به حرفيّاً:]\n' + brief; send({ type: 'think', text: brief }); }
         }
         const expanded = b.expanded === true;
@@ -2397,9 +2415,22 @@ async function runBuildPipeline(b, ctx, send) {
         /* ③ وكيلُ الجودة: أدواتٌ حتميّة تفحص دائماً (بلا توكِنز)، والمراجِعُ الخبير
            (Claude) يُستدعى حين يستحقّ: كلُّ بناءٍ جديدٍ للـPro، والمعقّدُ للجميع، وأيُّ
            ناتجٍ فيه أخطاءٌ حتميّة. لا يُفسد شيئاً: صمّامُ أمانٍ يتراجع عن أيّ جولةٍ تُسيء. */
+        const changed = !(out.mode === 'diff' && !out.applied);
+        /* ②½ مديرُ الفنّ (HUMAIN): تمريرةُ تصميمٍ بصريّة على البناء الجديد قبل المراجِع — CSS ووسومٌ عرضيّة
+           فقط، وصمّامُ أمانٍ يرفضها كاملةً إن أساءت. المراجِعُ بعدها يرى النتيجة ويصلح أيَّ أثر. */
+        if (fresh && !expanded && out.html && changed && contract && humain.enabled('pass')) {
+            const dl = (ctx.reqStart || tStart) + (ctx.reqStart ? 300000 : REVIEW_BUDGET_MS) - 25000;
+            send({ type: 'think', text: 'مدير الفنّ يصقل التصميم…' });
+            passRes = await humain.designPass({ html: out.html, prompt: userPrompt, contractSummary: contract.summary,
+                conceptText: conceptRes && conceptRes.text, deadline: dl, inspectHtml: agent.inspectHtml, auditHtml,
+                designWarnings: designSys.designWarnings, parseSearchReplace, applyOneEdit, htmlScriptsOk }).catch(() => null);
+            if (passRes && passRes.applied) {
+                out.html = passRes.html;
+                send({ type: 'think', text: 'مدير الفنّ — ' + passRes.applied + ' تحسيناتٍ بصريّة:\n' + passRes.notes.map((x) => '• ' + x).join('\n') });
+            }
+        }
         send({ type: 'stage', id: 'review' });
         let review = null;
-        const changed = !(out.mode === 'diff' && !out.applied);
         if (expanded && out.html && changed) {
             // الموسّع لا يمرّ بالمراجِع (يعدّل html لا الملفّات) — لكنّ الفحص الحتميّ يُسجَّل ويُبلَّغ دائماً
             const obsX = agent.inspectHtml(out.html, auditHtml);
@@ -2442,7 +2473,7 @@ async function runBuildPipeline(b, ctx, send) {
             mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal,
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
-            message: `editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
+            message: `editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (conceptRes || passRes ? ` humain=c${conceptRes ? 1 : 0}/p${passRes ? (passRes.skipped ? 'skip' : passRes.applied) : '-'}/v${passRes ? passRes.reverted : 0}${passRes && passRes.error ? '/e' : ''}` : '') + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null });
         return;
     } catch (err) {
@@ -3593,6 +3624,9 @@ router.get('/admin/projects', authenticateToken, isAdmin, async (req, res) => {
         return res.status(500).json({ ok: false, reason: String(err.message || 'db error'), projects: [] });
     }
 });
+
+// حالةُ مدير الفنّ (HUMAIN): مُتاح؟ موقوفٌ مؤقّتاً (رصيد/ازدحام)؟ كم نداءً وكم أنفق منذ إقلاع هذه النسخة
+router.get('/admin/humain', authenticateToken, isAdmin, (req, res) => res.json({ ok: true, ...humain.status() }));
 
 router.get('/admin/payments', authenticateToken, isAdmin, async (req, res) => {
     try {

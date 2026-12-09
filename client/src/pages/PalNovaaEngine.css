@@ -343,10 +343,21 @@
 .pne-root .pv-devices button:hover{color:var(--text)}
 .pne-root .pv-devices button.on{background:var(--accent);color:#170C04}
 .pne-root .pv-stage{position:absolute;inset:0;display:flex;justify-content:center;background:var(--surface-2);overflow:auto}
-.pne-root .pv-stage.dev-desktop .pv-frame{width:100%;height:100%}
-.pne-root .pv-stage.dev-tablet .pv-frame{width:834px;max-width:100%;height:100%;box-shadow:0 0 0 1px var(--line)}
-.pne-root .pv-stage.dev-mobile{align-items:flex-start;padding:16px 0}
-.pne-root .pv-stage.dev-mobile .pv-frame{width:390px;max-width:100%;height:calc(100% - 32px);border-radius:16px;box-shadow:0 0 0 1px var(--line-2),0 22px 55px -22px rgba(0,0,0,.65)}
+/* منصّةٌ ديناميكيّة (DeviceStage): مقاسُ الجهاز الحقيقيّ مُصغَّراً ليلائم اللوحة */
+.pne-root .pv-stage{align-items:center;overflow:hidden}
+.pne-root .pv-stage.dev-desktop{align-items:flex-start}
+.pne-root .pv-stage.dev-tablet,.pne-root .pv-stage.dev-mobile{background:radial-gradient(120% 90% at 50% 0%,var(--surface) 0%,var(--surface-2) 70%)}
+.pne-root .pv-dev{position:relative;flex:none;direction:ltr}
+.pne-root .pv-dev-inner{position:absolute;top:0;left:0;transform-origin:0 0;box-sizing:border-box}
+.pne-root .pv-dev-screen{position:relative;overflow:hidden;background:#fff}
+.pne-root .pv-dev-screen .pv-frame{display:block;width:100%;height:100%;border:0}
+.pne-root .dev-tablet .pv-dev-screen{border-radius:18px;box-shadow:0 0 0 1px var(--line-2),0 30px 70px -30px rgba(0,0,0,.55)}
+.pne-root .pv-dev-inner.phone{padding:11px;border-radius:58px;background:linear-gradient(145deg,#2b2d31,#0d0e10);box-shadow:inset 0 0 0 1.5px #44474d,0 0 0 1px rgba(0,0,0,.4),0 40px 90px -35px rgba(0,0,0,.7)}
+.pne-root .pv-dev-inner.phone .pv-dev-screen{border-radius:47px}
+.pne-root .pv-dev-inner.phone::after{content:"";position:absolute;left:50%;bottom:18px;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(0,0,0,.28);pointer-events:none;z-index:2;mix-blend-mode:multiply}
+.pne-root .pv-dev-meta{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font:500 11px/1 var(--font,inherit);color:var(--text-3,#888);background:var(--surface);border:1px solid var(--line);padding:5px 10px;border-radius:99px;pointer-events:none;font-variant-numeric:tabular-nums;opacity:.85;direction:rtl;white-space:nowrap}
+.pne-root .pv-stage.dev-desktop .pv-dev-meta{display:none}
+.pne-root .pv-stage.dev-desktop:hover .pv-dev-meta{display:block}
 .pne-root .pv-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--faint);font-size:13px;background:var(--panel);z-index:2;text-align:center;padding:24px}
 .pne-root .pv-empty .ld{display:flex;flex-direction:column;align-items:center;gap:12px}
 .pne-root .pv-empty .ld .ring{width:22px;height:22px;border-radius:50%;border:2px solid var(--line-2);border-top-color:var(--accent);animation:pneSpin .8s linear infinite}
@@ -1841,7 +1852,7 @@
   .pne-root .pane{inset:0;border:0;border-radius:0}
   .pne-root .pv-stage{background:var(--bg)}
   .pne-root .pv-stage .pv-frame{width:100% !important;height:100% !important;border-radius:0 !important;box-shadow:none !important}
-  .pne-root .pv-stage.dev-mobile{padding:0}
+  .pne-root .pv-stage.dev-native .pv-dev-screen{border-radius:0;box-shadow:none}
 
   /* الكود: شجرة الملفّات شريطٌ أفقيٌّ قابلٌ للتمرير فوق المحرّر بدل عمودٍ يأكل نصف الشاشة */
   .pne-root .vscode{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
