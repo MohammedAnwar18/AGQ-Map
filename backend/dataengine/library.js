@@ -149,15 +149,17 @@ function buildLibraryInjection(ctx) {
         L.push('  اربطها بالقطع: رقم الحوض BLOCK_NO ↔ BlockNumber في القطع (قارن كنصّ String) لعدّ القطع وللبحث والتكبير.');
     }
 
-    buildPlacesBlock(places, L);
+    buildPlacesBlock(places, L, place);
     return L.join('\n');
 }
 
 /* كتلةُ أماكن الخريطة. مفصولةٌ عن الطبقات عمداً، لأنّ حُجّيّة المصدرَين
    مختلفة: طبقاتُ GeoMOLG رسميّة، وهذه من إسهام مستخدمي بالنوفا. يجب أن
    يعرف النموذجُ الفرق فلا يُقدّم محلّاً أضافه مستخدمٌ على أنّه مرجعٌ رسميّ. */
-function buildPlacesBlock(places, L = []) {
+function buildPlacesBlock(places, L = [], place = null) {
     if (!places || !places.categories || !places.categories.length) return L;
+    // لا شيءَ منها داخل المنطقة ⇒ لا تُذكر أصلاً: التحذيرُ وحده لم يمنع عرضَ أماكن بلداتٍ أخرى
+    if (places.inPlace === 0) return L;
 
     L.push('\n\n[أماكنُ خريطة بالنوفا — مواقعُ حقيقيّةٌ من إسهام المستخدمين]');
     L.push('هذه مواقعُ نقطيّةٌ يضيفها مستخدمو بالنوفا على الخريطة الرئيسة، ويُحدَّثون باستمرار.');
@@ -174,7 +176,7 @@ function buildPlacesBlock(places, L = []) {
     /* الصدقُ الجغرافيّ: أغلبُ أماكن الخريطة اليوم في رام الله. فإن ذُكرت
        منطقةٌ أخرى وجب أن يعرف النموذجُ أنّ لا شيءَ فيها، فلا ينسب دبابيسَ
        مدينةٍ إلى مدينةٍ أخرى. */
-    const bq = places.bbox ? `&bbox=${places.bbox.map((n) => Number(n).toFixed(5)).join(',')}` : '';
+    const bq = place && place.id ? `&in=${encodeURIComponent(place.id)}` : places.bbox ? `&bbox=${places.bbox.map((n) => Number(n).toFixed(5)).join(',')}` : '';
     if (places.inPlace === 0) {
         L.push('\n⚠ لا شيءَ من هذه المواقع يقع داخل المنطقة المذكورة في الطلب — كلُّها خارجها.');
         L.push('  فلا تعرضها على أنّها مواقعُ تلك المنطقة. إمّا أن تبني على الطبقات الرسميّة أعلاه،');
@@ -191,9 +193,9 @@ function buildPlacesBlock(places, L = []) {
 
     if (places.concepts && places.concepts.length) {
         L.push('\nأو بالمفهوم بدل تعداد التصنيفات:');
-        places.concepts.forEach((c) => L.push(`  ${PLACES_API}/geojson?concept=${c.id}        (${c.label})`));
+        places.concepts.forEach((c) => L.push(`  ${PLACES_API}/geojson?concept=${c.id}${bq}        (${c.label})`));
     }
-    L.push('بارامتراتٌ أخرى: &q=<بحثٌ بالاسم>  &bbox=minLon,minLat,maxLon,maxLat  &limit=2000');
+    L.push('بارامتراتٌ أخرى: &q=<بحثٌ بالاسم>  &in=<معرّف المنطقة>  &bbox=minLon,minLat,maxLon,maxLat  &limit=2000');
 
     L.push('\nقواعدُ هذا المصدر:');
     L.push('- لا تَعِدْ بتغطيةٍ شاملة: هذه ما أضافه المستخدمون، لا سجلٌّ رسميٌّ كامل. لا تكتب «كلُّ وزارات فلسطين».');

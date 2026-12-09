@@ -25,6 +25,24 @@ const PLACES_SQL_FALLBACK = `
      WHERE is_hidden = FALSE AND latitude IS NOT NULL AND longitude IS NOT NULL`;
 
 // GET /api/shops/geojson?category=وزارة,بلدية | &concept=government | &q=…&bbox=…&limit=
+/* حدُّ منطقةٍ من مكتبة البيانات (يُحفظ ساعة) — لقصّ الأماكن به */
+const areaCache = new Map();
+async function areaOf(id) {
+    if (!/^\d{1,12}$/.test(id)) return null;
+    const c = areaCache.get(id);
+    if (c && Date.now() - c.at < 3600e3) return c.v;
+    const base = (process.env.PALNOVAA_DATA_API || 'https://data.palnovaa.com/api').replace(/\/+$/, '');
+    const r = await fetch(`${base}/data/area?in=${id}`, { signal: AbortSignal.timeout(8000) });
+    const j = r.ok ? await r.json() : null, g = j && j.geometry;
+    const polys = g && (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : null);
+    const v = polys && Array.isArray(j.bbox) ? { bbox: j.bbox.map(Number), rings: polys } : null;
+    if (areaCache.size > 300) areaCache.clear();
+    if (v) areaCache.set(id, { v, at: Date.now() });
+    return v;
+}
+const inRing = (x, y, r) => { let k = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };
+const inArea = (x, y, polys) => polys.some((p) => inRing(x, y, p[0]) && !p.slice(1).some((h) => inRing(x, y, h)));
+
 const getPlacesGeoJSON = async (req, res) => {
     try {
         const q = String(req.query.q || '').trim();
@@ -48,6 +66,13 @@ const getPlacesGeoJSON = async (req, res) => {
             if (p.length === 4 && p.every(Number.isFinite)) bbox = p;   // minLon,minLat,maxLon,maxLat
         }
 
+        /* in=<معرّف الحدّ>: داخل المضلّع الرسميّ نفسه (لا مستطيلٌ محيط يضمّ الجيران) */
+        let area = null;
+        if (req.query.in) {
+            area = await areaOf(String(req.query.in));
+            if (!area) return res.json({ ok: true, scoped: true, count: 0, features: [], note: 'منطقةٌ غير معروفة' });
+            bbox = area.bbox;
+        }
         const where = [];
         const args = [];
         if (cats.size) { args.push([...cats]); where.push(`p.category = ANY($${args.length})`); }
@@ -67,8 +92,10 @@ const getPlacesGeoJSON = async (req, res) => {
         try { rows = (await pool.query(build(PLACES_SQL), args)).rows; }
         catch { rows = (await pool.query(build(PLACES_SQL_FALLBACK), args)).rows; }
 
+        if (area) rows = rows.filter((r) => inArea(Number(r.longitude), Number(r.latitude), area.rings));
         return res.json({
             ok: true,
+            ...(area ? { scoped: true } : {}),
             count: rows.length,
             source: 'أماكن خريطة بالنوفا (إسهامُ المستخدمين)',
             features: rows.map((r) => ({

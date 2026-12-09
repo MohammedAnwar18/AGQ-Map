@@ -64,8 +64,12 @@ function cleanManifest(m) {
     }
     out.roles = (Array.isArray(m.roles) ? m.roles : []).slice(0, 6).map((r) => (typeof r === 'string' ? { id: r, label: r } : { id: String((r && r.id) || ''), label: str(r && r.label, 40) })).filter((r) => ROLE_RE.test(r.id) && !['admin', 'user', 'public', 'owner'].includes(r.id));
     out.settings = (Array.isArray(m.settings) ? m.settings : []).slice(0, 24).map(cleanField).filter(Boolean).map((f) => { delete f.private; delete f.adminOnly; return f; });
+    const geo = require('./engine-geo').cleanGeo(m.geo);
+    if (geo) out.geo = geo;
     return out;
 }
+/* وصفٌ مكانيٌّ فقط (أداةُ خريطةٍ بلا صفحاتٍ ولا حسابات) — لا قاعدةَ بياناتٍ ولا مكتبةَ موقع */
+const geoOnly = (m) => !!(m && m.geo && !m.pages.length && !m.collections.length);
 /* لا يُحفظ إلّا ما عُرّف من حقول، وبحجمٍ معقول */
 function pickFields(x, col) {
     const o = {};
@@ -89,8 +93,13 @@ function embedManifest(html, manifest) {
     // دالّةٌ في replace: النصُّ قد يحوي $& فلا يُفسَّر
     if (manifest) h = TAG_RE.test(h) ? h.replace(TAG_RE, () => tagOf(manifest)) : h.replace(/<head\b[^>]*>/i, (s) => `${s}\n${tagOf(manifest)}`);
     if (!TAG_RE.test(h)) return h;
-    h = h.replace(/[ \t]*<script\b[^>]*src=["']https:\/\/(?:www\.)?palnovaa\.com\/pn-(?:auth|app)\.js["'][^>]*>\s*<\/script>\s*\n?/gi, '');
-    return h.replace(TAG_RE, (s) => `${s}\n${SDK}`);
+    const man = manifest || extractManifest(h);
+    h = h.replace(/[ \t]*<script\b[^>]*src=["']https:\/\/(?:www\.)?palnovaa\.com\/pn-(?:auth|app|geo)\.js["'][^>]*>\s*<\/script>\s*\n?/gi, '');
+    const tags = [];
+    if (man && man.geo && !/leaflet(?:\.min)?\.js/i.test(h)) tags.push('<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">', '<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" crossorigin="anonymous"></script>');
+    if (!geoOnly(man)) tags.push(SDK);
+    if (man && man.geo) tags.push('<script src="https://palnovaa.com/pn-geo.js"></script>');
+    return h.replace(TAG_RE, (s) => `${s}\n${tags.join('\n')}`);
 }
 /* ينظّف ما قد يخترعه الكاتب رغم المنع — حتميّاً: قيمُ التواصل المكتوبة داخل خاناتِ الإعدادات
    التي لم يملأها صاحبُ الموقع بعد (data-pn-text)، وعدّاداتُ الإنجاز البديلة ${n || '24'} */
@@ -98,12 +107,14 @@ function scrubFakes(code, manifest) {
     const empty = new Set((manifest.settings || []).filter((f) => f.default === undefined).map((f) => f.name));
     return String(code || '')
         .replace(/(<(\w+)\b[^<>]*\bdata-pn-text=["'](\w+)["'][^<>]*>)[^<`]{1,240}(<\/\2>)/g, (s, open, tag, name, close) => (empty.has(name) ? open + close : s))
+        // قيمةٌ بديلة في الشرط: x ? fmt(x) : "3,200"
+        .replace(/(\?[^:;\n?]{1,90}:\s*)(["'])\d{1,3}(?:[,٬]\d{3})+\2/g, (s, a, q) => a + q + '—' + q)
         .replace(/(\$\{[^{}`]*?)(\|\||\?\?)\s*(['"])[+]?[1-9][\d,.]*\s*[%+]?\3\s*\}(?=\s*<\/)/g, (s, a) => a + '|| 0}');
 }
 /* عند النشر: اسمُ التطبيق (للدومينات الخاصّة) + base كي تعمل الروابطُ العميقة /services/5 */
 function publishInject(slug, html) {
     const h = String(html || '');
-    if (!/palnovaa\.com\/pn-(auth|app)\.js/.test(h)) return h;
+    if (!/palnovaa\.com\/pn-(auth|app)\.js/.test(h)) return h;   // الوصفُ المكانيّ وحده لا يحتاجها
     const base = TAG_RE.test(h) ? "if(location.origin!=='null'&&location.pathname.indexOf('/apps/')!==0){var b=document.createElement('base');b.href='/';document.head.appendChild(b)}" : '';
     return h.replace(/<head\b[^>]*>/i, (s) => `${s}<script>window.__PN_APP=${JSON.stringify(slug)};${base}</script>`);
 }
@@ -125,7 +136,7 @@ const newId = () => Date.now().toString(36) + require('crypto').randomBytes(5).t
 /* يُستدعى عند كلّ حفظٍ/نشر: الوصفُ الجديد يصير قواعدَ الخادم، والبذورُ تُزرع مرّةً واحدة لكلّ مجموعة */
 async function syncApp(slug, html) {
     const m = extractManifest(html);
-    if (!m) return null;
+    if (!m || geoOnly(m)) return null;
     await ensure();
     const r = await pool.query(`INSERT INTO app_configs (slug, manifest) VALUES ($1,$2)
         ON CONFLICT (slug) DO UPDATE SET manifest=$2, updated_at=now() RETURNING seeded`, [slug, JSON.stringify(m)]);
@@ -153,4 +164,4 @@ function sitemap(slug, m) {
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `  <url><loc>https://${slug}.palnovaa.com${p}</loc></url>`).join('\n')}\n</urlset>\n`;
 }
 
-module.exports = { cleanManifest, extractManifest, embedManifest, scrubFakes, publishInject, syncApp, getConfig, ensure, newId, pickFields, sitemap, SAFE };
+module.exports = { cleanManifest, extractManifest, embedManifest, geoOnly, scrubFakes, publishInject, syncApp, getConfig, ensure, newId, pickFields, sitemap, SAFE };

@@ -22,6 +22,7 @@ import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
 import DeviceStage from './engine/DeviceStage';
+import { runProbe, PROBE_PROMPT } from './engine/acceptance';
 import { VoiceTab, VoicePanel } from './engine/VoiceAgent';
 
 const ADMIN_RO = 'عرضٌ إداريّ للقراءة فقط — انسخه إلى حسابك لتعديله';
@@ -392,6 +393,27 @@ export default function PalNovaaEnginePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [iframeErr, busy]);
 
+  /* فحصُ القبول بعد كلّ بناء: نفتح صفحات التطبيق في إطارٍ خفيّ، وما اختلّ (خريطةٌ بلا حجم، صفحةٌ لا تُفتح…)
+     يُصلَح تلقائيّاً ومجّاناً — محاولةً واحدة لكلّ طلب */
+  const [probeBad, setProbeBad] = useState(null);
+  const probeRun = useRef(0);
+  const probeTried = useRef(false);
+  const acceptance = async (doc) => {
+    const my = ++probeRun.current;
+    const r = await runProbe(doc).catch(() => null);
+    if (my !== probeRun.current || !r || !r.issues.length) return;
+    setProbeBad({ html: doc, issues: r.issues });
+  };
+  useEffect(() => {
+    if (!probeBad || busy) return;
+    const { issues, html: doc } = probeBad; setProbeBad(null);
+    if (doc !== html || probeTried.current || adminRef.current) return;   // تغيّر التطبيق أثناء الفحص
+    probeTried.current = true;
+    showToast('فحصتُ الصفحات ووجدتُ خللاً — أُصلحه تلقائيّاً…');
+    runBuild(PROBE_PROMPT, true, issues);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [probeBad, busy]);
+
   useEffect(() => () => { clearTimeout(timerRef.current); clearTimeout(toastTimer.current); }, []);
 
   /* تمرير عرض الكود لأسفل أثناء الكتابة الحيّة (إحساس IDE) */
@@ -710,6 +732,7 @@ export default function PalNovaaEnginePage() {
     const isDiff = d.mode === 'diff' || d.mode === 'files-diff';
     // مشروعٌ لم يُحفظ بعد ⇒ يُحفظ ويُنشر فور ظهور المعاينة (المحفوظُ يتولّاه autosave)
     if (!diffFailed && !adminRef.current) autoPubRef.current = true;
+    if (!diffFailed && !adminRef.current && d.html) acceptance(d.html);
     setMessages((m) => [...m, {
       id: `n${bId}`, role: 'ai', kind: 'note',
       text: diffFailed
@@ -862,7 +885,8 @@ export default function PalNovaaEnginePage() {
   const [brand, setBrand] = useState(null);
   const [brandOpen, setBrandOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);   // المساعد الصوتيّ — يكتب الوصف في الصندوق فقط
-  const runBuild = async (rawText, isEdit) => {
+  const runBuild = async (rawText, isEdit, probeIssues) => {
+    probeRun.current++; if (rawText !== PROBE_PROMPT) probeTried.current = false;
     if (busy || !rawText.trim()) return;
     setBusy(true); setView('workspace'); setIframeErr(''); setLivePin(null); stickRef.current = true;
     if (!isEdit) setTitle(rawText.trim().slice(0, 48));
@@ -878,7 +902,7 @@ export default function PalNovaaEnginePage() {
     let decisions = [];
     let agentPlan = null, isProductApp;
     if (!isEdit) adminCred.current = null;
-    const isHealMsg = /^التطبيق يُصدر خطأ JavaScript/.test(rawText);
+    const isHealMsg = rawText === PROBE_PROMPT || /^التطبيق يُصدر خطأ JavaScript/.test(rawText);
     const askPhase = async (qId, payload, head, loadText) => {
       setMessages((m) => [...m, { id: qId, role: 'ai', kind: 'ask', state: 'loading', head, loadText }]);
       const d = await jpost('/engine/agent/ask', payload).catch(() => null);
@@ -929,7 +953,7 @@ export default function PalNovaaEnginePage() {
 
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
-    const body = { prompt: withContext(rawText), currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined, product: isProductApp };
+    const body = { prompt: rawText === PROBE_PROMPT ? rawText : withContext(rawText), probe: probeIssues, currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined, product: isProductApp };
     // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
     jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
       .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })

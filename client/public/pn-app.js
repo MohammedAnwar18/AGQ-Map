@@ -376,6 +376,8 @@
     var u = a.getAttribute('href');
     if (u[0] === '#') { e.preventDefault(); var t = u.length > 1 && D.getElementById(u.slice(1)); if (t) t.scrollIntoView({ behavior: 'smooth' }); return; }
     if (u[0] !== '/' || u[1] === '/' || /^\/(media|api)\/|\.[a-z0-9]{2,5}$/i.test(u.split(/[?#]/)[0])) return;
+    // تطبيقٌ له موجِّهُه الخاصّ (لا صفحاتَ مسجَّلةً عندنا): نترك النقرةَ له — التقاطُها يغيّر الرابط فتبدو الصفحةُ مفتوحةً ولا تُفتح
+    var pth = norm(u.split(/[?#]/)[0]); if (!routes.length && !(ACCOUNTS && (BUILTIN[pth] || /^\/admin(\/|$)/.test(pth)))) return;
     e.preventDefault(); go(u);
   });
   w.addEventListener('popstate', function () { if (PREVIEW || !started) return; cur = norm(w.location.pathname); qs = w.location.search; show('keep'); var y = scrolls[cur]; setTimeout(function () { w.scrollTo(0, y || 0); }, 30); });

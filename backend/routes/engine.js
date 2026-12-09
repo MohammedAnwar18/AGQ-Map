@@ -8,6 +8,8 @@ const vm = require('vm');
 const pool = require('../config/database');
 const { optionalAuth, authenticateToken, isAdmin } = require('../middleware/auth');
 const { resolveLibrary, buildLibraryInjection } = require('../dataengine/library');
+const geoContract = require('../engine-geo');
+const acceptGate = require('../engine-gate');
 const govs = require('../dataengine/govs');
 const sem = require('../dataengine/semantics');
 const designSys = require('../engine-design');
@@ -513,7 +515,8 @@ const CREDITS = {
     pro: { projects: intEnv('PALNOVAA_PRO_PROJECTS', 5), edits: intEnv('PALNOVAA_PRO_EDITS', 16) },
     topup: { edits: intEnv('PALNOVAA_TOPUP_EDITS', 5), ils: Number(process.env.PALNOVAA_TOPUP_ILS || 7), maxPacks: 4 },
 };
-const HEAL_RE = /^التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "[\s\S]{0,700}"\. أصلح السبب الجذريّ وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء\.$/;
+// الصيغتان كما تكتبهما الواجهة حرفيّاً (القديمة والحاليّة) — أيُّ نصٍّ آخر تعديلٌ عاديّ
+const HEAL_RE = /^التطبيق يُصدر خطأ JavaScript أثناء التشغيل: "[\s\S]{0,700}"\. أصلح السبب الجذريّ (?:وأعِد إخراج المستند كاملاً وهو يعمل بلا أخطاء|بأقلّ تعديلٍ دقيقٍ ممكن \(حدِّد الموضع المكسور في الملفّ المعنيّ وأصلحه\)، وأبقِ بقيّة التطبيق كما هو)\.$/;
 const HEAL_FREE_PER_DAY = 12;
 const healUse = new Map();   // ident → { day, n }
 function buildKind(b) {
@@ -521,7 +524,7 @@ function buildKind(b) {
     const hasHtml = typeof b?.currentHtml === 'string' && b.currentHtml.trim().length > 0;
     const hasFiles = b?.files && typeof b.files === 'object' && !Array.isArray(b.files) && Object.keys(b.files).length > 0;
     const edit = hasHtml || hasFiles;
-    if (edit && HEAL_RE.test(prompt)) return 'heal';
+    if (edit && (HEAL_RE.test(prompt) || (prompt === acceptGate.PROBE_PROMPT && acceptGate.probeText(b.probe)))) return 'heal';
     return edit ? 'edit' : 'project';
 }
 function healAllowed(ident) {
@@ -774,6 +777,9 @@ const LEAFLET_GUARD = `<script data-pn="leaflet-guard" data-v="${LEAFLET_GUARD_V
 // مساراتُ CDN يخطئها المولِّد مراراً (404 ← المكتبة لا تُحمَّل والتطبيق يتعطّل بصمت)
 function fixCdnPaths(s) {
     if (typeof s !== 'string' || !s) return s;
+    s = s.replace(/<script\b[^>]*html2canvas[^>]*>/gi, (t) => t.replace(/\s+integrity=(["'])[^"']*\1/i, ''));
+    // html2canvas يفشل مع ألوان color()/color-mix — بديلُه المتوافق حرفيّاً (نفس الواجهة)
+    s = s.replace(/https:\/\/[^"'\s]*html2canvas(?:\.min)?\.js/g, (u) => (/html2canvas-pro/.test(u) ? u : 'https://cdn.jsdelivr.net/npm/html2canvas-pro@1.5.11/dist/html2canvas-pro.min.js'));
     return s.replace(/cdnjs\.cloudflare\.com\/ajax\/libs\/(?:turf|Turf|turf\.js)\/(\d)/g, 'cdnjs.cloudflare.com/ajax/libs/Turf.js/$1');
 }
 function plainSatText(s) {
@@ -1701,6 +1707,7 @@ const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات و
  2) الجهة: فلسطينيّ أم إسرائيليّ؟ «التجمّعات/البلدات/القرى» = فلسطينيّة. «المستوطنات/البؤر/الحواجز/الجدار» = إسرائيليّة. لا تخلط جهةً بأخرى أبداً.
  3) النطاق: «بلدة/مدينة/قرية X» أو اسمُ بلدةٍ وحده ⇒ level=lgu (حدود الهيئة المحليّة). «محافظة X» ⇒ level=governorate (حدود المحافظة كاملةً، لا المدينة). «الضفة» ⇒ westbank. حدودُ المكان المطلوب تُجلَب تلقائيّاً — لا تسأل عنها.
  4) الطبقات: اختر من الكتالوج المرفق بـslug حرفيّاً ما يطابق الموضوعَ والجهةَ معاً (اقرأ الموضوع والملاحظة في كلّ سطر، لا الـslug). طبقةُ موضوعٍ آخر لا تُختار ولو تشابه الاسم (محطات الكهرباء ليست مستوطنات). «مناطق أ/ب/ج» تقسيمُ صلاحيات لا حدود بلدة — فقط إن ذُكرت صراحةً. «التجمّعات في محافظة» ⇒ طبقة حدود البلدات (مضلّعات بأسمائها).
+    «كلّ الداتا/البيانات في بلدة X» أو «بوّابة مكانيّة لـX» ⇒ اختر كلّ طبقات المعالم المفيدة لبلدةٍ (مدارس، مساجد، مرافق، آثار، أحواض، قطع، طرق، ينابيع، آبار، استخدامات أراضٍ…) — يُفحص آليّاً ما له معالمُ داخلها.
  5) الناقص: ما طُلب ولا يوجد في المكتبة يُكتب في missing بصدق (مثل: المستوطنات الكبرى غير متوفّرة، المتوفّر البؤر فقط) — لا تستبدله بطبقةٍ أخرى بصمت.
 
 (ب) الأسئلة:
@@ -1713,7 +1720,7 @@ const AGENT_ASK_SYS = `أنت «وكيل» محرّك بناء تطبيقات و
  2) الدخول والحسابات — فقط إن اقتضى الطلب مستخدمين/حسابات/تسجيلاً/إدارةً/حجوزات/إضافةَ محتوى من الزوّار. الخيارات تحديداً: «حساباتٌ خاصّة بالتطبيق (بريد وكلمة مرور) بواجهةٍ تحمل اسم تطبيقك» (الموصى به) · «الدخول بحساب PalNovaa» · «بلا تسجيل دخول». ثمّ حقولُ التسجيل multi والصلاحيّات إن لزم.
  3) اسمُ التطبيق كما يظهر في الترويسة (text مع 2–3 اقتراحات).
  4) الميزات الأساسيّة multi الملائمة للطلب فقط (بحث، فلترة، إحصاءات، جداول، تصدير CSV/PDF، طباعة، قياس…).
-- product=true حين يكون الطلبُ موقعاً أو نظاماً أو خدمةً لها مستخدمون أو محتوىً يُدار (متجر، حجوزات، عيادة، دليل، بلاغات، منصّة…) ⇒ سيُبنى بصفحاتٍ متعدّدة وحساباتٍ ولوحة إدارة؛ وfalse لأداة خريطةٍ أو تحليلٍ واحدة. عند true اجعل من الأسئلة: الصفحات المطلوبة (multi بأسمائها المناسبة لهذا النشاط، ومعظمها مقترح)، واسم المشروع كما يظهر للزوّار، ومن يستطيع التسجيل وماذا يفعل. لا تسأل عن حساب المدير (بريدُه وكلمةُ مروره) — يُسأل عنه آليّاً بعد أسئلتك في نافذةٍ آمنة.
+- product=true حين يكون الطلبُ موقعاً أو نظاماً أو خدمةً لها مستخدمون أو محتوىً يُدار (متجر، حجوزات، عيادة، دليل، بلاغات، منصّة…) ⇒ سيُبنى بصفحاتٍ متعدّدة وحساباتٍ ولوحة إدارة؛ وfalse لأداة خريطةٍ أو تحليلٍ واحدة. عند true اجعل من الأسئلة: الصفحات المطلوبة (multi بأسمائها المناسبة لهذا النشاط، ومعظمها مقترح)، واسم المشروع كما يظهر للزوّار، ومن يستطيع التسجيل وماذا يفعل. لا تقترح صفحةً ولا ميزةً لا بيانات لها: كلُّ صفحةٍ مقترحة تستند إلى طبقةٍ اخترتَها في plan.layers أو محتوىً يُدخله المدير والعملاء. لا تسأل عن حساب المدير (بريدُه وكلمةُ مروره) — يُسأل عنه آليّاً بعد أسئلتك في نافذةٍ آمنة.
 - الخيارات بأسماءٍ عربيّة واضحة، لا slug. التسميات ≤ 60 حرفاً والتوضيحات ≤ 90.`;
 
 const AGENT_DESIGN_SYS = `أنت مديرُ تصميمٍ لتطبيقات ويب جغرافيّة احترافيّة (للحاسوب أوّلاً: 1366–1920px). المضمونُ حُسم، والآن تسأل صاحب التطبيق عن قرارات الشكل قبل كتابة الكود، كي لا يُعاد التصميم بعده.
@@ -1943,7 +1950,7 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
     }
     if (!layers.length && !place) return null;
     const places = await require('../dataengine/library').resolveMapPlaces(rawPrompt, null).catch(() => null);
-    return { layers, place, places, plan: { ...plan, level } };
+    return { layers, place, places, plan: { ...plan, level }, catalog: cat };
 }
 /* كتلةُ الدقّة: ما فهمه الوكيل نصّاً صريحاً يُلزِم البنّاء — المكانُ ومستواه، والجهة، والناقص */
 function precisionBlock(lib) {
@@ -2355,6 +2362,7 @@ async function runBuildPipeline(b, ctx, send) {
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const decTxt = decisionsBlock(b.decisions);
     if (prompt && decTxt) prompt += decTxt;
+    if (prompt === acceptGate.PROBE_PROMPT) prompt = acceptGate.probeText(b.probe) || prompt;
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');
     const KEY_FAST = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('plan'));
@@ -2396,6 +2404,7 @@ async function runBuildPipeline(b, ctx, send) {
            «أضِف حدود البيرة» يأتي على مشروعٍ قائم، وبلا هذا السياق لا يعرف
            النموذج أنّ طبقة الحدود موجودةٌ أصلاً فيرتجل شكلاً تقريبيّاً.
            والكلفة صفرٌ حين لا تطابُق — resolveLibrary تُعيد null فلا يُحقَن شيء. */
+        let geoC = null;
         {
             /* خطّةُ الوكيل (فهمٌ بالمعنى قبل الجلب) أدقّ من المطابقة اللفظيّة — والمطابقةُ احتياطٌ حين لا خطّة */
             const ap = cleanAgentPlan(b.agentPlan);
@@ -2404,8 +2413,14 @@ async function runBuildPipeline(b, ctx, send) {
             /* موقعُ خدماتٍ بلا ذكرٍ لبياناتٍ مكانيّة: المطابقةُ اللفظيّة تُقحم طبقاتٍ لا صلة لها
                («كهرباء» ⇒ محطّات تحويل) — فلا تُستعمل إلّا إن طلب خريطةَ بياناتٍ صراحةً */
             else if (!(b.expanded === true && (b.product === true || product.hasManifest(b) || (!currentHtml && b.product !== false && product.isProduct(userPrompt)))) || /طبق[ةهات]|حدود|قطع الأراضي|أحواض|مستوطن|محافظات|بيانات مكاني|GIS|layer/i.test(userPrompt)) lib = await resolveLibrary(prompt);
+            /* العقدُ المكانيّ (بناءٌ جديد): الطبقاتُ تُجلب وتُفحص داخل النطاق الآن، وترسمها pn-geo حتميّاً */
+            if (lib && !currentHtml && !(b.files && Object.keys(b.files).length)) {
+                const cat = lib.catalog || catalogFor(await pnCatalog(require('../dataengine/library').DATA_API).catch(() => []), lib.place && lib.place.id);
+                geoC = await geoContract.build(lib, { prompt: userPrompt, catalog: cat }).catch((e) => { console.warn('engine: geo', e.message); return null; });
+            }
             if (lib) {
-                prompt += buildLibraryInjection(lib);
+                prompt += geoC ? geoC.text : buildLibraryInjection(lib);
+                if (geoC) lib = { ...lib, layers: geoC.layers.map((l) => ({ slug: l.id, name: l.name, count: l.count })) };
                 send({ type: 'library', place: lib.place ? lib.place.name : null,
                     layers: (lib.layers || []).map((l) => ({ slug: l.slug, name: l.name, count: l.count })) });
             }
@@ -2431,9 +2446,10 @@ async function runBuildPipeline(b, ctx, send) {
             const [plan, d, bpr] = await Promise.all([
                 complex && !wantProduct ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
-                wantProduct ? product.blueprint((sys, usr) => quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000), userPrompt).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
+                wantProduct ? product.blueprint((sys, usr) => quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000), userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0]).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
             ]);
             bp = bpr;
+            if (bp && geoC) bp.manifest.geo = geoContract.cleanGeo(geoC.geo);
             if (bp) { prompt += product.promptOf(bp); send({ type: 'think', text: `الموقع: ${bp.manifest.pages.map((p) => p.title).join(' · ')}\nالإدارة: ${bp.manifest.collections.map((c) => c.label).join(' · ')}` }); }
             brief = contract ? contract.summary : d; planText = plan;
             if (plan) { prompt += '\n\n[مخطّطٌ تنفيذيّ التزِم به عند البناء:]\n' + plan; send({ type: 'think', text: plan }); }
@@ -2441,9 +2457,12 @@ async function runBuildPipeline(b, ctx, send) {
         send({ type: 'stage', id: 'skills' });
         const design = refDesign;
         const productOn = !!bp || (!fresh && product.hasManifest(b));
+        const curMan = fresh ? null : product.manifestOf(b);
+        // الوصفُ الذي سيُضمَّن: الموقعُ الكامل، أو العقدُ المكانيّ وحده لأداة خريطة
+        const newMan = bp ? bp.manifest : geoC ? appKit.cleanManifest({ accounts: false, signup: false, pages: [], geo: geoC.geo }) : null;
         // مكتبةُ المنتج تغطّي الحسابات والصفحات — مهارتاها القديمتان تتعارضان معها
         const skillIds = detectSkills(productOn ? userPrompt : prompt).filter((s) => !productOn || !['auth', 'multipage', 'serverFunctions'].includes(s));
-        const skillsCtx = buildSkillsContext(skillIds) + (productOn ? product.RULES : '');
+        const skillsCtx = buildSkillsContext(skillIds) + (productOn ? product.RULES : '') + (curMan && curMan.geo ? geoContract.RULES + '\nطبقاتُ هذا التطبيق: ' + curMan.geo.layers.map((l) => `${l.id} (${l.name})`).join('، ') + '. لإضافة طبقةٍ من المكتبة: g.addLayer({id,name,url,color}).' : '');
         send({ type: 'skills', ids: skillIds });
         if (fresh) {
             send({ type: 'stage', id: 'design' });   // أُنجز بالتوازي أعلاه — يُعرَض هنا بترتيبه
@@ -2485,16 +2504,42 @@ async function runBuildPipeline(b, ctx, send) {
           ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
           : (curHtml ? applyEdits(text, curHtml, prompt) : parseGenerated(text, prompt));
         syncExpanded(out, b.files, editingExpanded);
-        if (bp && out.html) {
-            out.html = appKit.embedManifest(out.html, bp.manifest);
-            if (out.files && out.files['index.html']) out.files['index.html'] = appKit.embedManifest(out.files['index.html'], bp.manifest);
-        }
-        if (productOn && out.html) {
-            const man = (bp && bp.manifest) || appKit.extractManifest((out.files && out.files['index.html']) || out.html);
-            if (man) {
-                out.html = appKit.scrubFakes(out.html, man);
-                for (const f of Object.keys(out.files || {})) if (/\.(html|js)$/i.test(f) && typeof out.files[f] === 'string') out.files[f] = appKit.scrubFakes(out.files[f], man);
+        /* تثبيتُ الوصف والتنظيف — يُعاد بعد كلّ جولة إصلاح */
+        const settle = (o) => {
+            if (!o || !o.html) return o;
+            const man = newMan || appKit.extractManifest((o.files && o.files['index.html']) || o.html);
+            if (newMan || (man && editingExpanded)) {
+                o.html = appKit.embedManifest(o.html, newMan);
+                if (o.files && o.files['index.html']) o.files['index.html'] = appKit.embedManifest(o.files['index.html'], newMan);
             }
+            if (man) {
+                o.html = appKit.scrubFakes(o.html, man);
+                for (const f of Object.keys(o.files || {})) if (/\.(html|js)$/i.test(f) && typeof o.files[f] === 'string') o.files[f] = appKit.scrubFakes(o.files[f], man);
+            }
+            return o;
+        };
+        settle(out);
+        /* ②½ بوّابةُ القبول: الكودُ يُفحص ضدّ عقده (صفحات، موجِّه، خريطة، نطاق، بيانات مخترعة)، والمخالفُ
+           يُصلَح بجولةٍ مركّزة (≤2). لا تُقبل جولةٌ لم تُنقص المخالفات، فلا تُفسد تطبيقاً سليماً. */
+        const gateMan = out.html ? newMan || appKit.extractManifest((out.files && out.files['index.html']) || out.html) : null;
+        if (gateMan && !(out.mode === 'files-noop')) {
+            const filesOf = (o) => (o.files && typeof o.files === 'object' ? o.files : { 'index.html': o.html });
+            const limit = (ctx.reqStart || tStart) + (ctx.reqStart ? 300000 : 720000);
+            let bad = acceptGate.inspect(filesOf(out), gateMan); const first = bad.map((x) => x.code);
+            for (let round = 0; bad.length && round < 2 && Date.now() < limit - 110000; round++) {
+                send({ type: 'think', text: `فحص القبول: ${bad.length} ملاحظة — أصلحها قبل التسليم` });
+                try {
+                    const base = filesOf(out), multi = !!out.files;
+                    const r = await streamModel(KEY, acceptGate.fixPrompt(bad) + (geoC ? geoC.text : ''), multi ? { files: base } : out.html, () => {}, skillsCtx, null, () => {});
+                    for (const k of Object.keys(r.usage || {})) usage[k] = (usage[k] || 0) + r.usage[k];
+                    const fx = settle(multi ? (applyMultiFileEdits(r.text, base, prompt) || parseMultiFile(r.text, prompt)) : applyEdits(r.text, out.html, prompt));
+                    if (!fx || !fx.html || fx.html.length < out.html.length * 0.35) break;
+                    const left = acceptGate.inspect(filesOf(fx), gateMan), w = (l) => l.reduce((s, x) => s + (x.code === 'syntax' ? 20 : ['router', 'pages', 'map'].includes(x.code) ? 5 : 1), 0);
+                    if (w(left) >= w(bad)) break;
+                    if (fx.files) out.files = fx.files; out.html = fx.html; bad = left;
+                } catch (e) { console.warn('engine: gate', e.message); break; }
+            }
+            if (first.length) await insight.record({ kind: 'gate', ok: !bad.length, ident, model: MODEL_NAME, slug: b.slug, expanded, message: `قبل: ${first.join(',')} · بعد: ${bad.map((x) => x.code).join(',') || 'سليم'}` }).catch(() => {});
         }
         if (!out.html || out.html.length < 60) {
             await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
@@ -2660,6 +2705,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             decisions: cleanDecisions(b.decisions) || undefined,
             agentPlan: cleanAgentPlan(b.agentPlan) || undefined,
             product: typeof b.product === 'boolean' ? b.product : undefined,
+            probe: Array.isArray(b.probe) ? b.probe.slice(0, 10).map((x) => ({ code: String((x && x.code) || '').slice(0, 20), path: String((x && x.path) || '').slice(0, 60) })) : undefined,
         };
         if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
         const id = await jobs.create({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, payload });
