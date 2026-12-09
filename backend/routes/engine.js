@@ -2377,6 +2377,7 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
    ctx: { ident, metered, acct, reqIdent? } */
 async function runBuildPipeline(b, ctx, send) {
     const tStart = Date.now();
+    const vault = geoContract.splitGeoData(b); b = vault.b;   // البياناتُ المخبوزة لا تمرّ بالنموذج
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const decTxt = decisionsBlock(b.decisions);
     if (prompt && decTxt) prompt += decTxt;
@@ -2623,9 +2624,8 @@ async function runBuildPipeline(b, ctx, send) {
         /* ② خبزُ البيانات: تُحقَن البياناتُ الحقيقيّة (GeoJSON مقصوصٌ بالحدّ) في المستند آخراً —
            بعد الفحص والمراجعة، فلا تمرّ بالنموذج ولا تُكلِّف توكِنز. بعد النشر: لا جلبَ ولا شبكة. */
         const bakeData = (geoC && geoC.data) || (geoExt && geoExt.data) || null;
+        geoContract.bakeInto(out, geoContract.mergeData(vault.data, bakeData));
         if (bakeData && out.html) {
-            out.html = geoContract.embedGeoData(out.html, bakeData);
-            if (out.files && typeof out.files['index.html'] === 'string') out.files['index.html'] = geoContract.embedGeoData(out.files['index.html'], bakeData);
             send({ type: 'think', text: `خُبزت البيانات في التطبيق: ${(geoC ? geoC.baked : (geoExt ? geoExt.add.map((a) => a.id) : [])).length} طبقة (لا جلبَ بعد النشر)` });
         }
         send({ type: 'stage', id: 'preview' });
@@ -2716,7 +2716,7 @@ const jobs = require('../services/engineJobs');
 
 router.post('/jobs', optionalAuth, async (req, res) => {
     try {
-        const b = req.body || {};
+        const vault = geoContract.splitGeoData(req.body || {}), b = vault.b;
         const prompt = (b.prompt || '').toString().trim();
         if (!prompt) return res.json({ ok: false, reason: 'empty prompt' });
         if (!(USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code'))) return res.json({ ok: false, reason: 'missing_key' });
@@ -2746,6 +2746,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             probe: Array.isArray(b.probe) ? b.probe.slice(0, 10).map((x) => ({ code: String((x && x.code) || '').slice(0, 20), path: String((x && x.path) || '').slice(0, 60) })) : undefined,
         };
         if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
+        if (vault.data) payload.geoVault = vault.data;   // حدُّ الحجم على الكود وحده
         const id = await jobs.create({ ident, plan: acct?.plan === 'pro' ? 'pro' : 'free', admin: !metered, payload });
         return res.json({ ok: true, mode: 'job', id });
     } catch (e) {
@@ -2807,7 +2808,7 @@ router.post('/jobs/:id/cancel', optionalAuth, async (req, res) => {
 /* ============================ التوليد ============================ */
 // POST /api/engine/generate  { prompt, currentHtml?, key?, datasets?, origin? }
 router.post('/generate', optionalAuth, async (req, res) => {
-    const b = req.body || {};
+    const vault = geoContract.splitGeoData(req.body || {}), b = vault.b;
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     if (!prompt) return res.status(400).json({ ok: false, reason: 'empty prompt' });
@@ -2879,6 +2880,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
             syncExpanded(out, b.files, editingExpanded);
             if (!out.html || out.html.length < 60) { lastErr = 'no_html'; continue; }
             polishOut(out);
+            geoContract.bakeInto(out, vault.data);
             let balance = null;
             if (metered && acct) { const c = costMicro(usage); await addCost(ident, c); acct.used_micro = (acct.used_micro || 0) + c; await chargeCredit(ident, acct, b); balance = balanceOf(acct); }
             await recordUsage(ident, usage);

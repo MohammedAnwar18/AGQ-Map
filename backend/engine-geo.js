@@ -17,7 +17,11 @@ const SKIP = /^(objectid|globalid|shape|se_anno|created_|last_edited_|editor|lay
 const MAX_LAYERS = 18;
 /* «كلّ البيانات»: من GeoMOLG المباشر ما يفيد بلدةً فعلاً (لا مئةٌ وثلاثون طبقةً وطنيّة) */
 const LIVE_ALL = /^(buildings_02_0|roads_03_0|urbanmasterplans_approved_03_4|stateland_02_1|geographicnames_03_0|settlements_02_[39]|parcelsregistered_11_0|contourlines_02_2|quartersregistered_0)$/;
-const INLINE_MAX = 7500000;   // سقفُ البيانات المخبوزة في المستند (حرف). ما تجاوزه يبقى رابطاً احتياطيّاً
+/* سقفُ البيانات المخبوزة (بايت). Vercel يرفض أيّ طلبٍ فوق 4.5MB، والمشروعُ متعدّدُ الملفّات يُحفظ
+   مرّتين (html + files) — ففوق هذا لا يُحفظ التطبيق. ما تجاوزه يبقى رابطاً احتياطيّاً. */
+const INLINE_MAX = 1700000;
+/* ستُّ منازل ≈ 11سم: أدقّ من مصدر البيانات وأصغرُ حجماً */
+const round6 = (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e6) / 1e6 : v);
 /* حقولٌ تُحذف من المعالم المخبوزة: كبيرةٌ أو لا تُعرض */
 const DROP_PROP = /^(shape|se_anno|globalid|created_|last_edited_|editor|objectid|fid|gid)$|_image_name|^se_|^st_/i;
 /* «جيب كلّ الداتا» وبوّاباتُ المكان ⇒ كلُّ ما في المكتبة ممّا يقع داخل المكان فعلاً */
@@ -111,9 +115,9 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
     const baked = [];
     for (const l of [...layers].sort((a, b) => (b.on - a.on) || ((a.features ? a.features.length : 1e9) - (b.features ? b.features.length : 1e9)))) {
         if (!l.features || !l.features.length) continue;
-        const fc = JSON.stringify({ type: 'FeatureCollection', features: l.features });
-        if (size + fc.length > INLINE_MAX) continue;   // تجاوز السقف ⇒ يبقى رابطاً احتياطيّاً يُحمَّل عند الحاجة
-        data.layers[l.id] = JSON.parse(fc); size += fc.length; baked.push(l.id);
+        const fc = JSON.stringify({ type: 'FeatureCollection', features: l.features }, round6), bytes = Buffer.byteLength(fc);
+        if (size + bytes > INLINE_MAX) continue;   // تجاوز السقف ⇒ يبقى رابطاً احتياطيّاً يُحمَّل عند الحاجة
+        data.layers[l.id] = JSON.parse(fc); size += bytes; baked.push(l.id);
     }
     // ③ الكارتوغراف: ترميزٌ موضوعاتيّ ومفتاحٌ مطابقٌ لكلّ طبقةٍ ذات معالم (من البيانات نفسها)
     for (const l of layers) { try { l.style = (l.features && l.features.length) ? carto.styleLayer(l, l.features, { role: (sem.senseOf(l.id) || {}).role }) : null; } catch { l.style = null; } }
@@ -143,12 +147,36 @@ function embedGeoData(html, data) {
     let merged = data;
     if (prev) { try { const old = JSON.parse(prev[1]); merged = { boundary: data.boundary || old.boundary || null, layers: { ...(old.layers || {}), ...(data.layers || {}) } }; } catch { /* نبني من جديد */ } }
     h = h.replace(DATA_RE, '');
-    const json = JSON.stringify(merged).replace(/<\//g, '<\\/').replace(/<!--/g, '<\\!--');
+    const json = JSON.stringify(merged).replace(/</g, '\\u003c');
     const tag = `<script type="application/json" id="pn-geo-data">${json}</script>`;
     // في <head> قبل أيّ سكربت: تُحلَّل الكتلةُ قبل تشغيل كود الخريطة، فتُقرأ البياناتُ محلّيّاً بلا شبكة
     if (/<head\b[^>]*>/i.test(h)) return h.replace(/<head\b[^>]*>/i, (s) => s + '\n' + tag);
     if (/<\/head>/i.test(h)) return h.replace(/<\/head>/i, tag + '\n</head>');
     return /<\/body>/i.test(h) ? h.replace(/<\/body>/i, tag + '\n</body>') : h + '\n' + tag;
+}
+
+/* قبل أيّ تعديل: البياناتُ المخبوزة تُنزَع من الكود جانباً. بقاؤها كان يستهلك حدّ الـ160 ألف حرف كلَّه
+   فيصل للنموذج GeoJSON مقطوعٌ بلا التطبيق نفسه. تُعاد بـembedGeoData آخرَ الخطّ. */
+const mergeData = (a, b) => (!a ? b || null : !b ? a : { boundary: b.boundary || a.boundary || null, layers: { ...(a.layers || {}), ...(b.layers || {}) } });
+function splitGeoData(b) {
+    let data = b && b.geoVault && typeof b.geoVault === 'object' ? b.geoVault : null;
+    const strip = (s) => {
+        if (typeof s !== 'string') return s;
+        const m = DATA_RE.exec(s); if (!m) return s;
+        let d; try { d = JSON.parse(m[1]); } catch { return s; }
+        data = mergeData(data, d);
+        return s.replace(DATA_RE, '');
+    };
+    const out = { ...(b || {}), currentHtml: strip(b && b.currentHtml) };
+    delete out.geoVault;
+    if (out.files && typeof out.files === 'object' && !Array.isArray(out.files)) out.files = Object.fromEntries(Object.entries(out.files).map(([p, c]) => [p, /\.html?$/i.test(p) ? strip(c) : c]));
+    return { b: out, data };
+}
+function bakeInto(out, data) {
+    if (!out || !data || !out.html) return out;
+    out.html = embedGeoData(out.html, data);
+    if (out.files && typeof out.files['index.html'] === 'string') out.files['index.html'] = embedGeoData(out.files['index.html'], data);
+    return out;
 }
 
 /* ما يدخل من العقد إلى التطبيق (يمرّ من cleanManifest): روابطُ مصادرنا وحدها */
@@ -207,4 +235,4 @@ async function extend(cur, lib, prompt) {
 }
 const merge = (man, add) => ({ ...man, geo: { ...man.geo, layers: [...man.geo.layers, ...add.filter((a) => !man.geo.layers.some((l) => l.id === a.id))] } });
 
-module.exports = { extend, merge, build, cleanGeo, embedGeoData, wantsAll, titleField, RULES };
+module.exports = { extend, merge, build, cleanGeo, embedGeoData, splitGeoData, mergeData, bakeInto, wantsAll, titleField, RULES };
