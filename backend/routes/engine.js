@@ -8,6 +8,7 @@ const vm = require('vm');
 const pool = require('../config/database');
 const { optionalAuth, authenticateToken, isAdmin } = require('../middleware/auth');
 const { resolveLibrary, buildLibraryInjection } = require('../dataengine/library');
+const govs = require('../dataengine/govs');
 const sem = require('../dataengine/semantics');
 const designSys = require('../engine-design');
 const humain = require('../engine-humain');   // عقلُ المساعد الصوتيّ (HUMAIN) — يتوقّف وحده عند نفاد الرصيد
@@ -1874,6 +1875,7 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
     const DATA_API = require('../dataengine/library').DATA_API;
     let rows = await pnCatalog(DATA_API).catch(() => []);
     if (!rows.length) return null;
+    plan = { ...plan, layers: [...new Set((plan.layers || []).map((s) => (govs.isDuplicate(s) ? govs.GOV_SLUG : s)))] };
     const answers = (cleanDecisions(decisions) || []).map((x) => x.a).join('\n');
     // المستوى: جوابُ سؤال «مدينة أم محافظة؟» يحسم، وإلّا ما فهمه الوكيل
     let level = plan.level;
@@ -1881,7 +1883,8 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
     let place = null;
     if (plan.area && level !== 'westbank' && level !== 'none') {
         const g = sem.govOrCity(plan.area);
-        const text = level === 'governorate' ? `محافظة ${g ? g.name : plan.area.replace(/^محافظة\s+/, '')}` : plan.area.replace(/^محافظة\s+/, '');
+        const bare = plan.area.replace(/^(ال)?محافظ(ة|ات|تي|تا|تين|تان)\s+/, '').replace(/^(مدينة|بلدة)\s+/, '');
+        const text = level === 'governorate' ? `محافظة ${govs.fromName(bare).length ? bare : g ? g.name : bare}` : plan.area.replace(/^محافظة\s+/, '');
         const t = await findTownFromText(text, null, DATA_API).catch(() => null);
         if (t) place = { id: t.id, name: t.name, level: t.level === 'governorate' ? 'governorate' : 'lgu', en: g?.en, layer: t.layer || null };
     }
@@ -1892,7 +1895,7 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
         const gm = await gmIndex(DATA_API).catch(() => []);
         const known = new Map(gm.map((x) => [x.slug, x]));
         const want = notLocal.filter((s) => known.has(s)).slice(0, 4);
-        const res = await Promise.all(want.map((s) => gmEnsure(DATA_API, s, place && place.layer ? { id: place.id, layer: place.layer } : null).then((r) => ({ s, r }))));
+        const res = await Promise.all(want.map((s) => gmEnsure(DATA_API, s, place && place.layer && /^\d+$/.test(String(place.id)) ? { id: place.id, layer: place.layer } : null).then((r) => ({ s, r }))));
         for (const { s, r } of res) {
             if (r && r.ok && r.pending) pendingGm.push({ slug: r.slug, info: known.get(s) });
             else if (r && r.ok) fetched.push(r.slug);
@@ -1919,6 +1922,11 @@ async function libraryFromPlan(plan, decisions, rawPrompt) {
     }
     // جلبٌ لم ينتهِ خلال مهلة البناء ⇒ الطبقةُ مسجّلةٌ وتكتمل في الخلفيّة (التطبيقُ يقرؤها حيّةً)
     for (const p of pendingGm) if (!layers.some((l) => l.slug === p.slug)) layers.push({ slug: p.slug, name: (p.info && (p.info.name_ar || p.info.name_en)) || p.slug, geometry: p.info && p.info.geometry, count: null, fields: [], is_boundary: false, name_field: null, minzoom: 12, pending: true });
+    // «محافظات الضفة» ⇒ طبقتُها المعتمدة حتماً ولو لم يخترها الوكيل
+    if ((govs.wantsAll(rawPrompt) || govs.wantsAll(plan.area)) && raw.get(govs.GOV_SLUG) && !layers.some((l) => l.slug === govs.GOV_SLUG)) {
+        const bl = raw.get(govs.GOV_SLUG);
+        layers.unshift({ slug: bl.slug, name: 'حدود محافظات الضفة الغربية', geometry: bl.geometry_type, count: bl.feature_count, fields: ['Name_AR', 'Name', 'AREA_1'], is_boundary: true, name_field: bl.name_field, minzoom: bl.minzoom });
+    }
     if (!layers.length && !place) return null;
     const places = await require('../dataengine/library').resolveMapPlaces(rawPrompt, null).catch(() => null);
     return { layers, place, places, plan: { ...plan, level } };
@@ -2119,7 +2127,7 @@ async function pnCatalog(DATA_API) {
     const r = await fetch(`${DATA_API}/data/layers`, { signal: ac.signal });
     clearTimeout(t);
     const j = await r.json();
-    const L = (Array.isArray(j) ? j : (j.layers || j.rows || [])).filter((l) => l && l.slug && Number(l.feature_count) > 0);
+    const L = (Array.isArray(j) ? j : (j.layers || j.rows || [])).filter((l) => l && l.slug && Number(l.feature_count) > 0 && !govs.isDuplicate(l.slug));   // نسخُ المحافظات تُطوى في المعتمدة
     pnCatCache = { at: Date.now(), rows: L };
     pnLayerCache = { at: Date.now(), slugs: L.map((l) => l.slug) };
     return L;
@@ -2143,7 +2151,7 @@ const GM_GEOM = (g) => (/point/i.test(g || '') ? 'نقاط' : /line/i.test(g || 
 /* ما ليس في المكتبة من GeoMOLG (لا كاملاً ولا بنسخةِ مكان) */
 function gmMissing(gm, rows) {
     const have = new Set((rows || []).map((l) => String(l.slug).replace(/_in\d+$/, '')));
-    return (gm || []).filter((g) => !g.in_library && !have.has(g.slug));
+    return (gm || []).filter((g) => !g.in_library && !have.has(g.slug) && !govs.isDuplicate(g.slug));
 }
 function gmCatalogText(gm, rows, max = 7000) {
     const L = gmMissing(gm, rows);
@@ -2213,6 +2221,7 @@ function enforceLibrary(plan, raw, cat, review) {
     for (const l of plan.layers || []) {
         if (l.dataset) { out.push(l); continue; }
         if (l.pn) {
+            if (govs.isDuplicate(l.pn)) l.pn = govs.GOV_SLUG;
             if (bySlug.has(l.pn)) { out.push(l); continue; }
             const base = l.pn.replace(/_in\d+$/, '');
             const alt = cat.find((c) => c.slug.replace(/_in\d+$/, '') === base);

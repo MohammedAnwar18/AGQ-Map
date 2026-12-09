@@ -19,6 +19,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
+const govs = require('../dataengine/govs');
 const { authenticateToken } = require('../middleware/auth');
 const { isAdmin } = require('../middleware/adminAuth');
 
@@ -82,11 +83,43 @@ function ensureSchema() {
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_features_props_gin ON geo_features USING GIN (props jsonb_path_ops)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_features_name_trgm ON geo_features USING GIN (name gin_trgm_ops)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS geo_layers_kw_gin ON geo_layers USING GIN (keywords)`);
+            /* حدودُ المحافظات: المعتمدةُ وحدها طبقةُ حدود (المكرّرةُ تُخدَم منها) */
+            await pool.query(`UPDATE geo_layers SET is_boundary = TRUE, name_field = 'Name', minzoom = 0, name_ar = 'حدود محافظات الضفة الغربية' WHERE slug = $1
+                AND (is_boundary IS DISTINCT FROM TRUE OR minzoom IS DISTINCT FROM 0 OR name_field IS DISTINCT FROM 'Name' OR name_ar <> 'حدود محافظات الضفة الغربية')`, [govs.GOV_SLUG]);
+            await pool.query(`UPDATE geo_layers SET is_boundary = FALSE WHERE slug = ANY($1) AND is_boundary`, [Object.keys(govs.ALIAS)]);
             console.log('✅ PalNovaa Data Engine: جداول PostGIS جاهزة');
         })().catch((e) => { ready = null; throw e; });
     }
     return ready;
 }
+
+/* معالمُ المحافظات من الطبقة المعتمدة (11 صفّاً — تُخزَّن 10 دقائق) */
+let govCache = { at: 0, rows: null };
+async function govRows() {
+    if (govCache.rows && Date.now() - govCache.at < 10 * 60e3) return govCache.rows;
+    const r = await pool.query(
+        `SELECT f.id, f.name, ST_Area(f.geom::geography) / 1e6 AS km2,
+                ARRAY[ST_XMin(f.geom), ST_YMin(f.geom), ST_XMax(f.geom), ST_YMax(f.geom)] AS bbox
+         FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id WHERE l.slug = $1 ORDER BY f.id`, [govs.GOV_SLUG]);
+    if (r.rows.length) govCache = { at: Date.now(), rows: r.rows };
+    return r.rows;
+}
+/* محافظاتٌ ⇒ «مكانٌ» واحد؛ وإن تعدّدت فالمعرّفُ قائمةٌ بفواصل (in=1,2,3) والقصُّ باتّحادها */
+async function govPlace(list, name) {
+    if (!list || !list.length) return null;
+    const rows = await govRows();
+    const hit = list.map((g) => rows.find((x) => x.name === g.en)).filter(Boolean);
+    if (!hit.length) return null;
+    const B = hit.map((x) => x.bbox.map(Number));
+    return { id: hit.map((x) => x.id).join(','), name: name || govs.label(list), layer: govs.GOV_SLUG, level: 'governorate',
+        ...(hit.length === 1 ? { en: hit[0].name } : {}),
+        bbox: [Math.min(...B.map((b) => b[0])), Math.min(...B.map((b) => b[1])), Math.max(...B.map((b) => b[2])), Math.max(...B.map((b) => b[3]))],
+        area_km2: Math.round(hit.reduce((s, x) => s + Number(x.km2), 0)) };
+}
+/* اسمُ مكانٍ في بارامتر: محافظةٌ صريحة، أو الضفّة كلّها، أو (لطبقة المحافظات نفسها) الاسمُ وحده */
+const govByName = (v, loose) => govs.isWestBank(v) ? govPlace(govs.GOVS, 'الضفة الغربية')
+    : govPlace((() => { const L = govs.fromText(v); return L.length || !loose ? L : govs.fromName(v); })());
+const idList = (v) => String(v || '').split(',').map((x) => parseInt(x, 10)).filter((n) => n > 0).slice(0, 20);
 
 const bad = (res, code, reason) => res.status(code).json({ ok: false, reason });
 const num = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
@@ -119,6 +152,7 @@ router.get('/layers', async (req, res) => {
              FROM geo_layers WHERE ${where.join(' AND ')}
              ORDER BY is_boundary DESC, feature_count DESC LIMIT 200`, vals);
 
+        for (const l of r.rows) if (l.slug === govs.GOV_SLUG) l.fields = [{ name: 'Name_AR', alias: 'اسم المحافظة بالعربيّة', type: 'string' }, ...(l.fields || []).filter((f) => f.name !== 'Name_AR')];
         return res.json({ ok: true, count: r.rows.length, layers: r.rows });
     } catch (e) { return bad(res, 500, String(e.message || e)); }
 });
@@ -127,7 +161,7 @@ router.get('/layers', async (req, res) => {
 router.get('/layers/:slug', async (req, res) => {
     try {
         await ensureSchema();
-        const r = await pool.query('SELECT * FROM geo_layers WHERE slug = $1', [req.params.slug]);
+        const r = await pool.query('SELECT * FROM geo_layers WHERE slug = $1', [govs.canon(req.params.slug)]);
         if (!r.rows.length) return bad(res, 404, 'الطبقة غير موجودة');
         const L = r.rows[0];
         // عيّنةٌ من القيم المميّزة تساعد الموديل على بناء فلاترَ صحيحة
@@ -167,6 +201,8 @@ router.get('/places', async (req, res) => {
              ORDER BY score DESC, area_km2 ASC
              LIMIT $2`, [q, limit]);
 
+        const gv = await govByName(q).catch(() => null);
+        if (gv) r.rows = [{ id: gv.id, name: gv.name, layer: gv.layer, layer_name: 'حدود محافظات الضفة الغربية', level: 'governorate', bbox: null, area_km2: gv.area_km2, score: 1 }, ...r.rows].slice(0, limit);
         return res.json({ ok: true, count: r.rows.length, places: r.rows });
     } catch (e) { return bad(res, 500, String(e.message || e)); }
 });
@@ -183,12 +219,12 @@ function parseZone(v) {
 }
 const areaSql = (ap, zp) => zp
     ? `(SELECT ST_CollectionExtract(ST_MakeValid(ST_Intersection(t.geom, ST_Union(z.geom))), 3)
-          FROM geo_features t
+          FROM (SELECT ST_Union(geom) AS geom FROM geo_features WHERE id = ANY($${ap}::bigint[])) t
           JOIN geo_layers zl ON zl.slug = '${ABC_SLUG}'
           JOIN geo_features z ON z.layer_id = zl.id AND ST_Intersects(z.geom, t.geom)
                               AND z.props->>'LandClassificationValue_English' = $${zp}
-         WHERE t.id = $${ap} GROUP BY t.geom)`
-    : `(SELECT geom FROM geo_features WHERE id = $${ap})`;
+         GROUP BY t.geom)`
+    : `(SELECT ST_Union(geom) FROM geo_features WHERE id = ANY($${ap}::bigint[]))`;
 
 /* GET /api/data/places/match?text=نصٌّ حرّ
    أيُّ حدٍّ رسميّ يَرِد اسمُه داخل النصّ؟ «خريطة مستشفيات بيرزيت» ← بيرزيت، «المباني في سردا ابو قش» ← سردا ابو قش.
@@ -199,34 +235,14 @@ const arNorm = (x) => String(x || '').normalize('NFKC').replace(/[\u064B-\u0652\
 let bnames = { at: 0, rows: null };
 /* المحافظات مخزّنةٌ بأسماءٍ إنجليزيّة فقط (Hebron…) ⇒ «محافظة الخليل» لا تطابق نصّيّاً، وكانت «الخليل» تذهب لحدود
    البلديّة (الأصغر). نترجم الاسم ونأخذ مضلّع المحافظة من طبقة الحدود متى سبقته كلمةُ «محافظة». */
-const GOV_AR = [
-    [/رام\s*الله(\s*و\s*البيره)?|البيره/, 'Ramallah & Al Bireh', 'رام الله والبيرة'], [/الخليل/, 'Hebron', 'الخليل'], [/بيت\s*لحم/, 'Bethlehem', 'بيت لحم'],
-    [/سلفيت/, 'Salfit', 'سلفيت'], [/قلقيليه/, 'Qalqiliya', 'قلقيلية'], [/طولكرم/, 'Tulkarm', 'طولكرم'], [/القدس/, 'Jerusalem', 'القدس'],
-    [/نابلس/, 'Nablus', 'نابلس'], [/اريحا(\s*و\s*الاغوار)?/, 'Jericho', 'أريحا'], [/طوباس/, 'Tubas', 'طوباس'], [/جنين/, 'Jenin', 'جنين'],
-];
-async function governorateIn(text) {
-    const m = text.match(/(?:^|\s)(?:ل|ب|في\s)?(?:محافظه|محافظات|governorate)\s+(?:ال)?([\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+){0,3})/i)
-        || text.match(/([\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+){0,2})\s+governorate/i);
-    if (!m) return null;
-    const after = ' ' + (/^ال/.test(m[1]) ? m[1] : 'ال' + m[1]) + ' ' + m[1] + ' ';
-    const g = GOV_AR.find(([re]) => re.test(after));
-    if (!g) return null;
-    const r = await pool.query(
-        `SELECT f.id, f.name, l.slug AS layer, ST_Area(f.geom::geography) AS area,
-                ARRAY[ST_XMin(f.geom), ST_YMin(f.geom), ST_XMax(f.geom), ST_YMax(f.geom)] AS bbox
-         FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id
-         WHERE l.is_boundary = TRUE AND l.status = 'ready' AND lower(f.name) = lower($1)
-         ORDER BY ST_Area(f.geom) DESC LIMIT 1`, [g[1]]);
-    const x = r.rows[0];
-    return x ? { id: String(x.id), name: `محافظة ${g[2]}`, layer: x.layer, level: 'governorate', bbox: x.bbox.map(Number), area_km2: Math.round(Number(x.area) / 1e6) } : null;
-}
+const governorateIn = (text) => govPlace(govs.fromText(text));
 router.get('/places/match', async (req, res) => {
     try {
         await ensureSchema();
         res.set('Access-Control-Allow-Origin', '*');
         const text = arNorm((req.query.text || '').toString().slice(0, 1500));
         if (!text) return bad(res, 400, 'أرسِل text');
-        const gov = await governorateIn(text).catch(() => null);
+        const gov = await governorateIn((req.query.text || '').toString().slice(0, 1500)).catch(() => null);
         if (gov) return res.json({ ok: true, place: gov, candidates: [gov.name] });
         if (!bnames.rows || Date.now() - bnames.at > 10 * 60e3) {
             const r = await pool.query(
@@ -252,7 +268,7 @@ router.get('/places/match', async (req, res) => {
         }
         hits.sort((a, b) => b.n.length - a.n.length || Number(a.area) - Number(b.area));
         const top = hits[0];
-        return res.json({ ok: true, place: top ? { id: String(top.id), name: top.name, layer: top.layer, level: 'locality', bbox: top.bbox.map(Number),
+        return res.json({ ok: true, place: top ? { id: String(top.id), name: top.name, layer: top.layer, level: top.layer === govs.GOV_SLUG ? 'governorate' : 'locality', bbox: top.bbox.map(Number),
             area_km2: Math.round(Number(top.area) / 1e6) } : null, candidates: hits.slice(0, 5).map((h) => h.name) });
     } catch (e) { return bad(res, 500, String(e.message || e)); }
 });
@@ -269,8 +285,9 @@ router.get('/places/match', async (req, res) => {
 router.get('/query', async (req, res) => {
     try {
         await ensureSchema();
-        const slug = (req.query.layer || '').toString().trim();
+        const slug = govs.canon((req.query.layer || '').toString().trim());
         if (!slug) return bad(res, 400, 'حدّد الطبقة (layer)');
+        const isGov = slug === govs.GOV_SLUG;
 
         const lr = await pool.query('SELECT id, name_ar FROM geo_layers WHERE slug = $1', [slug]);
         if (!lr.rows.length) return bad(res, 404, 'الطبقة غير موجودة');
@@ -281,25 +298,39 @@ router.get('/query', async (req, res) => {
         let clippedBy = null;
 
         // القصّ داخل منطقة — إمّا بمعرّفٍ مباشر أو ببحثٍ بالاسم
-        let areaId = num(req.query.in, 0);
-        if (!areaId && req.query.place) {
+        let areaIds = idList(req.query.in);
+        if (!areaIds.length && (req.query.gov || req.query.place)) {
+            const gv = req.query.gov ? await govPlace(govs.fromName(req.query.gov)) : await govByName(req.query.place.toString().slice(0, 120), isGov);
+            if (gv) { areaIds = idList(gv.id); clippedBy = gv.name; }
+            else if (req.query.gov) return bad(res, 404, `لا محافظةَ باسم «${req.query.gov}»`);
+        }
+        if (!areaIds.length && req.query.place) {
             const p = await pool.query(
                 `SELECT f.id, f.name FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id
                  WHERE l.is_boundary = TRUE AND f.name % $1
                  ORDER BY similarity(f.name, $1) DESC, ST_Area(f.geom) ASC LIMIT 1`,
                 [req.query.place.toString().slice(0, 120)]);
             if (!p.rows.length) return bad(res, 404, `لم أجد منطقةً باسم «${req.query.place}»`);
-            areaId = p.rows[0].id; clippedBy = p.rows[0].name;
+            areaIds = [p.rows[0].id]; clippedBy = p.rows[0].name;
         }
         let areaParam = 0, zoneParam = 0;
         const zone = parseZone(req.query.zone);
-        if (areaId) {
-            vals.push(areaId); areaParam = vals.length;
+        /* الحدُّ من الطبقة المطلوبة نفسها («حدود محافظة نابلس») ⇒ المعلمُ ذاته كما هو، بلا جيرانٍ يلامسونه */
+        let selfArea = false;
+        if (areaIds.length && !zone) {
+            const own = await pool.query(`SELECT f.id, f.name, f.layer_id, l.slug FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id WHERE f.id = ANY($1::bigint[])`, [areaIds]);
+            if (!own.rows.length) return bad(res, 404, 'منطقةُ القصّ غير موجودة');
+            if (!clippedBy) clippedBy = own.rows.map((x) => (govs.canon(x.slug) === govs.GOV_SLUG && govs.AR_OF[x.name] ? `محافظة ${govs.AR_OF[x.name]}` : x.name)).join('، ');
+            if (own.rows.every((x) => x.layer_id === layerId)) { selfArea = true; vals.push(areaIds); where.push(`f.id = ANY($${vals.length}::bigint[])`); }
+            else if (isGov && own.rows.every((x) => govs.canon(x.slug) === govs.GOV_SLUG)) { selfArea = true; vals.push(own.rows.map((x) => x.name)); where.push(`f.name = ANY($${vals.length}::text[])`); }
+        }
+        if (areaIds.length && !selfArea) {
+            vals.push(areaIds); areaParam = vals.length;
             if (zone) { vals.push(ZONES[zone]); zoneParam = vals.length; }
             // ST_Intersects على الفهرس: الهندستان في 4326 فلا تحويل داخل الشرط
             where.push(`ST_Intersects(f.geom, ${areaSql(areaParam, zoneParam)})`);
             if (!clippedBy) {
-                const nm = await pool.query('SELECT name FROM geo_features WHERE id = $1', [areaId]);
+                const nm = await pool.query('SELECT name FROM geo_features WHERE id = $1', [areaIds[0]]);
                 clippedBy = nm.rows[0]?.name || null;
             }
         }
@@ -331,6 +362,8 @@ router.get('/query', async (req, res) => {
             let obj = null;
             try { obj = JSON.parse(req.query.filter.toString()); } catch { return bad(res, 400, 'filter ليس JSON صالحاً'); }
             if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+                /* المحافظاتُ مخزّنةٌ بالإنجليزيّة: «نابلس» و«محافظة نابلس» و Nablus سواء */
+                if (isGov) for (const k of Object.keys(obj)) if (/^(name|name_ar|_name|governorate)/i.test(k)) { const g = govs.fromName(obj[k])[0]; delete obj[k]; if (g) obj.Name = g.en; else obj.Name = '—'; }
                 vals.push(JSON.stringify(obj));
                 where.push(`f.props @> $${vals.length}::jsonb`);
             }
@@ -343,7 +376,7 @@ router.get('/query', async (req, res) => {
            مضلّعُ «منطقة ج» الذي يغطّي نصف الضفّة، أو قطعةٌ أغلبُها في القرية المجاورة. فمع place/in
            نقصّ الهندسة بحدود المنطقة (ما كان داخلها كلّه يبقى كما هو بلا كلفة)، ونُسقط الشظايا:
            مضلّعٌ لا يقع داخل المنطقة منه إلّا < 2% وأقلّ من 2000 م² ليس من المنطقة. &clip=0 يعيد السلوك القديم. */
-        const clip = !!areaId && (!!zoneParam || String(req.query.clip ?? '1') !== '0');
+        const clip = areaIds.length > 0 && !selfArea && (!!zoneParam || String(req.query.clip ?? '1') !== '0');
         let geomSql = `CASE WHEN f.geom IS NULL OR ST_IsEmpty(f.geom) THEN NULL ELSE ST_AsGeoJSON(f.geom)::json END`;
         let fromSql = `geo_features f`;
         if (clip) {
@@ -374,7 +407,7 @@ router.get('/query', async (req, res) => {
             elapsed_ms: Date.now() - t0,
             features: r.rows.map((x) => ({
                 type: 'Feature', id: x.id,
-                properties: { ...(x.props || {}), _name: x.name },
+                properties: { ...(x.props || {}), _name: x.name, ...(isGov && govs.AR_OF[x.name] ? { Name_AR: govs.AR_OF[x.name] } : {}) },
                 geometry: x.geometry,
             })),
         });
@@ -388,29 +421,34 @@ router.get('/area', async (req, res) => {
     try {
         await ensureSchema();
         res.set('Access-Control-Allow-Origin', '*');
-        let id = num(req.query.in, 0);
-        if (!id && req.query.place) {
+        let ids = idList(req.query.in), gvName = null;
+        if (!ids.length && req.query.place) {
+            const gv = await govByName(req.query.place.toString().slice(0, 120));
+            if (gv) { ids = idList(gv.id); gvName = gv.name; }
+        }
+        if (!ids.length && req.query.place) {
             const p = await pool.query(
                 `SELECT f.id FROM geo_features f JOIN geo_layers l ON l.id = f.layer_id
                  WHERE l.is_boundary = TRUE AND f.name % $1
                  ORDER BY similarity(f.name, $1) DESC, ST_Area(f.geom) ASC LIMIT 1`,
                 [req.query.place.toString().slice(0, 120)]);
-            id = p.rows[0]?.id || 0;
+            ids = p.rows[0] ? [p.rows[0].id] : [];
         }
-        if (!id) return bad(res, 404, 'لم أجد المنطقة');
+        if (!ids.length) return bad(res, 404, 'لم أجد المنطقة');
         const zone = parseZone(req.query.zone);
-        const vals = zone ? [id, ZONES[zone]] : [id];
+        const vals = zone ? [ids, ZONES[zone]] : [ids];
         const r = await pool.query(
             `WITH g AS (SELECT ${areaSql(1, zone ? 2 : 0)} AS geom)
              SELECT f.name, l.slug AS layer,
                     CASE WHEN g.geom IS NULL OR ST_IsEmpty(g.geom) THEN NULL ELSE ST_AsGeoJSON(g.geom, 7)::json END AS geometry,
                     CASE WHEN g.geom IS NULL OR ST_IsEmpty(g.geom) THEN NULL ELSE ARRAY[ST_XMin(g.geom), ST_YMin(g.geom), ST_XMax(g.geom), ST_YMax(g.geom)] END AS bbox,
                     CASE WHEN g.geom IS NULL OR ST_IsEmpty(g.geom) THEN 0 ELSE round((ST_Area(g.geom::geography) / 1e6)::numeric, 3) END AS area_km2
-             FROM g, geo_features f JOIN geo_layers l ON l.id = f.layer_id WHERE f.id = $1`, vals);
+             FROM g, geo_features f JOIN geo_layers l ON l.id = f.layer_id WHERE f.id = ANY($1::bigint[]) LIMIT 20`, vals);
         const x = r.rows[0];
         if (!x) return bad(res, 404, 'لم أجد المنطقة');
         if (!x.geometry) return bad(res, 404, zone ? `لا توجد «${ZONES[zone]}» داخل ${x.name}` : 'المنطقة بلا هندسة');
-        return res.json({ ok: true, id, name: x.name, layer: x.layer, zone, zoneName: zone ? ZONES[zone] : null,
+        if (!gvName && govs.canon(x.layer) === govs.GOV_SLUG) gvName = r.rows.length >= 11 ? 'الضفة الغربية' : govs.label(r.rows.map((y) => govs.GOVS.find((g) => g.en === y.name)).filter(Boolean));
+        return res.json({ ok: true, id: ids.join(','), name: gvName || x.name, layer: x.layer, zone, zoneName: zone ? ZONES[zone] : null,
             area_km2: Number(x.area_km2), bbox: x.bbox.map(Number), geometry: x.geometry });
     } catch (e) { return bad(res, 500, String(e.message || e)); }
 });
@@ -424,7 +462,7 @@ router.get('/tiles/:slug/:z/:x/:y.mvt', async (req, res) => {
         const z = num(req.params.z, -1), x = num(req.params.x, -1), y = num(req.params.y, -1);
         if (z < 0 || z > 22 || x < 0 || y < 0) return bad(res, 400, 'إحداثيّات بلاطةٍ غير صالحة');
 
-        const lr = await pool.query('SELECT id, minzoom FROM geo_layers WHERE slug = $1', [req.params.slug]);
+        const lr = await pool.query('SELECT id, minzoom FROM geo_layers WHERE slug = $1', [govs.canon(req.params.slug)]);
         if (!lr.rows.length) return bad(res, 404, 'الطبقة غير موجودة');
         const { id: layerId, minzoom } = lr.rows[0];
 
@@ -773,6 +811,17 @@ router.get('/resolve', async (req, res) => {
               أحواضُ الاستيراد نفسه، نضمّها مهما كان max — وإلّا يقرّب النموذج الأحواض بمستطيلاتٍ حول
               القطع (حدث في تطبيق بيرزيت). */
         let rows = lr.rows.slice();
+        const gov = await governorateIn(text).catch(() => null);
+        if (gov) pr.rows = [gov];
+        /* حدودُ المحافظات من طبقتها المعتمدة وحدها */
+        const hadGov = rows.some((l) => l.slug === govs.GOV_SLUG || govs.isDuplicate(l.slug));
+        rows = rows.filter((l) => !govs.isDuplicate(l.slug) && l.slug !== govs.GOV_SLUG);
+        if (gov || hadGov || govs.wantsAll(text)) {
+            const gl = await pool.query(`SELECT slug, name_ar, name_en, description, category, geometry_type, feature_count, fields, is_boundary, name_field, minzoom, 1 AS score
+                                         FROM geo_layers WHERE slug = $1 AND status = 'ready'`, [govs.GOV_SLUG]);
+            if (gl.rows[0]) rows.unshift(gl.rows[0]);
+        }
+        if (!gov && govs.wantsAll(text)) pr.rows = [];   // «محافظات الضفة» كلّها لا مكانٌ واحد
 
         /* ٢٫٥) نسخُ البلدة أوّلاً: الطبقاتُ المستوردة لبلدةٍ بعينها (slug ينتهي بـ _inNNN واسمُها «… — البلدة»)
               مقصوصةٌ ومُنقّحة لها. إن ذُكرت بلدة: نستبدل كلَّ طبقةٍ عامّةٍ بنسختها لتلك البلدة إن وُجدت،
@@ -821,7 +870,7 @@ router.get('/resolve', async (req, res) => {
         return res.json({
             ok: true,
             words,
-            place: pr.rows[0] || null,
+            place: pr.rows[0] ? { ...pr.rows[0], ...(pr.rows[0].layer === govs.GOV_SLUG ? { level: 'governorate' } : {}) } : null,
             layers: rows.map((l) => ({
                 slug: l.slug, name: l.name_ar, name_en: l.name_en, category: l.category,
                 geometry: l.geometry_type, count: l.feature_count,

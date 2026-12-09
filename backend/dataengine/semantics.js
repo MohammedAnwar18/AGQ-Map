@@ -13,7 +13,7 @@
 
 const RULES = [
     [/^westbank_borde/, { topic: 'حدود الضفة الغربية (الإطار الخارجيّ)', owner: 'neutral', role: 'boundary', level: 'westbank' }],
-    [/^(westbank_gover|governarates_17|governarates_1$|governorateslandboundary)/, { topic: 'حدود المحافظات الفلسطينيّة (11 محافظة في الضفة)', owner: 'pal', role: 'boundary', level: 'governorate', note: 'حدُّ المحافظة كاملةً بكلّ بلداتها — ليس حدَّ المدينة. الأسماء بالإنجليزيّة (Nablus, Hebron, Ramallah & Al Bireh…)' }],
+    [/^(westbank_gover|governarates_17|governarates_1$|governorateslandboundary)/, { topic: 'حدود المحافظات الفلسطينيّة (11 محافظة في الضفة)', owner: 'pal', role: 'boundary', level: 'governorate', note: 'حدُّ المحافظة كاملةً بكلّ بلداتها — ليس حدَّ المدينة. هي المصدرُ الوحيد لحدود المحافظات. الاسمُ العربيّ في Name_AR (نابلس، الخليل…) والإنجليزيّ في Name' }],
     [/^boundaries_/, { topic: 'حدود أراضي البلدات والقرى والمدن (الهيئات المحليّة الفلسطينيّة)', owner: 'pal', role: 'boundary', level: 'lgu', note: 'حدُّ المدينة/البلدة/القرية نفسها (مضلّعٌ لكلّ هيئة محليّة) — هذا «حدود البلدة/المدينة»' }],
     [/^abc_areas/, { topic: 'تقسيم أوسلو: مناطق أ/ب/ج (حدود الصلاحيات)', owner: 'neutral', role: 'zone', note: 'تصنيفٌ إداريّ‑أمنيّ للأرض — ليس حدودَ بلدةٍ ولا محافظة. لا يُستعمل إلّا إن ذُكرت مناطق أ/ب/ج أو «الصلاحيات» صراحةً' }],
     [/^communities_/, { topic: 'التجمّعات السكّانيّة الفلسطينيّة (نقطةٌ لكلّ بلدة/قرية/تجمّع)', owner: 'pal', role: 'feature', note: 'فلسطينيّة فقط — لا تضمّ مستوطنات' }],
@@ -65,10 +65,11 @@ function senseOf(slug) {
 }
 
 /* الطبقاتُ المكرّرة (3 نسخٍ من حدود المحافظات) تُطوى في واحدة، والفارغةُ تُحذف */
-const PREFER_GOV = 'westbank_gover_featurestojso';
+const govs = require('./govs');
+const PREFER_GOV = govs.GOV_SLUG;   // Governarates_1 — المصدرُ الوحيد لحدود المحافظات
 function dedupe(cat) {
     const hasGov = cat.some((l) => l.slug === PREFER_GOV);
-    return cat.filter((l) => Number(l.count) > 0 && !(hasGov && /^(governarates_17|governarates_1$|governorateslandboundary)/.test(l.slug)));
+    return cat.filter((l) => Number(l.count) > 0 && !(hasGov && govs.isDuplicate(l.slug)));
 }
 
 /* سطرٌ لكلّ طبقة: slug · الموضوع · الجهة · النوع · العدد · الهندسة · ملاحظة · حقول */
@@ -94,7 +95,7 @@ function topicOf(l) { const s = senseOf(l.slug); return s ? s.topic : (l.name ||
 /* أسماءٌ تعني مدينةً ومحافظةً معاً — إن وردت بلا «محافظة/مدينة/بلدة» فالطلبُ ملتبس ويُسأل عنه */
 const GOV_NAMES = [
     ['نابلس', 'Nablus'], ['الخليل', 'Hebron'], ['جنين', 'Jenin'], ['طولكرم', 'Tulkarm'], ['قلقيلية', 'Qalqiliya'],
-    ['سلفيت', 'Salfit'], ['رام الله', 'Ramallah & Al Bireh'], ['بيت لحم', 'Bethlehem'], ['أريحا', 'Jericho'], ['طوباس', 'Tubas'],
+    ['سلفيت', 'Salfit'], ['رام الله', 'Ramallah & Al Bireh'], ['بيت لحم', 'Bethlehem'], ['أريحا', 'Jericho'], ['طوباس', 'Tubas'], ['القدس', 'Jerusalem'],
 ];
 const norm = (x) => String(x || '').replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 function govOrCity(text) {

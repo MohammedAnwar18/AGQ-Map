@@ -6,6 +6,7 @@
    كلّ شيءٍ هنا اختياريّ: أيُّ فشلٍ يُتجاهَل بصمتٍ ولا يُعطّل البناء.
    ============================================================================ */
 
+const govs = require('./govs');
 const DATA_API = (process.env.PALNOVAA_DATA_API || 'https://data.palnovaa.com/api').replace(/\/+$/, '');
 const ENABLED = String(process.env.PALNOVAA_LIBRARY || '1') !== '0';
 const TIMEOUT = parseInt(process.env.PALNOVAA_LIBRARY_TIMEOUT_MS, 10) || 6000;
@@ -56,6 +57,8 @@ async function resolveLibrary(text) {
 const qUrl = (l, place) => {
     const base = `${DATA_API}/data/query?layer=${encodeURIComponent(l.slug)}`;
     if (!place) return base + '&limit=5000';
+    if (l.slug === govs.GOV_SLUG && place.level !== 'governorate') return base + '&limit=100';   // المحافظاتُ لا تُقصّ ببلدة
+    if (l.slug === govs.GOV_SLUG && place.id) return `${base}&in=${encodeURIComponent(place.id)}`;   // حدُّ المحافظة نفسها بلا جيران
     if (l.is_boundary && l.name_field && (l.selfBoundary || !place.id)) {
         const v = place.level === 'governorate' && place.en ? place.en : String(place.name).replace(/^محافظة\s+/, '');
         const f = encodeURIComponent(JSON.stringify({ [l.name_field]: v }));
@@ -64,6 +67,21 @@ const qUrl = (l, place) => {
     if (place.id) return `${base}&in=${encodeURIComponent(place.id)}&limit=5000`;   // قصٌّ بمعرّف الحدّ نفسه — بلا تخمين اسم
     return `${base}&place=${encodeURIComponent(place.name)}&limit=5000`;
 };
+
+/* حدودُ المحافظات: قاعدةٌ مُلزِمة — مصدرٌ واحد، وظهورٌ مضمون */
+function govRules(place) {
+    const u = `${DATA_API}/data/query?layer=${govs.GOV_SLUG}`;
+    return [
+        `- حدودُ محافظات الضفة الغربية (إلزاميّ): مصدرُها الوحيد طبقةُ ${govs.GOV_SLUG} الرسميّة (11 محافظة). ممنوعٌ أخذُها من OpenStreetMap/Nominatim/geoBoundaries/GADM أو رسمُها بإحداثيّاتٍ من عندك أو تقريبُها أو تبسيطُها.`,
+        place && place.level === 'governorate'
+            ? `  الحدُّ المطلوب «${place.name}» بعينه: ${u}&in=${encodeURIComponent(place.id)}`
+            : `  كلُّ المحافظات: ${u}&limit=100`,
+        `  محافظةٌ أو أكثر بالاسم: ${u}&gov=نابلس,جنين (رمّزها encodeURIComponent). وقصُّ أيّ طبقةٍ أخرى داخل محافظة: &gov=نابلس بدل place= (لأنّ place=نابلس تعني المدينة).`,
+        '  الخصائص: Name_AR (الاسم العربيّ: نابلس، الخليل، رام الله والبيرة…) وName (الإنجليزيّ) وAREA_1 (المساحة كم²). اعرض «محافظة » + Name_AR.',
+        '  الظهور: ارسمها مضلّعاتٍ بخطٍّ واضح (سُمكٌ 2–3 ولونٌ يباين الخلفيّة) وتعبئةٍ خفيفة (0.05–0.15) تحت بقيّة الطبقات، مع اسم المحافظة في مركزها، وfitBounds عليها فور وصولها. لا تُخفِها خلف طبقةٍ ولا تربط ظهورها بمستوى تكبير.',
+        '  «القصّ/الفصل/الاستخراج بمحافظة» يعني هندسةَ هذا المضلّع نفسه: على الخادم بـgov= أو in=، أو في المتصفّح بـturf على مضلّعه — لا مستطيلاً محيطاً.',
+    ];
+}
 
 /* بناءُ كتلة الحقن. مكتوبةٌ لتكون قابلةً للتنفيذ حرفيّاً: روابطُ جاهزةٌ
    وشكلُ الاستجابة وسطرُ الرسم — فلا يخمّن النموذج شيئاً. */
@@ -119,6 +137,7 @@ function buildLibraryInjection(ctx) {
     L.push('- لا تختلق بياناتٍ جغرافيّة. وإن لم تُغطِّ الطبقاتُ أعلاه ما طُلب، اذكر النقصَ في ردّك النصّيّ لا في واجهة التطبيق.');
     L.push('- ممنوع في الواجهة: لوحةُ «تنويه مصدر البيانات» أو «ملاحظة» أو أيُّ صندوقٍ يشرح من أين جاءت البيانات.');
     L.push('  مكانُ ذِكر المصدر هو سطرُ حقوق الخريطة (attribution) وحده، بسطرٍ قصير.');
+    if (layers.some((l) => l.slug === govs.GOV_SLUG) || (place && place.level === 'governorate')) L.push(...govRules(place));
     L.push('- لا ترسم حدوداً ولا مساحاتٍ تقريبيّةً من إحداثيّات النقاط (لا دائرةً ولا مُغلَّفاً محدّباً).');
     L.push('  الحدُّ الحقيقيّ يُجلَب من طبقة الحدود أعلاه كمضلّع GeoJSON ويُرسَم كما هو حرفيّاً.');
     L.push('- bbox (إن عاد مع البيانات) للتكبير والتوسيط فقط — لا تَرسمه مستطيلاً على الخريطة.');
@@ -183,4 +202,4 @@ function buildPlacesBlock(places, L = []) {
     return L;
 }
 
-module.exports = { resolveMapPlaces, resolveLibrary, buildLibraryInjection, buildPlacesBlock, DATA_API, PLACES_API };
+module.exports = { govRules, resolveMapPlaces, resolveLibrary, buildLibraryInjection, buildPlacesBlock, DATA_API, PLACES_API };
