@@ -52,9 +52,9 @@ export function BrandTab({ open, kit, onToggle }) {
   return (
     <button type="button" className={`bk-tab ${open ? 'open' : ''} ${kit ? 'has' : ''}`} onClick={onToggle}
       aria-expanded={open} title={kit ? 'الهويّة المستوردة — اضغط للتعديل' : 'استورد هويّة بصريّة من موقع'}>
-      <span className="bk-tab-ico">{I.globe}</span>
       <span className="bk-tab-t">{kit ? (kit.site?.name || 'هويّةٌ معتمدة') : 'هويّة من موقع'}</span>
       {sw.length > 0 && <span className="bk-tab-sw">{sw.map((c) => <i key={c.hex} style={{ background: c.hex }} />)}</span>}
+      <span className="bk-tab-ico">{I.globe}</span>
     </button>
   );
 }

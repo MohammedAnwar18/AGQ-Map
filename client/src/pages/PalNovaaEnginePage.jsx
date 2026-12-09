@@ -2005,7 +2005,7 @@ export default function PalNovaaEnginePage() {
                     {/* «إضافة بيانات» انتقلت إلى القائمة الجانبيّة — بندٌ دائمٌ أوضحُ من زرٍّ داخل المُحرِّر. */}
                     <button className="tool chip mono only-desk" data-menu-anchor onClick={(e) => openMenu('mode', e)}><span className="tk">النوع</span><span className="v">{mode}</span></button>
                     <button className="tool chip mono only-desk" data-menu-anchor onClick={(e) => openMenu('crs', e)}><span className="tk">الإسناد</span><span className="v">{crs}</span></button>
-                    <button className={`tool chip nasa-tool ${attached.some((k) => k.startsWith('nasa_')) ? 'on' : ''}`} title="بيانات ناسا الحقيقيّة — حرائق، صور أقمار، مناخ" onClick={openNasa}>
+                    <button className={`tool chip nasa-tool only-desk ${attached.some((k) => k.startsWith('nasa_')) ? 'on' : ''}`} title="بيانات ناسا الحقيقيّة — حرائق، صور أقمار، مناخ" onClick={openNasa}>
                       <b className="nasa-word">NASA Data</b>
                     </button>
                     <button className="tool chip only-mob" title="خيارات المشروع" onClick={() => setModal('opts')}>
@@ -2014,8 +2014,7 @@ export default function PalNovaaEnginePage() {
                     </button>
                     <span className="bar-sp" />
                     <button className={`tool enhance ${enhancing ? 'busy' : ''}`} title="حسّن الوصف تلقائياً قبل البناء" disabled={!prompt.trim() || enhancing || busy} onClick={enhancePrompt}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.4 2.4M15.3 15.3l2.4 2.4M17.7 6.3l-2.4 2.4M8.7 15.3l-2.4 2.4" /></svg>
-                      {enhancing ? 'يحسّن…' : 'تحسين'}
+                      {enhancing ? 'يحسّن…' : 'تحسين'}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.4 2.4M15.3 15.3l2.4 2.4M17.7 6.3l-2.4 2.4M8.7 15.3l-2.4 2.4" /></svg>
                     </button>
                     <span className="cmp-count">{prompt.length}/4000 · Enter</span>
                     <button className="send build" disabled={!prompt.trim() || busy} title={mode === STATIC_MODE ? 'أنشئ الخريطة' : 'ابنِ التطبيق'} onClick={sendHome}>{Ico.send}<span>{mode === STATIC_MODE ? 'أنشئ الخريطة' : 'ابنِ التطبيق'}</span></button>
@@ -2828,6 +2827,10 @@ export default function PalNovaaEnginePage() {
               <div className="opts-group">
                 <label>نظام الإسناد (CRS)</label>
                 <div className="opts-chips">{CRS.map((c) => <button key={c} className={`mono ${crs === c ? 'on' : ''}`} onClick={() => setCrs(c)}>{c}</button>)}</div>
+              </div>
+              <div className="opts-group">
+                <label>بيانات حقيقيّة</label>
+                <div className="opts-chips"><button className={`nasa-opt ${attached.some((k) => k.startsWith('nasa_')) ? 'on' : ''}`} onClick={openNasa}><b className="nasa-word">NASA Data</b><span>حرائق، صور أقمار، مناخ</span></button></div>
               </div>
             </div>
             <div className="modal-foot"><button className="btn accent sp" onClick={() => setModal(null)}>تمّ</button></div>

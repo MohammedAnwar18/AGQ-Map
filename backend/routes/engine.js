@@ -3620,17 +3620,38 @@ function voiceAllow(req, kind, max) {
 }
 const voiceFallback = (sys, user) => quickComplete(OPENAI_KEY || keyForTask('plan'), sys, user, 900);
 
-// POST /api/engine/voice/turn { history:[{role,text}], name, finalize } → { say, done, prompt, audio }
+// POST /api/engine/voice/turn { history:[{role,text}], name, finalize, audio?, mime? } → { heard, say, done, prompt, audio }
+// الصوتُ يأتي مع الطلب نفسه ⇒ تفريغٌ ثمّ ردٌّ في رحلةٍ واحدة (أسرع من طلبين متتاليين)
 router.post('/voice/turn', authenticateToken, async (req, res) => {
     try {
         if (!OPENAI_KEY) return res.json({ ok: false, reason: 'voice_unavailable' });
-        if (!voiceAllow(req, 'turn', 160)) return res.json({ ok: false, reason: 'rate_limited' });
+        if (!voiceAllow(req, 'turn', 200)) return res.json({ ok: false, reason: 'rate_limited' });
         const b = req.body || {};
-        const r = await voice.turn({ history: b.history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, fallback: voiceFallback });
-        if (!r) return res.json({ ok: false, reason: 'brain_failed' });
-        res.json({ ok: true, say: r.say, done: !!r.done, prompt: r.done ? r.prompt : '', brain: r.brain,
+        const history = Array.isArray(b.history) ? b.history.slice(-24) : [];
+        let heard = '';
+        if (b.audio) {
+            const b64 = String(b.audio);
+            if (b64.length > 4_200_000) return res.json({ ok: false, reason: 'bad_audio' });
+            const mime = /^audio\/[\w.+-]+/.test(String(b.mime || '')) ? String(b.mime).split(';')[0] : 'audio/webm';
+            try { heard = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY); }
+            catch (e) { console.warn('engine: voice stt', String(e.message || e).slice(0, 160)); return res.json({ ok: false, reason: 'stt_failed' }); }
+            if (heard.replace(/[\s.،؟?!]/g, '').length < 2) return res.json({ ok: true, heard: '', retry: true });
+            history.push({ role: 'user', text: heard });
+        }
+        const r = await voice.turn({ history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, fallback: voiceFallback });
+        if (!r) return res.json({ ok: false, reason: 'brain_failed', heard });
+        res.json({ ok: true, heard, say: r.say, done: !!r.done, prompt: r.done ? r.prompt : '', brain: r.brain,
             audio: '/engine/voice/tts?' + voice.signTts(r.say, VOICE_SECRET) });
     } catch (e) { console.warn('engine: voice turn', e.message); res.json({ ok: false, reason: 'error' }); }
+});
+// POST /api/engine/voice/prompt { history, name, draft } → { prompt } — الوصفُ النهائيّ بقلم HUMAIN (والمسوّدةُ احتياطاً)
+router.post('/voice/prompt', authenticateToken, async (req, res) => {
+    try {
+        if (!voiceAllow(req, 'prompt', 40)) return res.json({ ok: true, prompt: String(req.body?.draft || '') });
+        const b = req.body || {};
+        const r = await voice.writePrompt({ history: b.history, name: String(b.name || '').slice(0, 60), draft: String(b.draft || '').slice(0, 2400) });
+        res.json({ ok: true, prompt: r.prompt, brain: r.brain });
+    } catch (e) { console.warn('engine: voice prompt', e.message); res.json({ ok: true, prompt: String(req.body?.draft || '') }); }
 });
 // GET /api/engine/voice/tts?d&e&s — رابطٌ موقَّع (عنصر <audio> لا يرسل ترويسة الدخول)
 router.get('/voice/tts', async (req, res) => {
