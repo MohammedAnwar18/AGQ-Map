@@ -28,7 +28,7 @@ async function generate(jpeg, seed) {
     f.append('input_image_0', new Blob([jpeg], { type: 'image/jpeg' }), 'in.jpg');
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.SHARP_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.SHARP_TOKEN}` }, body: f, signal: AbortSignal.timeout(60000) });
     const j = await r.json().catch(() => null), b64 = j && j.result && j.result.image;
-    if (!b64) { const e = new Error(`sharp ${r.status} ${JSON.stringify((j && j.errors) || '').slice(0, 200)}`); e.status = r.status; throw e; }
+    if (!b64) { const e = new Error(`sharp ${r.status} ${JSON.stringify((j && j.errors) || '').slice(0, 200)}`); e.status = r.status; e.daily = /\b4006\b|daily free allocation/.test(e.message); throw e; }
     return Buffer.from(b64, 'base64');
 }
 
@@ -43,7 +43,7 @@ async function handle(req, res) {
         await ensure();
         if (!(await take(who, CAP_USER))) return res.status(429).json({ ok: false, reason: 'quota' });
         held.push(who);
-        if (!(await take('all', CAP_ALL))) { await give(who); return res.status(429).json({ ok: false, reason: 'busy' }); }
+        if (!(await take('all', CAP_ALL))) { await give(who); return res.status(429).json({ ok: false, reason: 'daily' }); }
         held.push('all');
         const out = await generate(jpeg, seed);
         res.set('Cache-Control', 'no-store').type('jpeg').send(out);
@@ -51,7 +51,7 @@ async function handle(req, res) {
         console.error('sharp:', e.message);
         // ما لم تُنفَّذ به عمليّةٌ يُردّ؛ والمهلةُ المنقضية تُحسب لأنّها قد تكون نُفّذت
         if (e.status) await Promise.all(held.map(give));
-        res.status(e.status === 429 ? 429 : 502).json({ ok: false, reason: e.status === 429 ? 'busy' : 'failed' });
+        res.status(e.daily || e.status === 429 ? 429 : 502).json({ ok: false, reason: e.daily ? 'daily' : e.status === 429 ? 'busy' : 'failed' });
     }
 }
 function mount(router) { router.post('/sharp', authenticateToken, handle); }

@@ -20,16 +20,17 @@ const SR_ERR = {
   too_small: 'المنطقة صغيرةٌ جدّاً — ارسم مساحةً أكبر قليلاً.',
   tiles: 'تعذّرت قراءة صورة هذه المنطقة — حاول بعد قليل.',
   mismatch: 'لم تطابق النتيجةُ الأصلَ بما يكفي فاستُبعدت — جرّب منطقةً أخرى أو الوضع السريع.',
-  quota: 'انتهت حصّتك اليوميّة من الوضع الفائق — استعمل السريع، وتتجدّد غداً.',
-  busy: 'الوضع الفائق مشغولٌ الآن — استعمل السريع أو حاول لاحقاً.',
-  gen: 'تعذّر الوضع الفائق الآن — لم يتغيّر شيء. استعمل السريع أو حاول بعد قليل.',
+  quota: 'انتهت حصّتك اليوميّة من «فائق» — أُكمل بالوضع السريع، وتتجدّد غداً.',
+  daily: 'نفدت حصّة «فائق» لليوم — أُكمل بالوضع السريع، وتتجدّد بعد منتصف الليل.',
+  busy: '«فائق» مشغولٌ الآن — أُكمل بالوضع السريع.',
+  gen: 'تعذّر «فائق» الآن — أُكمل بالوضع السريع.',
   engine: 'تعذّر تشغيل محرّك التوضيح على هذا الجهاز — حدّث المتصفّح أو جرّب Chrome.',
 };
 const sharpCall = async (image, seed, signal) => {
   const r = await fetch(`${API}/engine/sharp`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ image, seed }), signal });
   if (r.ok) return r.blob();
   const j = await r.json().catch(() => ({}));
-  throw new SrError(j.reason === 'quota' || j.reason === 'busy' ? j.reason : 'gen');
+  throw new SrError(['quota', 'busy', 'daily'].includes(j.reason) ? j.reason : 'gen');
 };
 const SAFE_INLINE_BYTES = 4 * 1024 * 1024;   // تحت حدّ جسم طلب Vercel (~4.5MB)
 
@@ -183,17 +184,25 @@ export default function PalNovaaDataBuilderPage() {
     const onStage = (s) => { if (srAbort.current === ac) setSrJob(s); };
     const gone = () => bMap.current !== map;
     const wipe = () => { if (gone()) return; try { if (overlay) map.removeLayer(overlay); map.removeLayer(outline); } catch { /* */ } };
-    const ultra = srModeRef.current === 'ultra';
+    let ultra = srModeRef.current === 'ultra';
     setSrJob({ stage: ultra ? 'tiles' : 'engine', p: 0 });
     try {
-      const out = await (ultra ? regenerate : enhance)({ map, call: sharpCall, ring, signal: ac.signal, onStage,
+      const opt = { map, call: sharpCall, ring, signal: ac.signal, onStage,
         tileUrl: (z, x, y) => `https://${GOOGLE_SAT_SUBS[(x + y) % GOOGLE_SAT_SUBS.length]}.google.com/vt/lyrs=s&x=${x}&y=${y}&z=${z}`,
-        onCanvas: (cv, bounds) => { if (gone()) return; overlay = canvasOverlay(cv, bounds, SR_PANE).addTo(map); map.fitBounds(bounds, { padding: [40, 40], maxZoom: 22 }); } });
+        onCanvas: (cv, bounds) => { if (gone()) return; overlay = canvasOverlay(cv, bounds, SR_PANE).addTo(map); map.fitBounds(bounds, { padding: [40, 40], maxZoom: 22 }); } };
+      let out, slow = '';
+      try { out = await (ultra ? regenerate : enhance)(opt); } catch (e) {
+        // «فائق» غيرُ متاح ⇒ نُكمل بالسريع بدل أن تفشل المنطقة
+        if (!ultra || !['quota', 'daily', 'busy', 'gen'].includes(e.code) || gone()) throw e;
+        ultra = false; slow = SR_ERR[e.code]; showToast(slow);
+        if (overlay) { map.removeLayer(overlay); overlay = null; }
+        out = await enhance(opt);
+      }
       if (gone()) return;
       const op = ultra ? 1 : 0.85; overlay.setOpacity(op);
       srLayers.current[id] = { overlay, outline, bounds: out.bounds };
       setSrItems((a) => [...a, { id, name: `منطقة موضَّحة ${++srN.current}`, visible: true, opacity: op }]);
-      showToast('تمّ التوضيح ✓ — جرّب «قبل / بعد»');
+      showToast(slow || 'تمّ التوضيح ✓ — جرّب «قبل / بعد»');
     } catch (err) {
       wipe();
       if (err.code === 'aborted' || gone()) { /* أُلغي */ }
