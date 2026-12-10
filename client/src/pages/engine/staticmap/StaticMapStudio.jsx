@@ -9,6 +9,10 @@ import {
 import { loadMapLibre, loadProj4, countryOutline, fetchDataset, fetchPNArea, fetchPNLayer, fetchPNCatalog, searchPNPlaces, ZONE_AR, buildStyle, geomKind, fcBBox, propKeys, distinctValues, QUAL } from './data';
 import { clipToAOI, aoiPolygon } from './clip';
 import { defaultSpec, applyPlan, heuristicPlan, newId, fillClasses } from './spec';
+import { ensureLogo, THEMES, applyDesign } from './sheetExtras';
+import { dropCalc } from './agentOps';
+import { loadStudio, saveStudio } from './studioStore';
+import AgentDock from './AgentDock';
 import './StaticMapStudio.css';
 import AgentAsk from '../AgentAsk';
 
@@ -19,12 +23,17 @@ const BASEMAPS = [
   { id: 'plain', ar: 'خلفيّةٌ سادة', en: 'Plain color', sw: 'repeating-linear-gradient(45deg,#fff 0 6px,#eef0f3 6px 12px)' },
 ];
 const TABS = [
-  ['paper', 'الورقة'], ['map', 'الخريطة'], ['layers', 'الطبقات'], ['grid', 'الإحداثيّات'], ['text', 'النصوص'], ['items', 'العناصر'],
+  ['paper', 'الورقة'], ['map', 'الخريطة'], ['layers', 'الطبقات'], ['grid', 'الإحداثيّات'], ['text', 'النصوص'], ['items', 'العناصر'], ['brand', 'الجهة'],
 ];
+// طلبٌ يحمل دراسةً أو تصميماً لا مجرّد خريطة ⇒ يكمله الوكيل بعد الرسم الأوّليّ
+const STUDY_RE = /غطّ|تغطي|مخدوم|الخدمة عن|أفضل (موقع|مكان)|افضل (موقع|مكان)|أنسب|انسب|ملاءم|ملائم|تعارض|مخالف|كثاف|إحصا|احصا|حلّل|حلل|تحليل|دراسة|أطلس|اطلس|نسبة|كم عدد|أبعد من|ابعد من|اقترح|أين نبني|وين نبني|توقيع|اعتماد|ترويسة|شعار|coverage|suitab|analy|atlas/i;
 
 export default function StaticMapStudio({ prompt, attached = [], library = [], apiBase, onClose, authHeaders }) {
   const [spec, setSpecRaw] = useState(null);
   const [tab, setTab] = useState('paper');
+  const [side, setSide] = useState('agent');             // agent | manual
+  const [sheetN, setSheetN] = useState({ n: 1, cur: 0, names: [''] });
+  const sheetsRef = useRef([null]), curRef = useRef(0), statusRef = useRef({}), agentBusy = useRef(false);
   const [phase, setPhase] = useState('plan');            // plan | data | ready
   const [status, setStatus] = useState({});              // id → {state, n, err}
   const [layerData, setLayerData] = useState({});
@@ -47,10 +56,12 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   const mlRef = useRef(null), specRef = useRef(null), dataRef = useRef({}), aoiRef = useRef(null), insetRef = useRef(null);
   const rafRef = useRef(0), styleTimer = useRef(0), fitPending = useRef(false);
 
-  const setSpec = useCallback((fn) => setSpecRaw((cur) => { const n = typeof fn === 'function' ? fn(clone(cur)) : fn; specRef.current = n; return n; }), []);
+  // متزامنٌ عبر المرجع: الوكيلُ يقرأ ما كتبه فوراً بلا انتظار رسم الواجهة
+  const setSpec = useCallback((fn) => { const n = typeof fn === 'function' ? fn(clone(specRef.current)) : fn; specRef.current = n; setSpecRaw(n); }, []);
   const up = (path, val) => setSpec((s) => { const ks = path.split('.'); let o = s; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]]; o[ks.at(-1)] = val; return s; });
   const flash = (t) => { setToast(t); clearTimeout(flash.t); flash.t = setTimeout(() => setToast(''), 3200); };
   useEffect(() => { dataRef.current = layerData; }, [layerData]);
+  useEffect(() => { statusRef.current = status; }, [status]);
   useEffect(() => { aoiRef.current = aoiFC; }, [aoiFC]);
   useEffect(() => { insetRef.current = inset; }, [inset]);
 
@@ -84,13 +95,21 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
         if (!plan) plan = heuristicPlan(prompt);
         s = applyPlan(null, plan, attached);
       } else {
-        try { s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch { s = null; }
+        const kept = await loadStudio();
+        if (kept?.sheets?.length) {
+          sheetsRef.current = kept.sheets; curRef.current = Math.min(kept.cur || 0, kept.sheets.length - 1);
+          const e = kept.sheets[curRef.current]; s = e.spec; dataRef.current = e.data || {}; setLayerData(dataRef.current); setStatus(okStatus(dataRef.current)); setSheetN(sheetInfo(s));
+        }
+        if (!s) try { s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch { s = null; }
         if (!s || s.v !== 1) s = applyPlan(null, heuristicPlan(''), attached);
         // خرائطُ محفوظةٌ قديمة: لا طبقاتِ OSM ولا خرائطَ أساسه، ولا حدودَ من خارج المكتبة
         s.layers = (s.layers || []).filter((l) => l.source?.type !== 'osm');
         if (s.basemap.kind !== 'satellite') s.basemap.kind = 'plain';
         if (!s.aoi.pn) { s.aoi.geojson = null; s.aoi.bbox = null; }
+        if (s.layers.some((l) => l.source?.type === 'calc' && !dataRef.current[l.id])) dropCalc(s);
+        if (s.basemap.kind === 'plain' && !s.basemap.color) s.basemap.color = '#ffffff';
       }
+      { const d = defaultSpec(s.lang); s.brand = s.brand || d.brand; s.insights = s.insights || d.insights; }
       if (!alive) return;
       fitPending.current = true;
       setSpec(s);
@@ -147,7 +166,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
     const aoiPoly = spec.aoi.geojson ? aoiPolygon({ features: [{ geometry: spec.aoi.geojson }] }) : null;
     const pnArea = spec.aoi.pn?.id ? { id: spec.aoi.pn.id, zone: spec.aoi.pn.zone } : null;
     for (const ly of spec.layers) {
-      if (dataRef.current[ly.id]) continue;
+      if (dataRef.current[ly.id] || ly.source.type === 'calc') continue;   // ناتجُ التحليل محسوبٌ لا مجلوب
       setStatus((st) => ({ ...st, [ly.id]: { state: 'loading' } }));
       (async () => {
         try {
@@ -184,7 +203,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   const L = useMemo(() => (spec ? computeLayout(spec) : null), [spec]);
   const pxPerMM = useMemo(() => {
     if (!L) return 1;
-    return Math.max(0.3, Math.min((stage.w - 48) / L.W, (stage.h - 48) / L.H));
+    return Math.max(0.3, Math.min((stage.w - 48) / L.W, (stage.h - 116) / L.H));
   }, [L, stage]);
   const f = pxPerMM / CSS_PX_PER_MM;                     // معامل التصغير البصريّ للحاوية
 
@@ -319,10 +338,64 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   useEffect(() => {
     if (!spec) return;
     ensureFonts([spec.title.font, spec.style.bodyFont, spec.grid.font]).then(redraw);
-  }, [spec?.title.font, spec?.style.bodyFont, spec?.grid.font, redraw]); // eslint-disable-line react-hooks/exhaustive-deps
+    ensureLogo(spec).then(redraw);
+  }, [spec?.title.font, spec?.style.bodyFont, spec?.grid.font, spec?.brand?.logo, redraw]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // حفظٌ محلّيّ
-  useEffect(() => { if (spec) { try { localStorage.setItem(LS_KEY, JSON.stringify(spec)); } catch { /* */ } } }, [spec]);
+  useEffect(() => {
+    if (!spec) return undefined;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(spec)); } catch { /* */ }
+    const t = setTimeout(() => { saveCur(); saveStudio({ sheets: sheetsRef.current.filter(Boolean), cur: curRef.current }); }, 1500);
+    return () => clearTimeout(t);
+  }, [spec, layerData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- اللوحات (أطلس): كلُّ لوحةٍ مواصفةٌ وبياناتها ---------- */
+  function okStatus(d) { return Object.fromEntries(Object.entries(d || {}).map(([k, fc]) => [k, { state: 'ok', n: fc.features.length }])); }
+  function sheetInfo(s) { return { n: sheetsRef.current.length, cur: curRef.current, names: sheetsRef.current.map((x, i) => (i === curRef.current ? s : x?.spec)?.title?.text || `لوحة ${i + 1}`) }; }
+  function saveCur() { if (specRef.current) sheetsRef.current[curRef.current] = { spec: clone(specRef.current), data: dataRef.current }; }
+  const showEntry = async (e) => {
+    const v = { ...e.spec.view };
+    dataRef.current = e.data || {}; setLayerData(dataRef.current); setStatus(okStatus(dataRef.current));
+    setSpec(clone(e.spec)); setSheetN(sheetInfo(e.spec)); setAreaQ(e.spec.aoi.query || '');
+    await new Promise((r) => setTimeout(r, 380));   // بعد أن تأخذ الحاويةُ مقاسَ الورقة
+    const map = mapRef.current;
+    if (map) { map.jumpTo({ center: v.center, zoom: v.zoom, bearing: v.bearing || 0 }); await applyStyle(map); redraw(); }
+  };
+  const openSheet = async (i) => { if (i === curRef.current || !sheetsRef.current[i]) return; saveCur(); curRef.current = i; await showEntry(sheetsRef.current[i]); };
+  const newSheet = async (title) => {
+    saveCur();
+    const s = clone(specRef.current);
+    s.layers = []; dropCalc(s); s.title.text = title || 'لوحة جديدة'; s.title.subtitle = ''; s.texts.notes = ''; s.furniture.legend.title = '';
+    sheetsRef.current.push({ spec: s, data: {} }); curRef.current = sheetsRef.current.length - 1;
+    await showEntry(sheetsRef.current[curRef.current]);
+  };
+  const rmSheet = async (i) => {
+    if (sheetsRef.current.length < 2 || agentBusy.current || !window.confirm('حذف هذه اللوحة؟')) return;
+    saveCur(); const was = curRef.current; sheetsRef.current.splice(i, 1);
+    if (i === was) { curRef.current = Math.max(0, i - 1); await showEntry(sheetsRef.current[curRef.current]); } else { if (i < was) curRef.current--; setSheetN(sheetInfo(specRef.current)); }
+  };
+  const settle = async () => {
+    await new Promise((r) => setTimeout(r, 700));
+    const map = mapRef.current; if (!map) return;
+    await new Promise((ok) => { const t = setTimeout(ok, 9000); map.once('idle', () => { clearTimeout(t); ok(); }); map.triggerRepaint(); });
+  };
+  const snap = () => { saveCur(); return { sheets: sheetsRef.current.map((x) => ({ spec: clone(x.spec), data: x.data })), cur: curRef.current }; };
+  const restore = (k) => { sheetsRef.current = k.sheets.map((x) => ({ spec: clone(x.spec), data: x.data })); curRef.current = k.cur; return showEntry(sheetsRef.current[k.cur]); };
+  // صورةٌ مصغّرة للورقة كما هي — لينظر إليها الوكيل قبل أن يسلّم
+  const shot = async () => {
+    await settle();
+    const map = mapRef.current, Lc = layoutRef.current; if (!map || !Lc) return null;
+    const k = 1200 / Math.max(Lc.W, Lc.H), c = document.createElement('canvas'); c.width = Math.round(Lc.W * k); c.height = Math.round(Lc.H * k);
+    drawSheet(c.getContext('2d'), specRef.current, Lc, k, view(), { mapImage: map.getCanvas(), insetGeo: insetRef.current });
+    return c.toDataURL('image/jpeg', 0.75).split(',')[1];
+  };
+  const env = {
+    apiBase, get: () => specRef.current, mutate: setSpec, data: () => dataRef.current, status: (id) => statusRef.current[id],
+    put: (id, fc) => { dataRef.current = { ...dataRef.current, [id]: fc }; setLayerData((d) => ({ ...d, [id]: fc })); setStatus((st) => ({ ...st, [id]: { state: 'ok', n: fc.features.length } })); },
+    datasets: [...attached, ...library.filter((d) => !attached.some((a) => a.slug === d.slug))].filter((d) => d.kind === 'geojson' || d.kind === 'csv'),
+    pickArea: (r) => pickArea(r), fit: () => fitArea(), refit: () => { if (!layoutRef.current?.side) fitArea(); },
+    newSheet, sheets: () => sheetInfo(specRef.current).names, current: () => curRef.current,
+  };
 
   /* ---------- التفاعل: سحبٌ وتكبير بحسابنا (الحاويةُ مصغّرةٌ بـ CSS) ---------- */
   const drag = useRef(null);
@@ -350,15 +423,12 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- التصدير ---------- */
-  const doExport = async (fmt) => {
-    const map = mapRef.current, s = specRef.current, Lc = layoutRef.current;
-    if (!map || !s) return;
-    setExpOpen(false);
-    if (s.layers.some((l) => l.visible && status[l.id]?.state === 'loading') && !window.confirm('بعضُ الطبقات ما زالت تُحمَّل وقد لا تظهر في الملفّ. التصدير الآن؟')) return;
-    setExp({ fmt, step: 'تحضير الدقّة العالية…' });
-    try {
+  /* لوحةٌ واحدة بدقّة الطباعة (والمعاينةُ تعود كما كانت) */
+  const renderSheet = async (wantDpi, onStep) => {
+      const map = mapRef.current, s = specRef.current, Lc = layoutRef.current;
       await ensureFonts([s.title.font, s.style.bodyFont, s.grid.font]);
-      let dpi = s.paper.dpi;
+      await ensureLogo(s);
+      let dpi = wantDpi;
       // سقوفٌ آمنة للمتصفّح: الورقة ≤ 110 ميغابكسل، والخريطة ≤ حدود WebGL
       const maxArea = 110e6;
       const area = (Lc.W / 25.4 * dpi) * (Lc.H / 25.4 * dpi);
@@ -377,13 +447,13 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
         map.setStyle(st, { diff: false });
       }
       map.setPixelRatio(pr);
-      setExp({ fmt, step: 'تحميل البلاطات بالدقّة الكاملة…' });
+      onStep('تحميل البلاطات بالدقّة الكاملة…');
       await new Promise((ok) => { const t = setTimeout(ok, 45000); map.once('idle', () => { clearTimeout(t); ok(); }); map.triggerRepaint(); });
       await new Promise((r) => setTimeout(r, 120));
       const mc = map.getCanvas();
       const realPR = mc.width / cssW;
       const effDpi = Math.min(dpi, Math.floor(realPR * 96));
-      setExp({ fmt, step: 'تركيب الورقة…' });
+      onStep('تركيب الورقة…');
       const sheet = document.createElement('canvas');
       const pxmm = effDpi / 25.4;
       sheet.width = Math.round(Lc.W * pxmm); sheet.height = Math.round(Lc.H * pxmm);
@@ -393,8 +463,50 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
       // إرجاعُ المعاينة
       map.setPixelRatio(previewPR());
       if (boost) map.setStyle(await buildStyle(s, dataRef.current, aoiRef.current), { diff: false });
+      return { sheet, effDpi };
+  };
+  const toPdf = async (pages, name, meta) => {
+    const { jsPDF } = await import('jspdf');
+    let pdf = null;
+    for (const p of pages) {
+      const o = p.W > p.H ? 'l' : 'p';
+      if (!pdf) pdf = new jsPDF({ unit: 'mm', format: [p.W, p.H], orientation: o, compress: true }); else pdf.addPage([p.W, p.H], o);
+      pdf.addImage(p.jpg, 'JPEG', 0, 0, p.W, p.H, undefined, 'FAST');
+    }
+    pdf.setProperties({ title: meta.title.text || 'PalNovaa Map', subject: meta.title.subtitle || '', creator: 'PalNovaa Engine — Static Maps', author: meta.texts.author || '' });
+    save(pdf.output('blob'), name + '.pdf');
+  };
+  const fileBase = (s) => (s.title.text || 'PalNovaa-map').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 60) || 'PalNovaa-map';
+  const exportAtlas = async () => {
+    if (agentBusy.current) { flash('الوكيلُ يعمل — انتظر حتى ينتهي'); return; }
+    setExpOpen(false); saveCur();
+    const back = curRef.current, n = sheetsRef.current.length, pages = [], dpi = Math.min(specRef.current.paper.dpi, n > 3 ? 200 : 300), meta = sheetsRef.current[0].spec;
+    try {
+      for (let i = 0; i < n; i++) {
+        setExp({ fmt: 'pdf', step: `اللوحة ${i + 1} من ${n}…` });
+        if (i !== curRef.current) await openSheet(i);
+        await settle();
+        const { sheet } = await renderSheet(dpi, () => {}), Lc = layoutRef.current;
+        pages.push({ W: Lc.W, H: Lc.H, jpg: sheet.toDataURL('image/jpeg', 0.93) });
+        sheet.width = 1; sheet.height = 1;
+      }
+      setExp({ fmt: 'pdf', step: 'حفظ الأطلس…' });
+      await toPdf(pages, `أطلس — ${fileBase(meta)} — ${n} لوحات`, meta);
+      flash(`صُدّر الأطلس: ${n} لوحات بدقّة ${dpi}dpi ✓`);
+    } catch (e) { try { mapRef.current.setPixelRatio(previewPR()); } catch { /* */ } flash('تعذّر التصدير: ' + (e.message || e)); }
+    setExp(null);
+    if (curRef.current !== back) openSheet(back);
+  };
+  const doExport = async (fmt) => {
+    const map = mapRef.current, s = specRef.current, Lc = layoutRef.current;
+    if (!map || !s) return;
+    setExpOpen(false);
+    if (s.layers.some((l) => l.visible && status[l.id]?.state === 'loading') && !window.confirm('بعضُ الطبقات ما زالت تُحمَّل وقد لا تظهر في الملفّ. التصدير الآن؟')) return;
+    setExp({ fmt, step: 'تحضير الدقّة العالية…' });
+    try {
+      const { sheet, effDpi } = await renderSheet(s.paper.dpi, (step) => setExp({ fmt, step }));
       setExp({ fmt, step: 'حفظ الملفّ…' });
-      const base = (s.title.text || 'PalNovaa-map').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 60) || 'PalNovaa-map';
+      const base = fileBase(s);
       const name = `${base} — ${s.paper.size} ${s.paper.orientation === 'landscape' ? 'L' : 'P'} ${effDpi}dpi`;
       if (fmt === 'png') {
         const b = await new Promise((ok) => sheet.toBlob(ok, 'image/png'));
@@ -403,11 +515,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
         const b = await new Promise((ok) => sheet.toBlob(ok, 'image/jpeg', 0.94));
         save(await jpegWithDpi(b, effDpi), name + '.jpg');
       } else {
-        const { jsPDF } = await import('jspdf');
-        const pdf = new jsPDF({ unit: 'mm', format: [Lc.W, Lc.H], orientation: Lc.W > Lc.H ? 'l' : 'p', compress: true });
-        pdf.setProperties({ title: s.title.text || 'PalNovaa Map', subject: s.title.subtitle || '', creator: 'PalNovaa Engine — Static Maps', author: s.texts.author || '' });
-        pdf.addImage(sheet.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, Lc.W, Lc.H, undefined, 'FAST');
-        save(pdf.output('blob'), name + '.pdf');
+        await toPdf([{ W: Lc.W, H: Lc.H, jpg: sheet.toDataURL('image/jpeg', 0.95) }], name, s);
       }
       setExp(null);
       flash(effDpi < s.paper.dpi ? `صُدِّرت بدقّة ${effDpi}dpi (أقصى ما يسمح به المتصفّح لهذا المقاس)` : `صُدِّرت بدقّة ${effDpi}dpi ✓`);
@@ -456,10 +564,10 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
   const pickArea = (r) => {
     setAreaRes(null);
     fitPending.current = true;
-    setLayerData({});
-    setSpec((s) => { s.aoi.pn = { id: r.id, place: null, zone: s.aoi.pn?.zone || null, name: r.short }; s.aoi.query = r.short; s.aoi.name = r.short; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.legend = ''; return s; });
+    dataRef.current = {}; setLayerData({});
+    setSpec((s) => { s.aoi.pn = { id: r.id, place: null, zone: s.aoi.pn?.zone || null, name: r.short }; s.aoi.query = r.short; s.aoi.name = r.short; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.legend = ''; return dropCalc(s); });
   };
-  const clearArea = () => { setLayerData({}); setSpec((s) => { s.aoi.pn = null; s.aoi.query = ''; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.name = ''; return s; }); };
+  const clearArea = () => { setLayerData({}); setSpec((s) => { s.aoi.pn = null; s.aoi.query = ''; s.aoi.geojson = null; s.aoi.bbox = null; s.aoi.name = ''; return dropCalc(s); }); };
 
   if (!spec && ask) {
     return (
@@ -516,6 +624,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
               <div className="sms-seg">{[150, 200, 300, 400].map((d) => <button key={d} className={spec.paper.dpi === d ? 'on' : ''} onClick={() => up('paper.dpi', d)}>{d}<small>dpi</small></button>)}</div>
               <small className="sms-menu-n" dir="ltr">{Math.round(W / 25.4 * spec.paper.dpi)} × {Math.round(H / 25.4 * spec.paper.dpi)} px</small>
               <button onClick={() => doExport('pdf')}><b>PDF</b><span>للطباعة بالمقاس الحقيقيّ</span></button>
+              {sheetN.n > 1 && <button onClick={exportAtlas}><b>أطلس</b><span>كلّ اللوحات ({sheetN.n}) في PDF واحد</span></button>}
               <button onClick={() => doExport('png')}><b>PNG</b><span>بلا فقد · يحمل الـ DPI</span></button>
               <button onClick={() => doExport('jpg')}><b>JPG</b><span>حجمٌ أصغر للمشاركة</span></button>
             </div>
@@ -526,8 +635,15 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
       <div className="sms-body">
         {/* ─── لوحة التحكّم ─── */}
         <aside className="sms-side">
-          <nav className="sms-tabs">{TABS.map(([id, l]) => <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{l}</button>)}</nav>
-          <div className="sms-pane">
+          <div className="sms-side-sw" role="tablist">
+            <button role="tab" aria-selected={side === 'agent'} className={side === 'agent' ? 'on' : ''} onClick={() => setSide('agent')}>وكيل الخرائط</button>
+            <button role="tab" aria-selected={side === 'manual'} className={side === 'manual' ? 'on' : ''} onClick={() => setSide('manual')}>تحكّمٌ يدويّ</button>
+          </div>
+          <div className="sms-agent" hidden={side !== 'agent'}>
+            <AgentDock env={env} ready={phase === 'ready' && !loading && !exp && (!spec.aoi.pn || !!spec.aoi.geojson)} prompt={STUDY_RE.test(prompt || '') ? prompt : ''} authHeaders={authHeaders} snap={snap} restore={restore} shot={shot} busyRef={agentBusy} />
+          </div>
+          {side === 'manual' && <nav className="sms-tabs">{TABS.map(([id, l]) => <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{l}</button>)}</nav>}
+          <div className="sms-pane" hidden={side !== 'manual'}>
             {tab === 'paper' && (<>
               <Sec t="سلسلة الورق">
                 <Seg v={spec.paper.series} opts={[['A', 'A — ISO'], ['B', 'B — ISO']]} on={(v) => setSpec((s) => { s.paper.series = v; s.paper.size = v + s.paper.size.slice(1); return s; })} />
@@ -721,7 +837,28 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
               </Sec>
             </>)}
 
+            {tab === 'brand' && (<>
+              <Sec t="ترويسة الجهة">
+                <input className="sms-in" value={spec.brand.org} onChange={(e) => up('brand.org', e.target.value)} placeholder="اسم البلديّة أو الجهة" />
+                <input className="sms-in" value={spec.brand.dept} onChange={(e) => up('brand.dept', e.target.value)} placeholder="القسم (اختياريّ)" />
+                <div className="sms-row">
+                  <label className="sms-btn ghost sms-file">{spec.brand.logo ? 'تغيير الشعار' : 'إضافة شعار'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(e) => { const f1 = e.target.files?.[0]; e.target.value = ''; if (f1) readLogo(f1).then((d) => up('brand.logo', d)).catch(() => flash('تعذّرت قراءة الصورة')); }} /></label>
+                  {spec.brand.logo && <><img className="sms-logo" src={spec.brand.logo} alt="شعار الجهة" /><button className="sms-btn ghost" onClick={() => up('brand.logo', '')}>إزالة</button></>}
+                </div>
+              </Sec>
+              <Sec t="خانات الاعتماد">
+                <input className="sms-in" value={spec.brand.approval.join('، ')} onChange={(e) => up('brand.approval', e.target.value.split(/[،,]\s*/).slice(0, 4))} onBlur={(e) => up('brand.approval', e.target.value.split(/[،,]/).map((x) => x.trim()).filter(Boolean).slice(0, 4))} placeholder="مثال: إعداد، تدقيق، اعتماد" />
+              </Sec>
+              <Sec t="الطابع">
+                <div className="sma-themes flat">{Object.entries(THEMES).map(([k, t]) => <button key={k} onClick={() => setSpec((s) => applyDesign(s, k))}><i>{t.sw.map((c) => <u key={c} style={{ background: c }} />)}</i>{t.ar}</button>)}</div>
+              </Sec>
+            </>)}
+
             {tab === 'items' && (<>
+              {(spec.insights.kpis.length > 0 || spec.insights.bars.length > 0) && <Sec t="لوحة المؤشّرات">
+                <Toggle label="إظهارها على الورقة" v={spec.insights.on} on={(v) => up('insights.on', v)} />
+                {spec.insights.on && <><input className="sms-in" value={spec.insights.title} onChange={(e) => up('insights.title', e.target.value)} placeholder="عنوان اللوحة" /><textarea className="sms-ta" rows={3} value={spec.insights.note} onChange={(e) => up('insights.note', e.target.value)} placeholder="الخلاصة" /></>}
+              </Sec>}
               <Sec t="مفتاح الخريطة">
                 <Toggle label="إظهار المفتاح" v={spec.furniture.legend.on} on={(v) => up('furniture.legend.on', v)} />
                 {spec.furniture.legend.on && (<>
@@ -766,8 +903,12 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
             <button onClick={() => !spec.view.scaleLock && mapRef.current?.zoomTo(mapRef.current.getZoom() - 0.5, { duration: 0 })} title="تصغير">−</button>
             <button onClick={fitArea} title="ملاءمة">⤢</button>
           </div>
+          <div className="sms-sheets" role="tablist" aria-label="اللوحات">
+            {sheetN.n > 1 && sheetN.names.map((t, i) => <span key={i} className={i === sheetN.cur ? 'on' : ''}><button role="tab" aria-selected={i === sheetN.cur} title={i === sheetN.cur ? spec.title.text : t} onClick={() => !agentBusy.current && !exp && openSheet(i)}><b>{i + 1}</b>{i === sheetN.cur ? spec.title.text : t}</button>{i === sheetN.cur && <button className="x" onClick={() => rmSheet(i)} aria-label="حذف اللوحة">×</button>}</span>)}
+            <button className="add" disabled={phase !== 'ready' || !!exp} onClick={() => !agentBusy.current && newSheet('')} title="لوحةٌ جديدة بنفس المنطقة والتصميم">+ لوحة</button>
+          </div>
           <div className="sms-tip">اسحب لتحريك الخريطة · العجلة للتكبير · ما تراه هو ما يُطبع</div>
-          {review && <ReviewCard r={review} onClose={() => setReview(null)} />}
+          {review && (review.missing?.length > 0 || review.issues?.length > 0 || review.fixes?.length > 0) && <ReviewCard r={review} onClose={() => setReview(null)} />}
         </main>
       </div>
       {toast && <div className="sms-toast">{toast}</div>}
@@ -777,7 +918,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
 
 /* ---------- تقريرُ المراجِع الكارتوغرافيّ: ما أُصلح، ومصدرُ كلّ طبقة، وما ليس في المكتبة ---------- */
 function ReviewCard({ r, onClose }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!!r.missing?.length);
   const fixes = [...(r.issues || []), ...(r.fixes || [])];
   const src = { library: 'مكتبة PalNovaa', user: 'بياناتك', osm: 'OpenStreetMap' };
   return (
@@ -799,6 +940,18 @@ function ReviewCard({ r, onClose }) {
       )}
     </div>
   );
+}
+
+/* شعارٌ مصغّر يُحفظ مع الخريطة (لا يُرفع لأيّ مكان) */
+async function readLogo(file) {
+  if (file.size > 8e6) throw new Error('big');
+  const url = URL.createObjectURL(file);
+  try {
+    const i = new Image(); i.src = url; await i.decode();
+    const iw = i.naturalWidth || 400, ih = i.naturalHeight || 400, k = Math.min(1, 600 / Math.max(iw, ih)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png');
+  } finally { URL.revokeObjectURL(url); }
 }
 
 /* ---------- أدوات واجهةٍ صغيرة ---------- */

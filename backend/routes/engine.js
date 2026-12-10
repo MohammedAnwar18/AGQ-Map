@@ -2411,6 +2411,46 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
     }
 });
 
+/* ---------- وكيلُ الخرائط: يعمل داخل الاستوديو (يقرّر فقط؛ الحسابُ والرسمُ في المتصفّح) ---------- */
+const mapAgent = require('../engine-mapagent');
+const mapAgentHits = new Map();   // ident ← أوقاتُ آخر ساعة
+function mapAgentOk(ident, cap = 90) {
+    const now = Date.now(), L = (mapAgentHits.get(ident) || []).filter((t) => now - t < 3600e3);
+    if (L.length >= cap) return false;
+    L.push(now); mapAgentHits.set(ident, L);
+    if (mapAgentHits.size > 5000) mapAgentHits.clear();
+    return true;
+}
+// POST /api/engine/staticmap/agent { message, state, history, results, seen } → { ok, say, ops, done, suggest }
+router.post('/staticmap/agent', optionalAuth, async (req, res) => {
+    try {
+        const b = req.body || {}, message = clip(b.message, 1500);
+        if (!message) return res.json({ ok: false, reason: 'empty' });
+        if (!mapAgentOk(identOf(req))) return res.status(429).json({ ok: false, reason: 'طلباتٌ كثيرة خلال ساعة — جرّب بعد قليل' });
+        const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('plan');
+        if (!KEY) return res.json({ ok: false, reason: 'missing_key' });
+        const DATA_API = require('../dataengine/library').DATA_API;
+        const rows = (await pnCatalog(DATA_API).catch(() => [])).filter((l) => !l.live && !/_oms|_osm|open\s*(street\s*map|map\s*street)/i.test(`${l.slug} ${l.name_ar || ''} ${l.name_en || ''}`));   // المخزَّنُ عندنا فقط، وبلا OSM
+        const state = b.state && typeof b.state === 'object' ? b.state : {};
+        const user = mapAgent.userMsg({ message, state, history: Array.isArray(b.history) ? b.history : [], results: Array.isArray(b.results) ? b.results : [], seen: Array.isArray(b.seen) ? b.seen : [], catalog: catalogText(catalogFor(rows, state.area?.id)) });
+        let out = null;
+        for (const k of [KEY, USE_OAI ? '' : nextKey('plan', [KEY])].filter(Boolean)) {
+            try { out = parseJSONLoose(await quickComplete(k, mapAgent.SYS, user, 2900)); if (out) break; } catch (e) { console.warn('engine: mapagent', String(e.message || e).slice(0, 160)); }
+        }
+        if (!out || typeof out !== 'object') return res.json({ ok: false, reason: 'لم أفهم الطلب — أعد صياغته' });
+        return res.json({ ok: true, ...mapAgent.clean(out) });
+    } catch (err) { return res.json({ ok: false, reason: identity.friendly(err.message) }); }
+});
+// POST /api/engine/staticmap/see { shot(jpeg base64), prompt } → { ok, issues } — نظرةُ الوكيل إلى ورقته
+router.post('/staticmap/see', optionalAuth, async (req, res) => {
+    try {
+        const shot = String(req.body?.shot || '');
+        if (!/^[A-Za-z0-9+/=]{2000,1400000}$/.test(shot) || !mapAgentOk('see:' + identOf(req), 40)) return res.json({ ok: true, issues: [] });
+        const issues = await eye.judge({ shot, prompt: clip(req.body?.prompt, 600), route: routeFor('look'), postJSON, spend: router_.spend, system: mapAgent.LOOK });
+        return res.json({ ok: true, issues: issues.slice(0, 3) });
+    } catch { return res.json({ ok: true, issues: [] }); }
+});
+
 /* ============================ التوليد (بثّ حيّ) ============================ */
 // POST /api/engine/generate-stream  (SSE) — نفس مدخلات /generate
 /* ============================ قلبُ البناء (مشترك) ============================

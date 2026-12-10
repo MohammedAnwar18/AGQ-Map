@@ -25,6 +25,8 @@ export function defaultSpec(lang = 'ar') {
       rf: true,
       inset: { on: true },
     },
+    brand: { org: '', dept: '', logo: '', approval: [] },
+    insights: { on: false, title: '', kpis: [], bars: [], note: '' },
     style: { paper: '#ffffff', ink: '#111827', ink2: '#1f2937', accent: '#E07B39', frame: 'double', bodyFont: lang === 'ar' ? 'Cairo' : 'Inter' },
   };
 }

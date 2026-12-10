@@ -5,6 +5,8 @@
    ===================================================================== */
 
 /* ---------- الورق: سلسلتا ISO 216 (A و B)، بالمليمتر عموديّاً ---------- */
+import { hasBrand, brandHeight, drawBrand, approvalHeight, drawApproval, hasInsights, insightsHeight, drawInsights } from './sheetExtras';
+
 export const PAPER = {
   A: { A0: [841, 1189], A1: [594, 841], A2: [420, 594], A3: [297, 420], A4: [210, 297], A5: [148, 210] },
   B: { B0: [1000, 1414], B1: [707, 1000], B2: [500, 707], B3: [353, 500], B4: [250, 353], B5: [176, 250] },
@@ -109,8 +111,9 @@ export function computeLayout(spec) {
     L.mapBox = { x: mx, y: content.y, w: content.w - pw - gap, h: content.h };
     L.panelRight = panelRight;
   } else {
-    const th = Math.max(16 * k, (spec.title.size || 24 * k) * MM_PER_PT * 2.4 + (spec.title.subtitle ? 6 * k : 0));
-    const ph = Math.min(Math.max(content.h * 0.2, 46 * k), 120 * k);
+    const th = Math.max(brandHeight(spec, L) + 2 * k, 16 * k, (spec.title.size || 24 * k) * MM_PER_PT * 2.4 + (spec.title.subtitle ? 6 * k : 0));
+    const ins = hasInsights(spec);
+    const ph = Math.min(Math.max(content.h * (ins ? 0.26 : 0.2), (ins ? 62 : 46) * k), (ins ? 150 : 120) * k);
     L.titleBand = { x: content.x, y: content.y, w: content.w, h: th };
     L.panel = { x: content.x, y: content.y + content.h - ph, w: content.w, h: ph };
     L.mapBox = { x: content.x, y: content.y + th + gap * 0.5, w: content.w, h: content.h - th - ph - gap * 1.5 };
@@ -181,13 +184,13 @@ function drawFrames(ctx, spec, L) {
 }
 
 /* ---------- النصوص ---------- */
-const font = (w, sizeMM, fam) => `${w} ${sizeMM}px "${fam}", "Cairo", "Noto Sans", sans-serif`;
-function setText(ctx, spec, align) {
+export const font = (w, sizeMM, fam) => `${w} ${sizeMM}px "${fam}", "Cairo", "Noto Sans", sans-serif`;
+export function setText(ctx, spec, align) {
   const rtl = spec.lang === 'ar';
   ctx.direction = rtl ? 'rtl' : 'ltr';
   ctx.textAlign = align || (rtl ? 'right' : 'left');
 }
-function wrapLines(ctx, text, maxW) {
+export function wrapLines(ctx, text, maxW) {
   const out = [];
   for (const para of String(text || '').split('\n')) {
     const words = para.split(/\s+/).filter(Boolean);
@@ -210,8 +213,19 @@ function drawTitle(ctx, spec, L) {
   let box;
   if (L.side) {
     box = { x: L.panel.x + 3 * k, y: L.panel.y + 2 * k, w: L.panel.w - 6 * k };
+    if (hasBrand(spec)) {
+      const bh = brandHeight(spec, L);
+      drawBrand(ctx, spec, { ...box, h: bh }, k);
+      ctx.fillStyle = spec.style.accent || '#E07B39'; ctx.fillRect(box.x, box.y + bh + 1 * k, box.w, 0.3 * k);
+      box.y += bh + 3 * k;
+    }
   } else {
     box = { x: L.titleBand.x, y: L.titleBand.y, w: L.titleBand.w };
+    if (hasBrand(spec)) {
+      const bw = box.w * 0.24, al = t.align || 'center';
+      drawBrand(ctx, spec, { x: spec.lang === 'ar' ? box.x + box.w - bw : box.x, y: box.y, w: bw, h: L.titleBand.h - 2 * k }, k);
+      if (al === 'center') { box.x += bw + 2 * k; box.w -= 2 * (bw + 2 * k); } else { if (spec.lang !== 'ar') box.x += bw + 2 * k; box.w -= bw + 2 * k; }
+    }
   }
   const align = L.side ? (spec.lang === 'ar' ? 'right' : 'left') : (t.align || 'center');
   const ax = align === 'center' ? box.x + box.w / 2 : (align === 'right' ? box.x + box.w : box.x);
@@ -427,14 +441,22 @@ function drawPanel(ctx, spec, L, view, opts) {
     const bottom = P.y + P.h;
     const credH = creditsHeight(ctx, spec, L, w, body);
     const nsH = (spec.furniture.north.on || spec.furniture.scalebar.on) ? 26 * k : 0;
-    const minInset = spec.furniture.inset.on ? Math.min(w * 0.6, 50 * k) : 0;
-    const legendMaxH = bottom - credH - minInset - nsH - y - 8 * k;
+    const ins = hasInsights(spec), apH = approvalHeight(spec, L), foot = credH + (apH ? apH + 2.5 * k : 0);
+    let insH = ins ? insightsHeight(ctx, spec, w, k) : 0;
+    const room = bottom - foot - nsH - y - 8 * k;
+    // المؤشّراتُ أَولى من الخريطة الدالّة حين تضيق اللوحة
+    let minInset = spec.furniture.inset.on ? Math.min(w * 0.6, 50 * k) : 0;
+    if (ins && insH + minInset > room * 0.72) minInset = insH + 26 * k > room * 0.72 ? 0 : 26 * k;
+    insH = Math.min(insH, room * 0.6);
+    const legendMaxH = room - minInset - insH;
     if (spec.furniture.legend.on) y = drawLegend(ctx, spec, L, { x, y: y + 2 * k, w, h: legendMaxH }, body) + 4 * k;
+    if (ins) y = drawInsights(ctx, spec, { x, y, w, h: Math.min(insH, bottom - foot - nsH - minInset - y - 5 * k) }, k) + 3 * k;
     // الخريطةُ الدالّة تأخذ ما تبقّى من المساحة (بحدٍّ أعلى) فتتوازن اللوحة
-    const free = bottom - credH - nsH - y - 8 * k;
-    const insetH = spec.furniture.inset.on ? Math.max(minInset, Math.min(free, w * 1.05)) : 0;
+    const free = bottom - foot - nsH - y - 8 * k;
+    const insetH = minInset ? Math.max(Math.min(minInset, Math.max(free, 0)), Math.min(free, w * 1.05)) : 0;
     let yB = bottom - credH;
     drawCredits(ctx, spec, L, { x, y: yB, w }, body);
+    if (apH) { yB -= apH + 2 * k; drawApproval(ctx, spec, { x, y: yB, w, h: apH }, k); yB -= 0.5 * k; }
     if (insetH) { yB -= insetH + 3 * k; drawInset(ctx, spec, L, { x, y: yB, w, h: insetH }, view, opts, body); }
     if (nsH) {
       yB -= nsH + 2 * k;
@@ -449,11 +471,12 @@ function drawPanel(ctx, spec, L, view, opts) {
     // شريطٌ سفليّ بأعمدة: المفتاح | الشمال+المقياس | الخريطة الدالّة | المصادر
     const cols = [];
     const wAll = P.w;
-    const legendW = wAll * (spec.furniture.inset.on ? 0.42 : 0.55);
-    const nsW = wAll * 0.2;
-    const insetW = spec.furniture.inset.on ? wAll * 0.16 : 0;
-    const credW = wAll - legendW - nsW - insetW;
-    const order = [['legend', legendW], ['ns', nsW], ['inset', insetW], ['cred', credW]].filter(([, w]) => w > 0);
+    const ins = hasInsights(spec), insW = ins ? wAll * 0.28 : 0, apH = approvalHeight(spec, L);
+    const legendW = wAll * (ins ? (spec.furniture.inset.on ? 0.24 : 0.32) : spec.furniture.inset.on ? 0.42 : 0.55);
+    const nsW = wAll * (ins ? 0.15 : 0.2);
+    const insetW = spec.furniture.inset.on ? wAll * (ins ? 0.12 : 0.16) : 0;
+    const credW = wAll - legendW - nsW - insetW - insW;
+    const order = [['legend', legendW], ['insights', insW], ['ns', nsW], ['inset', insetW], ['cred', credW]].filter(([, w]) => w > 0);
     if (rtl) { /* من اليمين */ }
     let cx = rtl ? P.x + P.w : P.x;
     for (const [id, w] of order) {
@@ -465,6 +488,7 @@ function drawPanel(ctx, spec, L, view, opts) {
     for (const c of cols) {
       const bx = c.x + pad, bw = c.w - 2 * pad;
       if (c.id === 'legend' && spec.furniture.legend.on) drawLegend(ctx, spec, L, { x: bx, y, w: bw, h }, body);
+      if (c.id === 'insights') drawInsights(ctx, spec, { x: bx, y: y + 1 * k, w: bw, h: h - 2 * k }, k);
       if (c.id === 'ns') {
         const naW = spec.furniture.north.on ? Math.min(16 * k, bw * 0.3) : 0;
         if (spec.furniture.north.on) drawNorth(ctx, spec, { x: bx + (bw - naW) / 2, y: y + 1 * k, w: naW, h: h * 0.45 }, view.bearing, k);
@@ -472,6 +496,7 @@ function drawPanel(ctx, spec, L, view, opts) {
       }
       if (c.id === 'inset' && spec.furniture.inset.on) drawInset(ctx, spec, L, { x: bx, y: y + 1 * k, w: bw, h: h - 2 * k }, view, opts, body);
       if (c.id === 'cred') drawCredits(ctx, spec, L, { x: bx, y: y + h - creditsHeight(ctx, spec, L, bw, body), w: bw }, body);
+      if (c.id === 'cred' && apH && h - creditsHeight(ctx, spec, L, bw, body) > apH + 3 * k) drawApproval(ctx, spec, { x: bx, y: y + 1 * k, w: bw, h: apH }, k);
     }
   }
 }
@@ -630,13 +655,14 @@ function drawScale(ctx, spec, L, box, view, body, align) {
   const bh = 1.6 * k;
   const ink = spec.style.ink || '#111';
   const style = spec.furniture.scalebar.style || 'alternating';
+  const pp = spec.style.paper || '#fff';
   ctx.save();
   ctx.lineWidth = 0.22 * k; ctx.strokeStyle = ink; ctx.fillStyle = ink;
   // الشريط يقرأ من اليسار إلى اليمين دائماً (0 يساراً) كما في المعايير الدوليّة
   if (style === 'alternating') {
     const sl = len / segs;
     for (let i = 0; i < segs; i++) {
-      ctx.fillStyle = i % 2 ? '#fff' : ink;
+      ctx.fillStyle = i % 2 ? pp : ink;
       ctx.fillRect(x0 + i * sl, y0, sl, bh);
     }
     ctx.strokeRect(x0, y0, len, bh);
@@ -645,8 +671,8 @@ function drawScale(ctx, spec, L, box, view, body, align) {
   } else if (style === 'double') {
     const sl = len / segs;
     for (let i = 0; i < segs; i++) {
-      ctx.fillStyle = i % 2 ? '#fff' : ink; ctx.fillRect(x0 + i * sl, y0, sl, bh / 2);
-      ctx.fillStyle = i % 2 ? ink : '#fff'; ctx.fillRect(x0 + i * sl, y0 + bh / 2, sl, bh / 2);
+      ctx.fillStyle = i % 2 ? pp : ink; ctx.fillRect(x0 + i * sl, y0, sl, bh / 2);
+      ctx.fillStyle = i % 2 ? ink : pp; ctx.fillRect(x0 + i * sl, y0 + bh / 2, sl, bh / 2);
     }
     ctx.strokeRect(x0, y0, len, bh);
   } else { // ticks
@@ -761,7 +787,7 @@ function drawCredits(ctx, spec, L, box, body) {
   let y = box.y + fs;
   for (const ln of creditLines(spec)) {
     ctx.font = font(ln.w, ln.small ? fs * 0.9 : fs, body);
-    ctx.fillStyle = ln.faint ? '#9ca3af' : (ln.small ? '#6b7280' : (spec.style.ink2 || '#374151'));
+    ctx.fillStyle = ln.faint ? '#9ca3af' : (ln.small ? (isDarkColor(spec.style.paper || '#ffffff') ? '#9aa8ba' : '#6b7280') : (spec.style.ink2 || '#374151'));
     for (const t of wrapLines(ctx, ln.text, box.w)) { ctx.fillText(t, ax, y); y += fs * 1.45; }
   }
 }

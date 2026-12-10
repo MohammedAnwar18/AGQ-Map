@@ -55,18 +55,18 @@ const JUDGE = `أنت مديرُ تصميمٍ يفحص لقطةَ شاشةٍ (14
 أخرِج JSON وحده: {"issues":[{"what":"العيبُ وموضعُه","fix":"الإصلاحُ المحدّد"}]} — حتى 4، والأهمّ أوّلاً. إن كان سليماً: {"issues":[]}`;
 
 /* route: من الراوتر {provider,key,model}. لا ترمي */
-async function judge({ shot, prompt, route, postJSON, spend }) {
+async function judge({ shot, prompt, route, postJSON, spend, system = JUDGE }) {
     if (!shot || !route) return [];
     const ask = 'طلبُ المستخدم: ' + String(prompt || '').slice(0, 700);
     try {
         let text = '';
         if (route.provider === 'claude') {
-            const d = await postJSON('https://api.anthropic.com/v1/messages', { model: route.model, max_tokens: 900, ...(/haiku-5-5/.test(route.model) ? { thinking: { type: 'disabled' } } : {}), system: JUDGE,
+            const d = await postJSON('https://api.anthropic.com/v1/messages', { model: route.model, max_tokens: 900, ...(/haiku-5-5/.test(route.model) ? { thinking: { type: 'disabled' } } : {}), system,
                 messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: shot } }, { type: 'text', text: ask }] }] }, { 'x-api-key': route.key, 'anthropic-version': '2023-06-01' }, 40000);
             const u = d.usage || {}; spend(route.model, { input: u.input_tokens || 0, output: u.output_tokens || 0 }, 'look');
             text = (d.content || []).filter((x) => x.type === 'text').map((x) => x.text).join('');
         } else {
-            const d = await postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(route.model)}:generateContent`, { systemInstruction: { parts: [{ text: JUDGE }] },
+            const d = await postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(route.model)}:generateContent`, { systemInstruction: { parts: [{ text: system }] },
                 contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: shot } }, { text: ask }] }], generationConfig: { maxOutputTokens: 900, thinkingConfig: { thinkingBudget: 0 } } }, { 'x-goog-api-key': route.key }, 40000);
             const u = d.usageMetadata || {}; spend(route.model, { input: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0 }, 'look');
             text = (d.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('');
