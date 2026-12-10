@@ -9,10 +9,18 @@ import {
   API, jpost, ensureGeoman, ensureProj4, GOOGLE_SAT_SUBS,
   lineLen, ringArea, fmtArea, fmtLen, Ico,
 } from './engine/kit';
+import { enhance, canvasOverlay, createCurtain, disposeSr } from './engine/sr/superRes';
 import './PalNovaaEngine.css';
 
 const STREETS_URL = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
 const SAT_URL = 'https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}';
+const SR_PANE = 'pn-sr';
+const SR_STAGE = { engine: 'تجهيز محرّك التوضيح', tiles: 'قراءة صورة المنطقة', run: 'توضيح التفاصيل' };
+const SR_ERR = {
+  too_small: 'المنطقة صغيرةٌ جدّاً — ارسم مساحةً أكبر قليلاً.',
+  tiles: 'تعذّرت قراءة صورة هذه المنطقة — حاول بعد قليل.',
+  engine: 'تعذّر تشغيل محرّك التوضيح على هذا الجهاز — حدّث المتصفّح أو جرّب Chrome.',
+};
 const SAFE_INLINE_BYTES = 4 * 1024 * 1024;   // تحت حدّ جسم طلب Vercel (~4.5MB)
 
 const B_CRS = [
@@ -70,6 +78,13 @@ export default function PalNovaaDataBuilderPage() {
   const bHiRef = useRef(null);
   const bLatRef = useRef(null); const bLonRef = useRef(null); const bZoomRef = useRef(null);
   const toastTimer = useRef(null);
+  // ✨ توضيح الصورة: المناطقُ الموضَّحة + المهمّةُ الجارية + ستارةُ قبل/بعد
+  const [srItems, setSrItems] = useState([]);          // [{id,name,visible,opacity,gsd}]
+  const [srJob, setSrJob] = useState(null);            // {stage,p}
+  const [srCompare, setSrCompare] = useState(false);
+  const srLayers = useRef({});                         // id → {overlay,outline,bounds}
+  const srAbort = useRef(null); const srCurtain = useRef(null); const srN = useRef(0);
+  const bToolRef = useRef('select');
 
   const showToast = (m) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 2400); };
 
@@ -111,6 +126,7 @@ export default function PalNovaaDataBuilderPage() {
 
   const onPmCreate = (e) => {
     const map = bMap.current, L = window.L; const lyr = e.layer;
+    if (bToolRef.current === 'sr') { const ring = (lyr.getLatLngs()[0] || []).map((c) => L.latLng(c.lat, c.lng)); try { map.removeLayer(lyr); } catch { /* */ } srRun(ring); return; }
     const meta = bLayersRef.current.find((l) => l.id === bActiveRef.current);
     if (!meta) { try { map.removeLayer(lyr); } catch { /* */ } return; }
     const g = bGroups.current[meta.id]; if (!g) return;
@@ -128,7 +144,12 @@ export default function PalNovaaDataBuilderPage() {
   const bSetTool = (tool) => {
     const map = bMap.current; if (!map || !map.pm) return;
     try { map.pm.disableDraw(); map.pm.disableGlobalEditMode(); map.pm.disableGlobalDragMode(); map.pm.disableGlobalRemovalMode(); } catch { /* */ }
-    setBTool(tool);
+    bToolRef.current = tool; setBTool(tool);
+    if (tool === 'sr') {
+      if (bBaseRef.current !== 'imagery') bSwitchBase('imagery');
+      try { map.pm.enableDraw('Polygon', { continueDrawing: false, snappable: false, allowSelfIntersection: false, pathOptions: { color: '#FFD27A', weight: 2, dashArray: '6 5', fillOpacity: 0.08 }, templineStyle: { color: '#FFD27A' }, hintlineStyle: { color: '#FFD27A', dashArray: '5,5' } }); } catch { /* */ }
+      return;
+    }
     if (tool === 'point' || tool === 'line' || tool === 'polygon') {
       let cur = bLayersRef.current.find((l) => l.id === bActiveRef.current);
       if (!cur || cur.type !== tool) cur = createBLayer(tool);
@@ -141,6 +162,47 @@ export default function PalNovaaDataBuilderPage() {
   };
 
   const bSelectLayer = (id) => { setBActive(id); bActiveRef.current = id; const t = bTool; if (t === 'point' || t === 'line' || t === 'polygon') { const m = bLayersRef.current.find((l) => l.id === id); if (m) bSetTool(m.type); } };
+  /* ✨ توضيح منطقةٍ مرسومة */
+  const srRun = async (ring) => {
+    const map = bMap.current, L = window.L; if (!map || srAbort.current) return;
+    bSetTool('select');
+    const ac = new AbortController(); srAbort.current = ac;
+    const id = 'sr' + Date.now().toString(36); let overlay = null;
+    const outline = L.polygon(ring, { color: '#FFD27A', weight: 1.5, dashArray: '6 5', fill: false, interactive: false, pmIgnore: true }).addTo(map);
+    const onStage = (s) => { if (srAbort.current === ac) setSrJob(s); };
+    const gone = () => bMap.current !== map;
+    const wipe = () => { if (gone()) return; try { if (overlay) map.removeLayer(overlay); map.removeLayer(outline); } catch { /* */ } };
+    setSrJob({ stage: 'engine', p: 0 });
+    try {
+      const out = await enhance({ map, ring, signal: ac.signal, onStage,
+        tileUrl: (z, x, y) => `https://${GOOGLE_SAT_SUBS[(x + y) % GOOGLE_SAT_SUBS.length]}.google.com/vt/lyrs=s&x=${x}&y=${y}&z=${z}`,
+        onCanvas: (cv, bounds) => { if (gone()) return; overlay = canvasOverlay(cv, bounds, SR_PANE).addTo(map); map.fitBounds(bounds, { padding: [40, 40], maxZoom: 22 }); } });
+      if (gone()) return;
+      overlay.setOpacity(0.85);
+      srLayers.current[id] = { overlay, outline, bounds: out.bounds };
+      setSrItems((a) => [...a, { id, name: `منطقة موضَّحة ${++srN.current}`, visible: true, opacity: 0.85 }]);
+      showToast('تمّ التوضيح ✓ — جرّب «قبل / بعد»');
+    } catch (err) {
+      wipe();
+      if (err.code === 'aborted' || gone()) { /* أُلغي */ }
+      else if (err.code === 'too_big') showToast(`المنطقة كبيرة (أكبر بـ${Math.max(1.1, err.info.times).toFixed(1)} مرّة من حدّ جهازك) — ارسم مساحةً أصغر`);
+      else showToast(SR_ERR[err.code] || SR_ERR.engine);
+    } finally { if (srAbort.current === ac) srAbort.current = null; if (!gone()) setSrJob(null); }
+  };
+  const srCancel = () => { if (srAbort.current) srAbort.current.abort(); };
+  const srSet = (id, patch) => {
+    const it = srLayers.current[id], map = bMap.current; if (!it || !map) return;
+    if ('opacity' in patch) it.overlay.setOpacity(patch.opacity);
+    if ('visible' in patch) [it.overlay, it.outline].forEach((l) => { if (patch.visible) l.addTo(map); else map.removeLayer(l); });
+    setSrItems((a) => a.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  };
+  const srDelete = (id) => { const it = srLayers.current[id], map = bMap.current; if (it && map) { map.removeLayer(it.overlay); map.removeLayer(it.outline); delete srLayers.current[id]; } const left = srItems.filter((x) => x.id !== id); setSrItems(left); if (!left.length) setSrCompare(false); };
+  const srZoom = (id) => { const it = srLayers.current[id]; if (it) bMap.current.fitBounds(it.bounds, { padding: [40, 40], maxZoom: 22 }); };
+  useEffect(() => {
+    if (srCompare && bMap.current) srCurtain.current = createCurtain(bMap.current, SR_PANE);
+    return () => { if (srCurtain.current) { srCurtain.current(); srCurtain.current = null; } };
+  }, [srCompare]);
+
   const bRename = (id, name) => setBLayers((a) => a.map((l) => (l.id === id ? { ...l, name } : l)));
   const bSetColor = (id, slot, val) => setBLayers((a) => a.map((l) => { if (l.id !== id) return l; const nm = { ...l, color: { ...l.color, [slot]: val } }; applyAll(nm); return nm; }));
   const bToggleVis = (m) => { const g = bGroups.current[m.id]; if (!g) return; if (m.visible) { try { bMap.current.removeLayer(g.group); } catch { /* */ } } else g.group.addTo(bMap.current); setBLayers((a) => a.map((l) => (l.id === m.id ? { ...l, visible: !l.visible } : l))); };
@@ -186,7 +248,8 @@ export default function PalNovaaDataBuilderPage() {
     finally { setBSaving(''); }
   };
 
-  const bSwitchBase = (which) => { const map = bMap.current; if (map && map.__base) { map.__base.setUrl(which === 'streets' ? STREETS_URL : SAT_URL); setBBase(which); } };
+  const bBaseRef = useRef('imagery');
+  const bSwitchBase = (which) => { const map = bMap.current; if (map && map.__base) { bBaseRef.current = which; const sp = map.getPane(SR_PANE); if (sp) sp.style.display = which === 'imagery' ? '' : 'none'; map.__base.setUrl(which === 'streets' ? STREETS_URL : SAT_URL); setBBase(which); } };
 
   // تهيئة الخريطة + أدوات الرسم (Geoman) عند التركيب
   useEffect(() => {
@@ -195,9 +258,10 @@ export default function PalNovaaDataBuilderPage() {
       try {
         const L = await ensureGeoman(); await ensureProj4();
         if (cancelled || bMap.current || !bMapEl.current) return;
-        const map = L.map(bMapEl.current, { center: [31.95, 35.23], zoom: 9, zoomControl: true, attributionControl: false });
+        const map = L.map(bMapEl.current, { center: [31.95, 35.23], zoom: 9, maxZoom: 22, zoomControl: true, attributionControl: false });
         map.zoomControl.setPosition('topleft');
-        map.__base = L.tileLayer(SAT_URL, { subdomains: GOOGLE_SAT_SUBS, maxZoom: 21, maxNativeZoom: 21 }).addTo(map);
+        map.__base = L.tileLayer(SAT_URL, { subdomains: GOOGLE_SAT_SUBS, maxZoom: 22, maxNativeZoom: 21, crossOrigin: 'anonymous' }).addTo(map);
+        const srPane = map.createPane(SR_PANE); srPane.style.zIndex = 250; srPane.style.pointerEvents = 'none';   // فوق الصورة وتحت ما يُرسم
         L.control.scale({ imperial: false, position: 'bottomleft', maxWidth: 140 }).addTo(map);
         try { map.pm.setGlobalOptions({ snappable: true, snapDistance: 16 }); } catch { /* */ }
         const setZoom = () => { if (bZoomRef.current) bZoomRef.current.textContent = 'z' + map.getZoom(); };
@@ -211,12 +275,12 @@ export default function PalNovaaDataBuilderPage() {
         bMap.current = map; setTimeout(() => map.invalidateSize(), 90);
       } catch { if (!cancelled) setBErr('تعذّر تحميل الخريطة أو أدوات الرسم — تحقّق من الاتصال.'); }
     })();
-    return () => { cancelled = true; const map = bMap.current; if (map) { try { map.remove(); } catch { /* */ } bMap.current = null; } };
+    return () => { cancelled = true; if (srAbort.current) srAbort.current.abort(); disposeSr(); if (srCurtain.current) { srCurtain.current(); srCurtain.current = null; } const map = bMap.current; if (map) { try { map.remove(); } catch { /* */ } bMap.current = null; } };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Esc → رجوع للمحرّك
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') goEngine(); };
+    const onKey = (e) => { if (e.key !== 'Escape') return; if (srAbort.current) { srAbort.current.abort(); return; } if (bToolRef.current === 'sr') { bSetTool('select'); return; } goEngine(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -232,6 +296,7 @@ export default function PalNovaaDataBuilderPage() {
             <button className={bTool === 'point' ? 'on' : ''} onClick={() => bSetTool('point')} title="رسم نقاط"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="8" /></svg></button>
             <button className={bTool === 'line' ? 'on' : ''} onClick={() => bSetTool('line')} title="رسم خطوط"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20 20 4" /><circle cx="4" cy="20" r="2.2" fill="currentColor" stroke="none" /><circle cx="20" cy="4" r="2.2" fill="currentColor" stroke="none" /></svg></button>
             <button className={bTool === 'polygon' ? 'on' : ''} onClick={() => bSetTool('polygon')} title="رسم مساحات"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 3 21 9v7l-9 5-9-5V9Z" fill="currentColor" fillOpacity=".18" /></svg></button>
+            <button className={`gb-sr ${bTool === 'sr' ? 'on' : ''}`} disabled={!!srJob} onClick={() => bSetTool(bTool === 'sr' ? 'select' : 'sr')} title="توضيح الصورة — ارسم منطقةً فتظهر أوضح في مكانها"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M11 3.5 12.8 9l5.5 1.8-5.5 1.8L11 18.1l-1.8-5.5-5.5-1.8L9.2 9 11 3.5Z" fill="currentColor" fillOpacity=".2" /><path d="M19 15.5v5M16.5 18h5M19.5 3v3M18 4.5h3" /></svg><span>وضّح</span></button>
             <span className="gb-div" />
             <button className={bTool === 'edit' ? 'on' : ''} onClick={() => bSetTool('edit')} title="تعديل الرؤوس"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 19 19 5" /><rect x="2.5" y="16.5" width="4" height="4" rx="1" fill="currentColor" stroke="none" /><rect x="17.5" y="2.5" width="4" height="4" rx="1" fill="currentColor" stroke="none" /></svg></button>
             <button className={bTool === 'drag' ? 'on' : ''} onClick={() => bSetTool('drag')} title="تحريك المعالم"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20M2 12h20M12 2 9 5m3-3 3 3M12 22l-3-3m3 3 3-3M2 12l3-3m-3 3 3 3M22 12l-3-3m3 3-3 3" /></svg></button>
@@ -251,7 +316,17 @@ export default function PalNovaaDataBuilderPage() {
               <button className={bBase === 'imagery' ? 'on' : ''} onClick={() => bSwitchBase('imagery')}>أقمار جوجل</button>
               <button className={bBase === 'streets' ? 'on' : ''} onClick={() => bSwitchBase('streets')}>خريطة</button>
             </div>
-            {bLayers.length === 0 && !bErr && <div className="gb-hint">اختر أداة رسم (نقطة/خط/مساحة) من الأعلى وابدأ الرسم — تُنشأ طبقةٌ تلقائياً بنظام الإحداثيّات المختار.</div>}
+            {bTool === 'sr' && <div className="gb-hint sr-hint">انقر لرسم حدود المنطقة، ثمّ أغلقها على أوّل نقطة — تظهر الصورة أوضح في مكانها نفسه.</div>}
+            {bTool !== 'sr' && !srJob && srItems.length === 0 && bLayers.length === 0 && !bErr && <div className="gb-hint">اختر أداة رسم (نقطة/خط/مساحة) من الأعلى وابدأ الرسم — تُنشأ طبقةٌ تلقائياً بنظام الإحداثيّات المختار.</div>}
+            {srJob && (
+              <div className="sr-job" role="status">
+                <span className="sr-spin" />
+                <div><b>{SR_STAGE[srJob.stage]}…</b><i><em style={{ width: `${Math.round((srJob.p || 0) * 100)}%` }} /></i></div>
+                <span className="mono">{Math.round((srJob.p || 0) * 100)}%</span>
+                <button onClick={srCancel}>إلغاء</button>
+              </div>
+            )}
+            {srItems.length > 0 && !srJob && bBase === 'imagery' && <button className={`sr-cmp ${srCompare ? 'on' : ''}`} onClick={() => setSrCompare((v) => !v)}>⟺ قبل / بعد</button>}
             {bErr && <div className="exp-err">⚠️ {bErr}</div>}
             <div className="gb-status">
               <span className="gb-coord"><i>{bCrs === 'EPSG:4326' ? 'عرض' : 'Y شمال'}</i><b ref={bLatRef} className="mono">—</b></span>
@@ -263,9 +338,20 @@ export default function PalNovaaDataBuilderPage() {
           </div>
 
           <aside className="gb-side">
-            <div className="gb-side-head"><b>الطبقات</b><span className="count mono">{bLayers.length}</span></div>
+            <div className="gb-side-head"><b>الطبقات</b><span className="count mono">{bLayers.length + srItems.length}</span></div>
             <div className="gb-layers">
-              {bLayers.length === 0 && <div className="gb-empty">لا طبقات بعد — اختر أداة رسم (نقطة/خط/مساحة) من الشريط العلويّ وابدأ، فتظهر الطبقات هنا تلقائياً.</div>}
+              {srItems.map((x) => (
+                <div className="gb-layer sr-item" key={x.id}>
+                  <div className="gb-layer-main" onClick={() => srZoom(x.id)} title="تقريب على المنطقة"><span className="gb-type">✨</span><span className="sr-name">{x.name}</span></div>
+                  <div className="gb-layer-bar">
+                    <button title={x.visible ? 'إخفاء' : 'إظهار'} onClick={() => srSet(x.id, { visible: !x.visible })}>{x.visible ? Ico.eye : Ico.eyeOff}</button>
+                    <input type="range" min="0.2" max="1" step="0.05" value={x.opacity} title="قوّة التوضيح" aria-label="قوّة التوضيح" onChange={(e) => srSet(x.id, { opacity: +e.target.value })} />
+                    <button title="حذف" className="danger" onClick={() => srDelete(x.id)}>{Ico.trash}</button>
+                  </div>
+                  <div className="sr-note">موضَّحة بالذكاء للعرض — التفاصيل الدقيقة تقديريّة، فلا تعتمدها للقياس الرسميّ.</div>
+                </div>
+              ))}
+              {bLayers.length === 0 && srItems.length === 0 && <div className="gb-empty">لا طبقات بعد — اختر أداة رسم (نقطة/خط/مساحة) من الشريط العلويّ وابدأ، فتظهر الطبقات هنا تلقائياً.</div>}
               {bLayers.map((l) => (
                 <div className={`gb-layer ${bActive === l.id ? 'active' : ''}`} key={l.id}>
                   <div className="gb-layer-main" onClick={() => bSelectLayer(l.id)} title="اجعلها الطبقة الفعّالة للرسم">

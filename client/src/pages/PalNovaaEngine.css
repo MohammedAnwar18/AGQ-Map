@@ -885,6 +885,35 @@
   .pne-root .gb-map-wrap{min-height:300px;flex:1}
 }
 
+/* ✨ توضيح الصورة (بناء البيانات) */
+.pne-root .gb-tools button.gb-sr{width:auto;padding:0 11px;display:inline-flex;align-items:center;gap:6px;color:#FFD27A;font-size:12.5px;font-weight:600}
+.pne-root .gb-tools button.gb-sr.on{background:#FFD27A;color:#1A0D04}
+.pne-root .gb-tools button.gb-sr:disabled{opacity:.45;cursor:progress}
+.pne-root .sr-hint{border-color:rgba(255,210,122,.5)}
+.pne-root .sr-job{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);z-index:440;display:flex;align-items:center;gap:13px;width:min(430px,calc(100% - 28px));padding:12px 15px;border-radius:14px;background:rgba(14,16,19,.94);border:1px solid rgba(255,210,122,.35);box-shadow:0 14px 40px rgba(0,0,0,.45);font-size:12.5px;color:var(--text)}
+.pne-root .sr-job>div{flex:1;min-width:0;display:grid;gap:7px}
+.pne-root .sr-job b{font-weight:600}
+.pne-root .sr-job i{display:block;height:4px;border-radius:4px;background:var(--line-2);overflow:hidden}
+.pne-root .sr-job em{display:block;height:100%;background:linear-gradient(90deg,#E07B39,#FFD27A);border-radius:4px;transition:width .25s}
+.pne-root .sr-job>span.mono{min-width:36px;text-align:center;color:#FFD27A}
+.pne-root .sr-job button{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line-2);color:var(--text-2);font-size:12px}
+.pne-root .sr-job button:hover{background:var(--surface-2);color:var(--text)}
+.pne-root .sr-spin{width:18px;height:18px;flex:none;border-radius:50%;border:2px solid rgba(255,210,122,.25);border-top-color:#FFD27A;animation:sr-spin .8s linear infinite}
+@keyframes sr-spin{to{transform:rotate(360deg)}}
+.pne-root .sr-cmp{position:absolute;left:50%;bottom:50px;transform:translateX(-50%);z-index:430;height:38px;padding:0 18px;border-radius:999px;background:rgba(14,16,19,.92);border:1px solid rgba(255,210,122,.45);color:#FFD27A;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.pne-root .sr-cmp:hover,.pne-root .sr-cmp.on{background:#FFD27A;color:#1A0D04}
+.pne-root .sr-bar{position:absolute;top:0;bottom:34px;width:2px;margin-left:-1px;background:#fff;z-index:420;cursor:ew-resize;touch-action:none;box-shadow:0 0 8px rgba(0,0,0,.6);direction:ltr}
+.pne-root .sr-bar::before{content:'';position:absolute;inset:0 -12px}
+.pne-root .sr-grip{position:absolute;top:50%;left:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;background:#fff;color:#1A0D04;display:grid;place-items:center;font-size:17px;box-shadow:0 3px 14px rgba(0,0,0,.5);user-select:none}
+.pne-root .sr-tag{position:absolute;top:62px;padding:4px 11px;border-radius:999px;background:rgba(14,16,19,.88);color:#fff;font-size:11.5px;white-space:nowrap;pointer-events:none;font-family:var(--sans)}
+.pne-root .sr-tag.a{right:12px;color:#FFD27A}.pne-root .sr-tag.b{left:12px}
+.pne-root .sr-item{border-color:rgba(255,210,122,.35)}
+.pne-root .sr-name{flex:1;font-size:12.5px;font-weight:500;color:var(--text)}
+.pne-root .sr-item .gb-layer-bar{gap:8px}
+.pne-root .sr-item input[type=range]{flex:1;min-width:0;accent-color:#FFD27A}
+.pne-root .sr-note{padding:7px 10px;border-top:1px solid var(--line);font-size:10.5px;line-height:1.6;color:var(--faint)}
+@media (max-width:860px){.pne-root .gb-tools{flex-wrap:wrap}}
+
 /* ===== ستيبر البناء — كشفٌ تدريجيّ، خطُّ ربط، ونبضُ تفكير ===== */
 .pne-root .pn-stages{position:relative;display:flex;flex-direction:column;gap:1px;margin-top:12px;padding-inline-start:3px}
 /* خطُّ الربط الرأسيّ بين الأيقونات */
