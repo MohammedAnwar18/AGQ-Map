@@ -247,7 +247,7 @@ export default function PalNovaaEnginePricing() {
                     <li>{Check}<span>معاينة حيّة + رابط دائم لكلّ مشروع</span></li>
                     <li>{Check}<span>بيانات فلسطين الجاهزة + رفع GeoJSON / CSV</span></li>
                     <li>{Check}<span>إصلاحٌ تلقائيّ للأخطاء — مجّاناً</span></li>
-                    <li>{Dash}<span style={{ color: 'var(--faint)' }}>محرّر Claude للتعديلات الدقيقة</span></li>
+                    <li>{Dash}<span style={{ color: 'var(--faint)' }}>محرّر PalNovaa Engine 1.0 للتعديلات الدقيقة</span></li>
                   </ul>
                   <div className="cta"><button className="btn" onClick={() => navigate('/palnovaa-engine')}>ابدأ مجاناً</button></div>
                 </div>
@@ -266,7 +266,7 @@ export default function PalNovaaEnginePricing() {
                   <div className="pline" />
                   <ul>
                     <li>{Check}<span>التعديلات رصيدٌ لكلّ مشاريعك — وزّعها كما تشاء</span></li>
-                    <li>{Check}<span>محرّر Claude للتعديلات الدقيقة</span></li>
+                    <li>{Check}<span>محرّر PalNovaa Engine 1.0 للتعديلات الدقيقة</span></li>
                     <li>{Check}<span>أولويّة في طابور البناء + بيانات أكبر</span></li>
                     <li>{Check}<span>بلا علامة ترويجيّة</span></li>
                   </ul>

@@ -194,7 +194,7 @@ router.post('/brief', async (req, res) => {
        لا يُسجَّل ولا يُخزَّن — يُستعمل لهذا الطلب فقط */
     const reqKey = typeof b.key === 'string' ? b.key.trim() : '';
     const KEY = reqKey || GEMINI_KEY;
-    if (!KEY) return res.json({ ok: false, brief: null, sources: [], reason: 'missing GEMINI_API_KEY' });
+    if (!KEY) return res.json({ ok: false, brief: null, sources: [], reason: 'missing_key' });
 
     const key = `${where}::${b.kind}::${hour}`;
     const hit = briefCache.get(key);
@@ -242,13 +242,13 @@ router.post('/brief', async (req, res) => {
         }
 
         if (!text) {
-            return res.json({ ok: false, brief: null, sources: [], reason: 'empty', model: GEMINI_MODEL });
+            return res.json({ ok: false, brief: null, sources: [], reason: 'empty', model: 'PalNovaa Engine 1.0' });
         }
-        const payloadOut = { ok: true, brief: text, sources: sources.slice(0, 8), model: GEMINI_MODEL };
+        const payloadOut = { ok: true, brief: text, sources: sources.slice(0, 8), model: 'PalNovaa Engine 1.0' };
         briefCache.set(key, { at: Date.now(), payload: payloadOut });
         return res.json(payloadOut);
     } catch (err) {
-        return res.json({ ok: false, brief: null, sources: [], reason: String(err.message || 'unavailable'), model: GEMINI_MODEL });
+        return res.json({ ok: false, brief: null, sources: [], reason: require('../engine-identity').friendly(err.message || 'unavailable'), model: 'PalNovaa Engine 1.0' });
     }
 });
 

@@ -38,6 +38,7 @@ async function loadGeotiff() {
     return _geotiff;
 }
 const router = express.Router();
+router.use((req, res, next) => require('../engine-identity').guard(req, res, next));
 
 /* ============================================================================
    PalNovaa Engine — محرّك بالنوفا (نظامٌ متكامل شبيهٌ بريبلت)
@@ -54,7 +55,8 @@ const router = express.Router();
    sk-or-→OpenRouter، gsk_→Groq، nvapi-→NVIDIA، hex32.xxx→Zhipu GLM، وإلّا Gemini.
    ============================================================================ */
 
-const MODEL_NAME = 'PalNovaa 1.0';
+const identity = require('../engine-identity');   // هويّةُ المحرّك أمام المستخدم
+const MODEL_NAME = identity.NAME;
 
 const OAI_URL = (process.env.PALNOVAA_API_URL || '').trim();
 const USE_OAI = !!OAI_URL;
@@ -1377,7 +1379,7 @@ function oaiUser(prompt, design) {
     if (!design) return prompt;
     if (design.kind === 'svg') return svgBlock(DESIGN_SVG_NOTE, design.svg, prompt);
     // الموديلات الافتراضيّة المجّانيّة لا تقرأ الصور — نوجّه المستخدم ونكمل بالوصف
-    return `ملاحظة: أرفق المستخدم تصميماً مرجعيّاً كصورة، لكنّ هذا الموديل لا يقرأ الصور؛ انصحه بلطفٍ في ملخّصك باستخدام مفتاح Claude (sk-ant-) أو Gemini لمطابقة الصورة بدقّة. ابنِ الآن واجهةً حديثةً نظيفةً حسب الوصف.\n\nالمطلوب:\n${prompt}`;
+    return `ملاحظة: أرفق المستخدم تصميماً مرجعيّاً كصورة، لكنّ قراءة الصور غير متاحةٍ الآن؛ اذكر ذلك بلطفٍ في ملخّصك. ابنِ الآن واجهةً حديثةً نظيفةً حسب الوصف.\n\nالمطلوب:\n${prompt}`;
 }
 function geminiParts(prompt, design) {
     if (!design) return [{ text: prompt }];
@@ -1728,7 +1730,7 @@ router.post('/enhance', optionalAuth, async (req, res) => {
         if (!out) return res.json({ ok: false, reason: 'empty_result' });
         return res.json({ ok: true, prompt: out.slice(0, 3500) });
     } catch (err) {
-        return res.json({ ok: false, reason: String(err.message || 'error') });
+        return res.json({ ok: false, reason: identity.friendly(err.message) });
     }
 });
 
@@ -1916,7 +1918,7 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
             + `\n\nكتالوج مكتبة PalNovaa لهذا المكان (slug — الموضوع [الجهة، النوع] — العدد — ملاحظة):\n${sem.semanticCatalog(cat, !isEdit).slice(0, 20000)}` + gmTxt;
         const user = (isEdit ? `تطبيقٌ قائم: «${clip(b.title, 120)}» — ${clip(b.summary, 300)}\nطلبُ التعديل:\n${raw}` : `الطلب:\n${raw}`)
             + (ds ? `\n\nبياناتٌ أرفقها المستخدم:\n${ds}` : '') + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) من موقعه.' : '') + ctxTxt;
-        const out = await quickComplete(KEY, mode === 'static' ? AGENT_STATIC_SYS : AGENT_ASK_SYS, user, 1500);
+        const out = await quickComplete(KEY, (mode === 'static' ? AGENT_STATIC_SYS : AGENT_ASK_SYS) + identity.RULE, user, 1500);
         const j = parseJSONLoose(out);
         if (!j) return none('bad_json');
         let questions = cleanQuestions(j, isEdit ? 2 : 6);
@@ -2372,7 +2374,7 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
             if (rv && rv.plan && typeof rv.plan === 'object' && Array.isArray(rv.plan.layers)) {
                 plan = { ...plan, ...rv.plan, layers: rv.plan.layers.filter((l) => l && typeof l === 'object').slice(0, 12) };
                 review.issues = (Array.isArray(rv.issues) ? rv.issues : []).map((x) => String(x).slice(0, 200)).slice(0, 10);
-                review.reviewer = isClaudeKey(RK) ? 'Claude' : 'AI';
+                review.reviewer = MODEL_NAME;
             }
         } catch { /* المراجعةُ تحسينٌ لا شرط */ }
 
@@ -2404,7 +2406,7 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
         review.layers = plan.layers.map((l) => ({ name: l.name || l.pn || l.dataset || l.preset, source: l.pn ? 'library' : l.dataset ? 'user' : 'osm' }));
         return res.json({ ok: true, plan, review });
     } catch (err) {
-        return res.json({ ok: false, reason: String(err.message || 'error') });
+        return res.json({ ok: false, reason: identity.friendly(err.message) });
     }
 });
 
@@ -2415,7 +2417,7 @@ router.post('/staticmap/plan', optionalAuth, async (req, res) => {
    بنفس المنطق والجودة. يرسل الأحداث عبر send() فقط، ولا يعرف كيف تُوصَل للمستخدم.
    ctx: { ident, metered, acct, reqIdent? } */
 /* كلُّ بناءٍ في عدّادٍ مستقلّ: كلفتُه الفعليّة بسعر كلّ نموذجٍ استُعمل */
-function runBuildPipeline(b, ctx, send) { return router_.meter(() => runBuildInner(b, ctx, send)); }
+function runBuildPipeline(b, ctx, send) { return router_.meter(() => runBuildInner(b, ctx, (ev) => send(identity.event(ev)))); }
 async function runBuildInner(b, ctx, send) {
     const tStart = Date.now();
     const vault = geoContract.splitGeoData(b); b = vault.b;   // البياناتُ المخبوزة لا تمرّ بالنموذج
@@ -2594,7 +2596,7 @@ async function runBuildInner(b, ctx, send) {
                 expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal, streamed: true,
                 elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
                 message: 'حلقةُ تكرارٍ في مخرَج الموديل (looped output)' });
-            send({ type: 'error', reason: 'دخل الموديل في حلقة تكرار (شائع في الموديلات المجّانيّة). أعِد المحاولة، أو استخدم موديلاً أقوى مثل Claude.' }); return;
+            send({ type: 'error', reason: 'تعثّر المحرّك أثناء كتابة التطبيق. لم يُخصم من رصيدك — أعد المحاولة.' }); return;
         }
         const applyText = (t) => (expanded
           ? (editingExpanded ? (applyMultiFileEdits(t, b.files, prompt) || parseMultiFile(t, prompt)) : parseMultiFile(t, prompt))
@@ -2781,12 +2783,9 @@ async function runBuildInner(b, ctx, send) {
         send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null, product: !!bp || undefined });
         return;
     } catch (err) {
-        let m = String(err.message || 'error');
-        const transient = /high demand|overload|unavailable|try again|temporar|503|502|429|rate limit|quota|exhausted/i.test(m);
-        if (/ETIMEDOUT|timeout|socket hang|ECONNRESET|ENETUNREACH/i.test(m)) m = 'المزوّد لم يستجب في الوقت المحدّد (بطء/ازدحام في المزوّد المجّاني). جرّب مزوّداً أسرع مثل Groq (gsk_) أو Gemini، أو أعِد المحاولة.';
-        else if (/404|not found|does not exist|is not found/i.test(m)) m = `الموديل «${pickProvider(KEY).model}» غير متاح لهذا المفتاح/المزوّد (404). جرّب مفتاحاً آخر أو أخبِرني بالمزوّد. التفصيل: ${m}`;
+        const m = String(err.message || 'error');   // الخامُ للسجلّ، والمستخدمُ يرى جملةً مفهومة
         await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug, streamed: true, message: m });
-        send({ type: 'error', reason: transient ? 'المزوّد رفض الطلب (ازدحامٌ أو تجاوزُ حصّة). التفصيل: ' + m : m });
+        send({ type: 'error', reason: identity.friendly(m) });
     }
 }
 
@@ -3014,7 +3013,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
             const { text, usage } = await callModel(KEY, prompt, cur, skillsCtx, design);
             const elapsed = Date.now() - t0;
             if (!text) { lastErr = 'empty'; continue; }
-            if (looksLooped(text)) { lastErr = 'دخل الموديل في حلقة تكرار. أعِد المحاولة أو استخدم موديلاً أقوى مثل Claude.'; continue; }
+            if (looksLooped(text)) { lastErr = 'تعثّر المحرّك أثناء كتابة التطبيق. لم يُخصم من رصيدك — أعد المحاولة.'; continue; }
             const out = expanded
                 ? (editingExpanded ? (applyMultiFileEdits(text, b.files, prompt) || parseMultiFile(text, prompt)) : parseMultiFile(text, prompt))
                 : (curHtml ? applyEdits(text, curHtml, prompt) : parseGenerated(text, prompt));
@@ -3035,9 +3034,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
             if (!USE_OAI) { const nk = nextKey('code', [KEY]); if (nk && nk !== KEY) { markKeyBusy(KEY); KEY = nk; } }   // التالي من المجموعة
         }
     }
-    let reason = isTransient(lastErr) ? 'المزوّد رفض الطلب (ازدحامٌ أو تجاوزُ حصّة). التفصيل: ' + lastErr : lastErr;
-    if (/ETIMEDOUT|timeout|socket hang|ECONNRESET|ENETUNREACH/i.test(lastErr)) reason = 'المزوّد لم يستجب في الوقت المحدّد (بطء/ازدحام في المزوّد المجّاني). جرّب مزوّداً أسرع مثل Groq (gsk_) أو Gemini، أو أعِد المحاولة.';
-    else if (/404|not found|does not exist|is not found/i.test(lastErr)) reason = `الموديل «${pickProvider(KEY).model}» غير متاح لهذا المفتاح/المزوّد (404). التفصيل: ${lastErr}`;
+    const reason = identity.friendly(lastErr);
     await insight.record({ kind: 'build', ok: false, ident, model: MODEL_NAME, slug: b.slug,
         expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal2,
         streamed: false, message: lastErr });

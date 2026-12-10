@@ -678,7 +678,7 @@ export const fetchBrief = async (payload, { signal, geminiKey } = {}) => {
             sources: Array.isArray(data?.sources) ? data.sources : [],
             model: data?.model || null,
             reason: data?.reason || null,
-            needsKey: !geminiKey && (data?.reason === 'missing GEMINI_API_KEY')
+            needsKey: !geminiKey && (data?.reason === 'missing_key')
         };
     } catch (e) {
         if (e?.name === 'AbortError') throw e;
