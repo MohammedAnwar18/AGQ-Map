@@ -66,10 +66,9 @@ export default function PlatformBar({ current = null, onHow = null, right = null
         <Trigger k="price">الأسعار</Trigger>
       </nav>
       <div className="pf-end">
-        {right || (<>
-          {!isAuthenticated && <button type="button" className="pf-nav pf-wide" onClick={() => nav('/login', { state: { from: '/palnovaa-engine' } })}>دخول</button>}
-          <button type="button" className="pf-cta" onClick={() => nav('/palnovaa-engine')}>{isAuthenticated ? 'مساحة العمل' : 'ابدأ البناء'}</button>
-        </>)}
+        {right || (
+          !isAuthenticated && <button type="button" className="pf-nav" onClick={() => nav('/login', { state: { from: '/palnovaa-engine' } })}>دخول</button>
+        )}
       </div>
 
       {open === 'div' && (

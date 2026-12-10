@@ -57,11 +57,12 @@ export default function MainPage() {
       <PlatformBar onHow={() => agentRef.current?.scrollIntoView(ease())} />
       <main>
         <section className="mp-hero">
-          <h1 className="pf-sr">تخيّل. ابنِ. اختبر. انشر. بِع. — PalNovaa Engine</h1>
-          <div className="mp-say" role="group" aria-label="مراحل البناء">
+          <h1 className="pf-sr">PalNovaa Engine — Imagine. Build. Test. Deploy. Sell.</h1>
+          <p className="mp-now" dir="ltr" key={step} aria-hidden="true">{STEPS[step].en}<i>.</i></p>
+          <div className="mp-say" dir="ltr" role="group" aria-label="مراحل البناء">
             {STEPS.map((s, i) => (
               <button type="button" key={s.en} className={i === step ? 'on' : ''} aria-pressed={i === step} onClick={() => { setStep(i); setAuto(false); }}>
-                <span>{s.ar}<i>.</i></span><small dir="ltr">{s.en}</small>
+                <span>{s.en}<i>.</i></span>
                 <u key={`${step}-${auto}`} className={i === step ? (auto ? 'run' : 'full') : ''} style={{ '--ms': `${STEP_MS}ms` }} />
               </button>
             ))}
