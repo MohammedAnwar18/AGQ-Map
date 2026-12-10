@@ -124,8 +124,26 @@ function polygonAt(fr, values, thr, aoi) {
   const coordinates = c.coordinates.map((poly) => poly.map((ring) => ring.map(([x, y]) => fr.lnglat((x - fr.pad) * fr.cell, (y - fr.pad) * fr.cell))));
   return safe(() => intersect(feat({ type: 'MultiPolygon', coordinates }), aoi));
 }
-const minus = (a, b) => (!a ? null : !b ? a : safe(() => difference(a, b)));
 const A = (f) => (f ? area(f) : 0);
+/* قصُّ المضلّعات يخطئ أحياناً عند الحدود المتلاصقة (قطعٌ متداخلة) ⇒ نتحقّق من المساحة المتوقّعة ونعيد بتقريبٍ أخشن */
+const snap = (f, e) => { const w = (c) => (typeof c[0] === 'number' ? [Math.round(c[0] / e) * e, Math.round(c[1] / e) * e] : c.map(w)); return feat({ type: f.geometry.type, coordinates: w(f.geometry.coordinates) }); };
+/* أ ناقص ب، وب داخل أ: المساحةُ من الفرق مباشرةً (لا تعتمد على القصّ) */
+function minus(a, b) {
+  if (!a) return null;
+  const want = Math.max(0, A(a) - A(b));
+  if (!b) { const r = feat(a.geometry); r.m2 = want; return r; }
+  if (want < 1) return null;
+  let best = null, err = Infinity;
+  for (const e of [0, 1e-7, 1e-6, 3e-6, 1e-5]) {
+    const r = safe(() => (e ? difference(snap(a, e), snap(b, e)) : difference(a, b)));
+    if (!r) continue;
+    const d = Math.abs(A(r) - want) / want;
+    if (d < err) { best = r; err = d; }
+    if (d < 0.002) break;
+  }
+  if (best) best.m2 = want;
+  return best;
+}
 
 /* نقطةٌ ممثّلة لكلّ معلم بالأمتار */
 function anchor(fr, f) {
@@ -152,10 +170,10 @@ function coverage({ aoi, inputs, p }) {
   radii.forEach((r, i) => {
     const poly = polygonAt(fr, neg, -r, aoi), ring = minus(poly, prev), color = shades[i % shades.length];
     reached = (A(poly) / total) * 100;
-    if (ring) { ring.properties = { zone: zoneOf(i), area: fmtDunum(A(ring)) }; feats.push(ring); bars.push(bar(zoneOf(i), (A(ring) / total) * 100, color)); }
+    if (ring) { ring.properties = { zone: zoneOf(i), area: fmtDunum(ring.m2) }; feats.push(ring); bars.push(bar(zoneOf(i), (ring.m2 / total) * 100, color)); }
     prev = poly || prev;
   });
-  const last = radii[radii.length - 1], gap = prev ? minus(aoi, prev) : feat(aoi.geometry), gapA = A(gap), out = `أبعد من ${fmtM(last)}`;
+  const last = radii[radii.length - 1], gap = minus(aoi, prev), gapA = gap ? gap.m2 : 0, out = `أبعد من ${fmtM(last)}`;
   if (gap && gapA > 1) { gap.properties = { zone: out, area: fmtDunum(gapA) }; feats.push(gap); bars.push(bar(out, (gapA / total) * 100, '#d64545')); }
   const kpis = [{ label: `المساحة المخدومة ضمن ${fmtM(last)}`, value: fmtPct(reached) }, { label: 'مساحةٌ خارج الخدمة', value: fmtDunum(gapA) }];
   const inside = rasterize(fr, [aoi.geometry]); let mx = 0;
@@ -248,22 +266,23 @@ function suitability({ aoi, inputs, p }) {
     }
   }
   if (!used.length) throw new Error('لا بياناتَ لأيّ معيارٍ داخل المنطقة');
-  for (let k = 0; k < fr.N; k++) S[k] = out[k] ? -20 : wSum ? (S[k] / wSum) * 100 : 100;
+  for (let k = 0; k < fr.N; k++) S[k] = wSum ? (S[k] / wSum) * 100 : 100;
   let mx = 0, n = 0, nOut = 0;
   for (let k = 0; k < fr.N; k++) if (inside[k]) { n++; if (out[k]) nOut++; else mx = Math.max(mx, S[k]); }
   if (nOut === n) throw new Error('لا أرضَ تحقّق كلّ الشروط الإلزاميّة معاً داخل المنطقة');
   const CL = [['ممتازة (80–100)', 80, '#1a7f37'], ['جيّدة (60–80)', 60, '#7bbf4a'], ['متوسّطة (40–60)', 40, '#f2d74e'], ['ضعيفة (20–40)', 20, '#f2a04e'], ['غير ملائمة (أقلّ من 20)', 0, '#d64545']], EX = 'مستبعدة بالشروط';
   const total = A(aoi), feats = [], bars = []; let prev = null, goodA = 0;
+  // المستبعَدُ يُطرح من المنطقة أوّلاً، ثمّ تُقسَّم الدرجاتُ داخل ما بقي ⇒ لا حوافَّ زائفة حوله
+  const ban = nOut ? polygonAt(fr, Float64Array.from(out), 0.5, aoi) : null, open = ban ? minus(aoi, ban) || aoi : aoi, banA = ban ? A(ban) : 0;
   for (const [zone, thr, color] of CL) {
-    const poly = polygonAt(fr, S, thr || -0.5, aoi), ring = minus(poly, prev);
-    if (ring && A(ring) > 1) { ring.properties = { zone }; feats.push(ring); bars.push(bar(zone, (A(ring) / total) * 100, color, fmtDunum(A(ring)))); if (thr >= 60) goodA += A(ring); }
+    const poly = thr ? polygonAt(fr, S, thr, open) : open, ring = minus(poly, prev);
+    if (ring && ring.m2 > 1) { ring.properties = { zone }; feats.push(ring); bars.push(bar(zone, (ring.m2 / total) * 100, color, fmtDunum(ring.m2))); if (thr >= 60) goodA += ring.m2; }
     prev = poly || prev;
   }
-  const ex = nOut && prev ? minus(aoi, prev) : null;
-  if (ex && A(ex) > total * 0.0005) { ex.properties = { zone: EX }; feats.push(ex); bars.push(bar(EX, (A(ex) / total) * 100, '#b8bec6', fmtDunum(A(ex)))); }
+  if (ban && banA > total * 0.0005) { ban.properties = { zone: EX }; feats.push(ban); bars.push(bar(EX, (banA / total) * 100, '#b8bec6', fmtDunum(banA))); }
   // أفضلُ البقع: قممٌ متباعدة على سطحٍ منعَّم
   const sm = new Float64Array(fr.N), q = 2;
-  for (let j = 0; j < fr.ny; j++) for (let i = 0; i < fr.nx; i++) { let s = 0, c = 0; for (let y = Math.max(0, j - q); y <= Math.min(fr.ny - 1, j + q); y++) for (let x = Math.max(0, i - q); x <= Math.min(fr.nx - 1, i + q); x++) { s += inside[y * fr.nx + x] ? S[y * fr.nx + x] : -20; c++; } sm[j * fr.nx + i] = s / c; }
+  for (let j = 0; j < fr.ny; j++) for (let i = 0; i < fr.nx; i++) { let s = 0, c = 0; for (let y = Math.max(0, j - q); y <= Math.min(fr.ny - 1, j + q); y++) for (let x = Math.max(0, i - q); x <= Math.min(fr.nx - 1, i + q); x++) { s += inside[y * fr.nx + x] && !out[y * fr.nx + x] ? S[y * fr.nx + x] : -20; c++; } sm[j * fr.nx + i] = s / c; }
   const idx = []; for (let k = 0; k < fr.N; k++) if (inside[k] && !out[k]) idx.push(k);
   idx.sort((a, b) => sm[b] - sm[a]);
   const gap = Math.max(fr.nx, fr.ny) * 0.14, best = [];
@@ -331,7 +350,7 @@ function density({ aoi, inputs, p }) {
   }
   let mx = 0; for (const v of G) if (v > mx) mx = v;
   const lv = [0.1, 0.3, 0.5, 0.75], names = ['منخفضة', 'متوسّطة', 'عالية', 'الأعلى'], cols = ['#fee8c8', '#fdbb84', '#ef6548', '#990000'], total = A(aoi), feats = [], bars = []; let prev = null;
-  for (let i = 3; i >= 0; i--) { const poly = polygonAt(fr, G, mx * lv[i], aoi), ring = minus(poly, prev); if (ring) { ring.properties = { zone: names[i] }; feats.push(ring); bars.push(bar(names[i], (A(ring) / total) * 100, cols[i])); } prev = poly || prev; }
+  for (let i = 3; i >= 0; i--) { const poly = polygonAt(fr, G, mx * lv[i], aoi), ring = minus(poly, prev); if (ring) { ring.properties = { zone: names[i] }; feats.push(ring); bars.push(bar(names[i], (ring.m2 / total) * 100, cols[i])); } prev = poly || prev; }
   return {
     layers: [{ key: 'dens', name: p.title || `كثافة ${p.layerName}`, kind: 'polygon', fc: FC(feats), style: { opacity: 0.6, strokeWidth: 0 }, classify: { field: 'zone', classes: names.map((v, i) => ({ value: v, label: v, color: cols[i] })).reverse().filter((c) => feats.some((f) => f.properties.zone === c.value)) } }],
     kpis: [{ label: `عدد ${p.layerName}`, value: group(n) }, { label: 'المتوسّط في كم²', value: String(+(n / (total / 1e6)).toFixed(1)) }, { label: 'أعلى كثافة في كم²', value: String(Math.round(mx)) }],

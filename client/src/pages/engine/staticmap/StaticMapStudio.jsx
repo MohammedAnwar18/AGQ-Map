@@ -369,6 +369,16 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
     sheetsRef.current.push({ spec: s, data: {} }); curRef.current = sheetsRef.current.length - 1;
     await showEntry(sheetsRef.current[curRef.current]);
   };
+  // لوحاتٌ فتحها الوكيلُ ولم يجد لها بيانات ⇒ لا تبقى صفحاتٍ فارغة في الأطلس
+  const dropEmpty = async (from) => {
+    saveCur();
+    const keep = sheetsRef.current.filter((x, i) => i < from || x.spec.layers.length || x.spec.insights?.on), gone = sheetsRef.current.length - keep.length;
+    if (!gone || !keep.length) return 0;
+    const cur = sheetsRef.current[curRef.current]; sheetsRef.current = keep; const at = keep.indexOf(cur);
+    curRef.current = at >= 0 ? at : keep.length - 1;
+    if (at >= 0) setSheetN(sheetInfo(specRef.current)); else await showEntry(keep[curRef.current]);
+    return gone;
+  };
   const rmSheet = async (i) => {
     if (sheetsRef.current.length < 2 || agentBusy.current || !window.confirm('حذف هذه اللوحة؟')) return;
     saveCur(); const was = curRef.current; sheetsRef.current.splice(i, 1);
@@ -394,7 +404,7 @@ export default function StaticMapStudio({ prompt, attached = [], library = [], a
     put: (id, fc) => { dataRef.current = { ...dataRef.current, [id]: fc }; setLayerData((d) => ({ ...d, [id]: fc })); setStatus((st) => ({ ...st, [id]: { state: 'ok', n: fc.features.length } })); },
     datasets: [...attached, ...library.filter((d) => !attached.some((a) => a.slug === d.slug))].filter((d) => d.kind === 'geojson' || d.kind === 'csv'),
     pickArea: (r) => pickArea(r), fit: () => fitArea(), refit: () => { if (!layoutRef.current?.side) fitArea(); },
-    newSheet, sheets: () => sheetInfo(specRef.current).names, current: () => curRef.current,
+    newSheet, dropEmpty, sheets: () => sheetInfo(specRef.current).names, current: () => curRef.current,
   };
 
   /* ---------- التفاعل: سحبٌ وتكبير بحسابنا (الحاويةُ مصغّرةٌ بـ CSS) ---------- */

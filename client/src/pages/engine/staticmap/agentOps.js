@@ -15,7 +15,7 @@ const aoiOf = (s) => (s.aoi.geojson ? aoiPolygon({ features: [{ geometry: s.aoi.
 const areaOf = (s) => (s.aoi.pn?.id ? { id: s.aoi.pn.id, zone: s.aoi.pn.zone } : null);
 const TITLES = { coverage: 'نتائج التغطية', sites: 'المواقع المقترحة', suitability: 'نتائج الملاءمة', conflict: 'نتائج الفحص', density: 'الكثافة', stats: 'إحصاءات المنطقة' };
 
-const findLayer = (s, r) => s.layers.find((l) => l.id === r) || s.layers.find((l) => l.source.type !== 'calc' && l.source.slug === r) || s.layers.find((l) => l.source.type === 'pn' && base(l.source.slug) === base(r));
+const findLayer = (s, r) => s.layers.find((l) => l.id === r) || s.layers.find((l) => l.source.type !== 'calc' && l.source.slug === r) || s.layers.find((l) => l.source.type === 'pn' && base(l.source.slug) === base(r)) || s.layers.find((l) => l.name === r);
 async function catalogEntry(env, r) {
   if (NO_OSM.test(r)) throw new Error('هذه الطبقة غير متاحة في الخرائط الثابتة');
   const cat = await fetchPNCatalog(env.get().aoi.pn?.id || null);

@@ -62,6 +62,7 @@ export default function AgentDock({ env, ready, prompt, authHeaders, snap, resto
           } catch (e) { const why = String(e.message || e); results.push(`${labelOf(o)} ⇐ لم ينجح: ${why}`); asked = true; done({ st: 'bad', out: why }); }
         }
         if (!on()) return;
+        { const n = await env.dropEmpty(before.sheets.length); if (n) results.push(`حُذفت ${n} من اللوحات لأنّ المكتبة لا تحوي بياناتها هنا`); }
         // جولةٌ أخرى فقط حين يوجد ما يُرى: نتيجةُ تحليل، أو ما لم ينجح
         if ((asked || (!r.done && r.ops.length)) && round < ROUNDS - 1) { upd(id, () => ({ think: 'يقرأ النتائج…' })); continue; }
         if (changed && !looked && round < ROUNDS - 1) {
