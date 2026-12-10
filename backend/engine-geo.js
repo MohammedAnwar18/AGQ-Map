@@ -29,6 +29,9 @@ const DROP_PROP = /^(shape|se_anno|globalid|created_|last_edited_|editor|objecti
 const ALL_RE = /(?:كل|جميع|كافة|كامل)\s*(?:ال)?(?:داتا|بيانات|معلومات|طبقات|معالم)|بو[ّ]?ابة\s*(?:مكاني|جغرافي|خرائط)|جيو\s*بو?رتال|geo-?\s?portal|all\s+(?:the\s+)?(?:data|layers)/i;
 const wantsAll = (t) => ALL_RE.test(String(t || ''));
 
+/* المصدرُ يعيد أحياناً معلماً بإحداثيّاتٍ فارغة؛ واحدٌ منه كان يُسقط خريطةً كاملة */
+const okCoords = (c) => Array.isArray(c) && c.length > 0 && (typeof c[0] === 'number' ? c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]) : c.every(okCoords));
+const okGeom = (g) => !!g && (g.type === 'GeometryCollection' ? (g.geometries || []).length > 0 && g.geometries.every(okGeom) : okCoords(g.coordinates));
 const shortName = (n) => String(n || '').split(/\s*[—(|]/)[0].replace(/\s+/g, ' ').trim().slice(0, 48) || String(n || '').slice(0, 48);
 const geomOf = (g) => (/point/i.test(g || '') ? 'point' : /line/i.test(g || '') ? 'line' : /polygon/i.test(g || '') ? 'polygon' : '');
 
@@ -85,7 +88,7 @@ async function build(lib, { prompt = '', catalog = [] } = {}) {
         const cap = l.live ? 5000 : 8000, url = place ? `${base}&in=${encodeURIComponent(place.id)}&limit=${cap}` : `${base}&limit=${cap}`;
         const heavy = !place && Number(l.count) > 3000;
         let fs = null, n = null, cut = false, pending = !!l.pending;
-        try { const j = await getJSON(heavy ? `${base}&limit=60` : url, l.live ? 60000 : 9000); fs = (j.features || []).filter((f) => f && f.geometry); n = heavy ? Number(l.count) : fs.length; cut = !!(l.live && j.truncated); }
+        try { const j = await getJSON(heavy ? `${base}&limit=60` : url, l.live ? 60000 : 9000); fs = (j.features || []).filter((f) => f && okGeom(f.geometry)); n = heavy ? Number(l.count) : fs.length; cut = !!(l.live && j.truncated); }
         catch { if (!l.picked) return null; pending = true; }       // اختارها المستخدم وتعذّر فحصُها ⇒ تبقى
         // مضلّعاتٌ كلُّها باسم بلدةٍ أخرى ⇒ أطرافُ الجيران لا معالمُ المكان
         if (fs && fs.length && place && place.level !== 'governorate' && fs.every((f) => /Polygon/.test(f.geometry.type) && f.properties && f.properties.CommunityName_Arabic && !String(f.properties.CommunityName_Arabic).includes(place.name))) fs = [];

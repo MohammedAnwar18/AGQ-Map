@@ -35,24 +35,27 @@
     var once = function () { return F0(scoped(url)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); };
     return once().catch(function () { return new Promise(function (ok) { setTimeout(ok, 1200); }).then(once); });
   }
+  /* معلمٌ بلا إحداثيّاتٍ سليمة (يأتي أحياناً من المصدر: coordinates فارغة) يُسقط Leaflet كلَّه ⇒ يُستبعد وحده */
+  function okC(c) { return Array.isArray(c) && c.length > 0 && (typeof c[0] === 'number' ? c.length >= 2 && isFinite(c[0]) && typeof c[1] === 'number' && isFinite(c[1]) : c.every(okC)); }
+  function okF(f) { var g = f && f.geometry; return !!g && (g.type === 'GeometryCollection' ? (g.geometries || []).length > 0 && g.geometries.every(function (x) { return okF({ geometry: x }); }) : okC(g.coordinates)); }
   var def = function (id) { return DEFS.find(function (d) { return d.id === id; }); };
   function load(id) {
     var d = typeof id === 'string' ? def(id) : id;
     if (!d) return Promise.reject(new Error('طبقةٌ غير معروفة: ' + id));
     var DAT = dat();
-    if (DAT.layers && DAT.layers[d.id]) { var bf = (DAT.layers[d.id].features || []).filter(function (f) { return f && f.geometry; }); ST.layers[d.id] = { ok: true, n: bf.length, baked: true }; return Promise.resolve(bf); }
-    if (d.data) return Promise.resolve(d.data.features || d.data);
+    if (DAT.layers && DAT.layers[d.id]) { var bf = (DAT.layers[d.id].features || []).filter(okF); ST.layers[d.id] = { ok: true, n: bf.length, baked: true }; return Promise.resolve(bf); }
+    if (d.data) return Promise.resolve([].concat(d.data.features || d.data).filter(okF));
     if (!cache[d.url]) cache[d.url] = get(d.url).then(function (j) {
-      var fs = (j.features || []).filter(function (f) { return f && f.geometry; });
+      var fs = (j.features || []).filter(okF);
       ST.layers[d.id] = { ok: true, n: fs.length }; return fs;
     }, function (e) { delete cache[d.url]; ST.layers[d.id] = { ok: false, n: 0 }; throw e; });
     return cache[d.url];
   }
   function boundary() {
     var DAT = dat();
-    if (DAT.boundary) { var df = (DAT.boundary.features || []).filter(function (x) { return x.geometry && /Polygon/.test(x.geometry.type); }); ST.boundary = df.length > 0; return Promise.resolve(df.length ? df : null); }
+    if (DAT.boundary) { var df = (DAT.boundary.features || []).filter(function (x) { return okF(x) && /Polygon/.test(x.geometry.type); }); ST.boundary = df.length > 0; return Promise.resolve(df.length ? df : null); }
     if (!G.boundary) return Promise.resolve(null);
-    if (!cache.__b) cache.__b = get(G.boundary).then(function (j) { var f = (j.features || []).filter(function (x) { return x.geometry && /Polygon/.test(x.geometry.type); }); ST.boundary = f.length > 0; return f.length ? f : null; }, function () { delete cache.__b; ST.boundary = false; return null; });
+    if (!cache.__b) cache.__b = get(G.boundary).then(function (j) { var f = (j.features || []).filter(function (x) { return okF(x) && /Polygon/.test(x.geometry.type); }); ST.boundary = f.length > 0; return f.length ? f : null; }, function () { delete cache.__b; ST.boundary = false; return null; });
     return cache.__b;
   }
 
@@ -116,9 +119,18 @@
     + '.pn-lg{font:500 12.5px/1.5 var(--font-body,system-ui)}.pn-lg .sec{margin-bottom:9px}.pn-lg .sec:last-child{margin-bottom:0}.pn-lg b{display:block;font-size:12px;margin-bottom:5px;color:var(--text-2,#374151)}.pn-lg .r{display:flex;align-items:center;gap:8px;padding:2px 0}.pn-lg .r span{flex:1}'
     + '.pn-lg .sw{width:14px;height:14px;flex:none;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}.pn-lg .sw.point{border-radius:50%;width:13px;height:13px;border:2px solid #fff}.pn-lg .sw.line{height:4px;width:18px;border-radius:2px}';
   var st = D.createElement('style'); st.setAttribute('data-pn', 'geo'); st.textContent = css; (D.head || D.documentElement).appendChild(st);
+  // الخريطةُ قد تكون ملفوفةً بحاوية: الابنُ المباشرُ الذي يحويها هو من يأخذ بقيّة العرض، وإلّا صار عرضُها صفراً
+  function shellFix(shell, el) {
+    var k = el; while (k.parentElement && k.parentElement !== shell) k = k.parentElement;
+    k.classList.add('pn-map');
+    [].forEach.call(shell.children, function (c) {
+      if (c === k || c.classList.contains('pn-map-side') || /absolute|fixed/.test(w.getComputedStyle(c).position)) return;
+      if (c.tagName === 'ASIDE' || c.offsetWidth > shell.clientWidth * 0.42) c.classList.add('pn-map-side');
+    });
+  }
   function size(el) {
     var vh = w.innerHeight, shell = el.closest('.pn-map-shell');
-    if (shell) { shell.style.setProperty('--pn-top', Math.max(0, Math.round(shell.getBoundingClientRect().top + w.scrollY)) + 'px'); if (el.parentElement === shell && !el.classList.contains('pn-map')) el.classList.add('pn-map'); }
+    if (shell) { shell.style.setProperty('--pn-top', Math.max(0, Math.round(shell.getBoundingClientRect().top + w.scrollY)) + 'px'); shellFix(shell, el); }
     if (el.clientHeight >= 220 && el.clientHeight <= vh * 1.15) return;
     var top = Math.max(0, el.getBoundingClientRect().top + w.scrollY), H = w.innerWidth <= 860 ? Math.round(vh * 0.58) : Math.max(360, vh - (top < vh * 0.5 ? top : 120));
     // اللوحةُ المجاورة (قائمةٌ طويلة) هي ما يمدّد الصفّ فيُفسد الارتفاع: نحصرها لتتمرّر داخلها
@@ -195,7 +207,7 @@
         d.ready = load(d).then(function (fs) {
           if (g.dead) return; d.count = fs.length; if (!d.geom && fs[0]) d.geom = /Point/.test(fs[0].geometry.type) ? 'point' : /Line/.test(fs[0].geometry.type) ? 'line' : 'polygon';
           build(d, fs); if (d.on) { m.addLayer(d.leaflet); order(); } fire('change', g);
-        }, function (e) { d.error = e.message; console.warn('pn-geo', d.id, e.message); fire('change', g); });
+        }).catch(function (e) { d.error = e.message; console.warn('pn-geo', d.id, e.message); fire('change', g); });
         return d.ready.then(function () { return d; });
       };
       var order = function () { g.layers.forEach(function (d) { if (d.geom === 'polygon' && d.leaflet && m.hasLayer(d.leaflet) && d.leaflet.bringToBack) d.leaflet.bringToBack(); }); };
@@ -349,7 +361,7 @@
         g.boundary = L.geoJSON({ type: 'FeatureCollection', features: fs }, { interactive: false, renderer: pane('pn-line', 420), style: function () { return Object.assign({ color: '#ffd43b', weight: 3.5, fill: false, dashArray: '8 5' }, o.boundaryStyle); } }).addTo(m);
         g.fit(g.boundary.getBounds());
       });
-      var all = Promise.all([bd].concat(DEFS.map(function (d) { return g.addLayer(d); })));
+      var all = Promise.all([bd.catch(function (e) { console.warn('pn-geo boundary', e); })].concat(DEFS.map(function (d) { return g.addLayer(d); })));
       all.then(function () {
         if (g.dead) return; busy.remove();
         if (!g.boundary) { var b = L.latLngBounds([]); g.layers.forEach(function (d) { if (d.on) d.items.forEach(function (it) { b.extend(it.__l.getBounds ? it.__l.getBounds() : it.latlng); }); }); if (b.isValid()) g.fit(b); }
