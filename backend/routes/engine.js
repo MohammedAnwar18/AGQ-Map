@@ -39,6 +39,7 @@ async function loadGeotiff() {
 }
 const router = express.Router();
 router.use((req, res, next) => require('../engine-identity').guard(req, res, next));
+require('../engine-sharp').mount(router);          // «وضّح — فائق»
 
 /* ============================================================================
    PalNovaa Engine — محرّك بالنوفا (نظامٌ متكامل شبيهٌ بريبلت)

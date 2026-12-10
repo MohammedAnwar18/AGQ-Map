@@ -889,7 +889,11 @@
 .pne-root .gb-tools button.gb-sr{width:auto;padding:0 11px;display:inline-flex;align-items:center;gap:6px;color:#FFD27A;font-size:12.5px;font-weight:600}
 .pne-root .gb-tools button.gb-sr.on{background:#FFD27A;color:#1A0D04}
 .pne-root .gb-tools button.gb-sr:disabled{opacity:.45;cursor:progress}
-.pne-root .sr-hint{border-color:rgba(255,210,122,.5)}
+.pne-root .sr-hint{border-color:rgba(255,210,122,.5);border-radius:16px;pointer-events:auto}
+.pne-root .sr-modes{display:flex;gap:6px;margin-bottom:8px;justify-content:center}
+.pne-root .sr-modes button{display:inline-flex;align-items:baseline;gap:6px;height:30px;padding:0 13px;border-radius:999px;border:1px solid var(--line-2);color:var(--text-2);font-size:12px;line-height:28px}
+.pne-root .sr-modes button span{font-size:10.5px;opacity:.75}
+.pne-root .sr-modes button.on{background:#FFD27A;border-color:#FFD27A;color:#1A0D04}
 .pne-root .sr-job{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);z-index:440;display:flex;align-items:center;gap:13px;width:min(430px,calc(100% - 28px));padding:12px 15px;border-radius:14px;background:rgba(14,16,19,.94);border:1px solid rgba(255,210,122,.35);box-shadow:0 14px 40px rgba(0,0,0,.45);font-size:12.5px;color:var(--text)}
 .pne-root .sr-job>div{flex:1;min-width:0;display:grid;gap:7px}
 .pne-root .sr-job b{font-weight:600}

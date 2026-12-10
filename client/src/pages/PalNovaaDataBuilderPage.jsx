@@ -6,20 +6,30 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  API, jpost, ensureGeoman, ensureProj4, GOOGLE_SAT_SUBS,
+  API, authHeaders, jpost, ensureGeoman, ensureProj4, GOOGLE_SAT_SUBS,
   lineLen, ringArea, fmtArea, fmtLen, Ico,
 } from './engine/kit';
-import { enhance, canvasOverlay, createCurtain, disposeSr } from './engine/sr/superRes';
+import { enhance, regenerate, SrError, canvasOverlay, createCurtain, disposeSr } from './engine/sr/superRes';
 import './PalNovaaEngine.css';
 
 const STREETS_URL = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
 const SAT_URL = 'https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}';
 const SR_PANE = 'pn-sr';
-const SR_STAGE = { engine: 'تجهيز محرّك التوضيح', tiles: 'قراءة صورة المنطقة', run: 'توضيح التفاصيل' };
+const SR_STAGE = { engine: 'تجهيز محرّك التوضيح', tiles: 'قراءة صورة المنطقة', run: 'توضيح التفاصيل', gen: 'إعادة بناء الصورة بدقّةٍ أعلى' };
 const SR_ERR = {
   too_small: 'المنطقة صغيرةٌ جدّاً — ارسم مساحةً أكبر قليلاً.',
   tiles: 'تعذّرت قراءة صورة هذه المنطقة — حاول بعد قليل.',
+  mismatch: 'لم تطابق النتيجةُ الأصلَ بما يكفي فاستُبعدت — جرّب منطقةً أخرى أو الوضع السريع.',
+  quota: 'انتهت حصّتك اليوميّة من الوضع الفائق — استعمل السريع، وتتجدّد غداً.',
+  busy: 'الوضع الفائق مشغولٌ الآن — استعمل السريع أو حاول لاحقاً.',
+  gen: 'تعذّر الوضع الفائق الآن — لم يتغيّر شيء. استعمل السريع أو حاول بعد قليل.',
   engine: 'تعذّر تشغيل محرّك التوضيح على هذا الجهاز — حدّث المتصفّح أو جرّب Chrome.',
+};
+const sharpCall = async (image, seed, signal) => {
+  const r = await fetch(`${API}/engine/sharp`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ image, seed }), signal });
+  if (r.ok) return r.blob();
+  const j = await r.json().catch(() => ({}));
+  throw new SrError(j.reason === 'quota' || j.reason === 'busy' ? j.reason : 'gen');
 };
 const SAFE_INLINE_BYTES = 4 * 1024 * 1024;   // تحت حدّ جسم طلب Vercel (~4.5MB)
 
@@ -85,6 +95,7 @@ export default function PalNovaaDataBuilderPage() {
   const srLayers = useRef({});                         // id → {overlay,outline,bounds}
   const srAbort = useRef(null); const srCurtain = useRef(null); const srN = useRef(0);
   const bToolRef = useRef('select');
+  const [srMode, setSrMode] = useState('ultra'); const srModeRef = useRef('ultra');   // ultra | fast
 
   const showToast = (m) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 2400); };
 
@@ -172,20 +183,21 @@ export default function PalNovaaDataBuilderPage() {
     const onStage = (s) => { if (srAbort.current === ac) setSrJob(s); };
     const gone = () => bMap.current !== map;
     const wipe = () => { if (gone()) return; try { if (overlay) map.removeLayer(overlay); map.removeLayer(outline); } catch { /* */ } };
-    setSrJob({ stage: 'engine', p: 0 });
+    const ultra = srModeRef.current === 'ultra';
+    setSrJob({ stage: ultra ? 'tiles' : 'engine', p: 0 });
     try {
-      const out = await enhance({ map, ring, signal: ac.signal, onStage,
+      const out = await (ultra ? regenerate : enhance)({ map, call: sharpCall, ring, signal: ac.signal, onStage,
         tileUrl: (z, x, y) => `https://${GOOGLE_SAT_SUBS[(x + y) % GOOGLE_SAT_SUBS.length]}.google.com/vt/lyrs=s&x=${x}&y=${y}&z=${z}`,
         onCanvas: (cv, bounds) => { if (gone()) return; overlay = canvasOverlay(cv, bounds, SR_PANE).addTo(map); map.fitBounds(bounds, { padding: [40, 40], maxZoom: 22 }); } });
       if (gone()) return;
-      overlay.setOpacity(0.85);
+      const op = ultra ? 1 : 0.85; overlay.setOpacity(op);
       srLayers.current[id] = { overlay, outline, bounds: out.bounds };
-      setSrItems((a) => [...a, { id, name: `منطقة موضَّحة ${++srN.current}`, visible: true, opacity: 0.85 }]);
+      setSrItems((a) => [...a, { id, name: `منطقة موضَّحة ${++srN.current}`, visible: true, opacity: op }]);
       showToast('تمّ التوضيح ✓ — جرّب «قبل / بعد»');
     } catch (err) {
       wipe();
       if (err.code === 'aborted' || gone()) { /* أُلغي */ }
-      else if (err.code === 'too_big') showToast(`المنطقة كبيرة (أكبر بـ${Math.max(1.1, err.info.times).toFixed(1)} مرّة من حدّ جهازك) — ارسم مساحةً أصغر`);
+      else if (err.code === 'too_big') showToast(`المنطقة كبيرة (أكبر بـ${Math.max(1.1, err.info.times).toFixed(1)} مرّة من الحدّ) — ارسم مساحةً أصغر`);
       else showToast(SR_ERR[err.code] || SR_ERR.engine);
     } finally { if (srAbort.current === ac) srAbort.current = null; if (!gone()) setSrJob(null); }
   };
@@ -316,7 +328,16 @@ export default function PalNovaaDataBuilderPage() {
               <button className={bBase === 'imagery' ? 'on' : ''} onClick={() => bSwitchBase('imagery')}>أقمار جوجل</button>
               <button className={bBase === 'streets' ? 'on' : ''} onClick={() => bSwitchBase('streets')}>خريطة</button>
             </div>
-            {bTool === 'sr' && <div className="gb-hint sr-hint">انقر لرسم حدود المنطقة، ثمّ أغلقها على أوّل نقطة — تظهر الصورة أوضح في مكانها نفسه.</div>}
+            {bTool === 'sr' && (
+              <div className="gb-hint sr-hint">
+                <div className="sr-modes">
+                  {[['ultra', 'فائق', 'حتى 20 دونماً'], ['fast', 'سريع', 'حتى 65 دونماً']].map(([k, t, d]) => (
+                    <button key={k} className={srMode === k ? 'on' : ''} onClick={() => { setSrMode(k); srModeRef.current = k; }}><b>{t}</b><span>{d}</span></button>
+                  ))}
+                </div>
+                ارسم حدود المنطقة وأغلقها على أوّل نقطة — تظهر أوضح في مكانها نفسه.
+              </div>
+            )}
             {bTool !== 'sr' && !srJob && srItems.length === 0 && bLayers.length === 0 && !bErr && <div className="gb-hint">اختر أداة رسم (نقطة/خط/مساحة) من الأعلى وابدأ الرسم — تُنشأ طبقةٌ تلقائياً بنظام الإحداثيّات المختار.</div>}
             {srJob && (
               <div className="sr-job" role="status">
