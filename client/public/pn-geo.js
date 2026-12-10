@@ -117,7 +117,7 @@
     + '.pn-gm{display:grid;gap:8px;font:500 13.5px/1.5 var(--font-body,system-ui)}.pn-gm .bar{display:flex;gap:6px}.pn-gm button{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--line,#dfe3e8);background:transparent;border-radius:9px;min-height:38px;padding:4px 10px}.pn-gm .bar button{flex:1}.pn-gm .bar button[aria-pressed=true]{background:var(--accent,#1f5fd6);border-color:transparent;color:var(--on-accent,#fff)}.pn-gm input{font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,#dfe3e8);border-radius:9px;padding:7px 10px;width:100%;box-sizing:border-box}.pn-gm p{margin:0;color:var(--text-3,#6b7280);font-size:12.5px}.pn-gm p:empty{display:none}.pn-gm .ls{display:grid;gap:5px;max-height:min(44vh,360px);overflow-y:auto}.pn-gm .it{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:right}.pn-gm .it em{font-style:normal;font-size:12px;color:var(--text-3,#6b7280);white-space:nowrap}.pn-gm .it:disabled{opacity:.6}'
     + '.pn-lgc{background:var(--surface,#fff);color:var(--text,#111);padding:10px 12px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.22);max-width:230px;max-height:46vh;overflow:auto}'
     + '.pn-lg{font:500 12.5px/1.5 var(--font-body,system-ui)}.pn-lg .sec{margin-bottom:9px}.pn-lg .sec:last-child{margin-bottom:0}.pn-lg b{display:block;font-size:12px;margin-bottom:5px;color:var(--text-2,#374151)}.pn-lg .r{display:flex;align-items:center;gap:8px;padding:2px 0}.pn-lg .r span{flex:1}'
-    + '.pn-lg .sw{width:14px;height:14px;flex:none;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}.pn-lg .sw.point{border-radius:50%;width:13px;height:13px;border:2px solid #fff}.pn-lg .sw.line{height:4px;width:18px;border-radius:2px}';
+    + '.pn-lg .pn-sw{width:14px;height:14px;flex:none;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}.pn-lg .pn-sw.point{border-radius:50%;width:13px;height:13px;border:2px solid #fff}.pn-lg .pn-sw.line{height:4px;width:18px;border-radius:2px}';
   var st = D.createElement('style'); st.setAttribute('data-pn', 'geo'); st.textContent = css; (D.head || D.documentElement).appendChild(st);
   // الخريطةُ قد تكون ملفوفةً بحاوية: الابنُ المباشرُ الذي يحويها هو من يأخذ بقيّة العرض، وإلّا صار عرضُها صفراً
   function ownLegend(el) {
@@ -301,7 +301,7 @@
         draw(); g.on('change', draw);
       };
       /* مفتاحٌ مطابقٌ لما على الخريطة (شكلٌ ولونٌ ونصّ من الطيف نفسه) */
-      function swatch(shape, color) { var i = h('i', 'sw ' + (shape || 'polygon')); i.style.background = color; return i; }
+      function swatch(shape, color) { var i = h('i', 'pn-sw ' + (shape || 'polygon')); i.style.background = color; return i; }
       g.legend = function (to, only) {
         to = typeof to === 'string' ? D.querySelector(to) : to; if (!to) return;
         var box = h('div', 'pn-lg'); box.dir = 'rtl'; to.textContent = ''; to.appendChild(box);

@@ -130,7 +130,15 @@
   /* ───────────── قاعدةُ البيانات ───────────── */
   var MSG = { unauthenticated: 'يلزم تسجيل الدخول', forbidden: 'لا تملك صلاحيّة هذا الإجراء', taken: 'هذا الموعد أو العنصر محجوزٌ مسبقاً — اختر غيره', rate_limited: 'محاولاتٌ كثيرة — انتظر قليلاً', not_found: 'العنصر غير موجود', too_large: 'الحجم كبير', quota: 'بلغ التطبيق سعته القصوى', bad_image: 'الصورة غير مدعومة — استخدم JPG أو PNG أو WebP', no_config: 'يعمل هذا بعد نشر التطبيق' };
   function err(d) { var e = new Error(d && d.reason === 'invalid_field' ? 'تحقّق من حقل «' + d.label + '»' : (MSG[d && d.reason] || 'تعذّر الاتّصال بالخادم — أعد المحاولة')); e.code = (d && d.reason) || 'server'; e.field = d && d.field; return e; }
-  function post(url, body) {
+  /* القراءةُ وحدها تُعاد عند تعثّرٍ عابر (شبكة/قاعدة)؛ الكتابةُ لا تُعاد أبداً كي لا تتكرّر */
+  function post(url, body, n) {
+    n = n || 0;
+    return post1(url, body).catch(function (e) {
+      if (e.code !== 'server' || n >= 2 || !/^(list|get|count)$/.test((body && body.op) || '')) throw e;
+      return new Promise(function (r) { setTimeout(r, n ? 2000 : 700); }).then(function () { return post(url, body, n + 1); });
+    });
+  }
+  function post1(url, body) {
     var hd = { 'content-type': 'application/json' }, t = auth.token(); if (t) hd.authorization = 'Bearer ' + t;
     return fetch(url, { method: 'POST', headers: hd, body: JSON.stringify(Object.assign({ app: auth.app }, body)) })
       .then(function (r) { return r.json().catch(function () { return {}; }); }, function () { throw err(); })
