@@ -11,7 +11,7 @@ const HOME = process.env.EYE_HOME || '/opt/palnovaa-eye';
 const { chromium } = require(path.join(HOME, 'node_modules/playwright-core'));
 const SOCK = process.env.EYE_SOCK || '/run/palnovaa-eye/eye.sock';
 const ORIGIN = 'https://preview.palnovaa.com/';
-const MAX_WAIT = 4;
+const MAX_WAIT = 6;
 
 /* يُنفَّذ داخل الصفحة: عيوبٌ تُقاس لا تُخمَّن */
 function measure() {
@@ -77,7 +77,8 @@ async function view(b, html, vp, full) {
     });
     const p = await cx.newPage();
     p.on('dialog', (d) => d.dismiss().catch(() => {}));
-    p.on('pageerror', (e) => { if (errors.length < 6) errors.push(String(e.message || e).slice(0, 220)); });
+    p.on('pageerror', (e) => { if (/Failed to fetch|NetworkError|Load failed|AbortError|aborted|ERR_FAILED/i.test(String(e.message || e))) return;   // كتاباتٌ حجبناها نحن لا عيبٌ في التطبيق
+      if (errors.length < 6) errors.push(String(e.message || e).slice(0, 220)); });
     await p.goto(ORIGIN, { waitUntil: 'domcontentloaded', timeout: 20000 });
     await p.waitForLoadState('networkidle', { timeout: 9000 }).catch(() => {});
     await p.waitForTimeout(2500);

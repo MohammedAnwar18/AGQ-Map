@@ -62,6 +62,18 @@ app.use('/api/nasa', require('../routes/nasa'));     // بياناتُ ناسا 
 // خادمُ الخرائط: بيانات المستخدمين المتّجهة الضخمة (PostGIS ud.*) + OGC API - Features.
 // يضع CORS `*` بنفسه: تطبيقاتٌ على دومينات المستخدمين الخاصّة تجلب منه أيضاً.
 app.use('/api/v', require('../routes/vectorData'));
+/* عينُ المحرّك لبناءٍ يجري على Vercel — بتوقيع خدمةٍ وحده */
+app.post('/api/eye/look', require('../middleware/auth').authenticateToken, (req, res) => {
+    if (!req.user || req.user.role !== 'service' || req.user.svc !== 'engine') return res.status(403).json({ ok: false });
+    const html = req.body && req.body.html;
+    if (typeof html !== 'string' || html.length > 8e6) return res.status(400).json({ ok: false });
+    const body = Buffer.from(JSON.stringify({ html, mobile: req.body.mobile !== false }), 'utf8');
+    const up = require('http').request({ socketPath: process.env.EYE_SOCK || '/run/palnovaa-eye/eye.sock', path: '/look', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': body.length } },
+        (r) => { res.status(r.statusCode || 502).type('json'); r.pipe(res); });
+    up.on('error', () => { if (!res.headersSent) res.status(502).json({ ok: false }); });
+    up.setTimeout(75000, () => up.destroy(new Error('timeout')));
+    up.end(body);
+});
 
 app.use((req, res) => res.status(404).json({ ok: false, reason: 'مسارٌ غير معروف: ' + req.path }));
 

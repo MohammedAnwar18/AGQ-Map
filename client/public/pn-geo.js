@@ -120,6 +120,12 @@
     + '.pn-lg .sw{width:14px;height:14px;flex:none;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}.pn-lg .sw.point{border-radius:50%;width:13px;height:13px;border:2px solid #fff}.pn-lg .sw.line{height:4px;width:18px;border-radius:2px}';
   var st = D.createElement('style'); st.setAttribute('data-pn', 'geo'); st.textContent = css; (D.head || D.documentElement).appendChild(st);
   // الخريطةُ قد تكون ملفوفةً بحاوية: الابنُ المباشرُ الذي يحويها هو من يأخذ بقيّة العرض، وإلّا صار عرضُها صفراً
+  function ownLegend(el) {
+    return [].some.call(D.querySelectorAll('[id^="leg"],[id*="legend"],[class^="leg"],[class*=" leg"],[class*="legend"],h2,h3,h4,summary'), function (e) {
+      if (el.contains(e)) return false;
+      return /^H\d$|SUMMARY/.test(e.tagName) ? /(مفتاح|دليل) (الخريطة|الرموز|الألوان)/.test(e.textContent) : /^leg(end)?([-_ ]|$)|legend/i.test(e.id + ' ' + (e.className.baseVal == null ? e.className : '')) ;
+    });
+  }
   function shellFix(shell, el) {
     var k = el; while (k.parentElement && k.parentElement !== shell) k = k.parentElement;
     k.classList.add('pn-map');
@@ -296,13 +302,14 @@
       };
       /* مفتاحٌ مطابقٌ لما على الخريطة (شكلٌ ولونٌ ونصّ من الطيف نفسه) */
       function swatch(shape, color) { var i = h('i', 'sw ' + (shape || 'polygon')); i.style.background = color; return i; }
-      g.legend = function (to) {
+      g.legend = function (to, only) {
         to = typeof to === 'string' ? D.querySelector(to) : to; if (!to) return;
         var box = h('div', 'pn-lg'); box.dir = 'rtl'; to.textContent = ''; to.appendChild(box);
         var draw = function () {
           box.textContent = '';
           g.layers.forEach(function (d) {
             if (!d.on || d.count === 0) return;
+            if (only && !(d.style && d.style.legend && d.style.legend.items.length > 1)) return;
             var st = d.style && d.style.legend, sec = h('div', 'sec');
             if (st && st.items.length > 1) { sec.appendChild(h('b', null, st.title)); st.items.forEach(function (it) { var r = h('div', 'r'), sp = h('span', null, it.label); if (/\d/.test(it.label) && /[–-]/.test(it.label)) { sp.style.direction = 'ltr'; sp.style.textAlign = 'right'; } r.appendChild(swatch(st.shape, it.color)); r.appendChild(sp); sec.appendChild(r); }); }
             else { var r = h('div', 'r'); r.appendChild(swatch(d.geom, d.color)); r.appendChild(h('span', null, d.name)); sec.appendChild(r); }
@@ -368,7 +375,7 @@
         var bad = g.layers.filter(function (d) { return d.error; });
         if (bad.length) { var bb2 = h('div', 'pn-busy', 'تعذّر تحميل: ' + bad.map(function (d) { return d.name; }).join('، ')), rt = h('button', null, 'أعد المحاولة'); rt.onclick = function () { bb2.remove(); bad.forEach(function (d) { g.layers.splice(g.layers.indexOf(d), 1); delete d.error; g.addLayer(d); }); }; bb2.appendChild(rt); el.appendChild(bb2); }
         // مفتاحٌ تلقائيٌّ للخرائط الموضوعاتيّة (فئويّ/متدرّج) — يضمن التناسق حين لا يبني الكاتبُ مفتاحَه
-        if (o.legend !== false && !g._lgc && g.layers.some(function (d) { return d.style && d.style.mode && d.style.mode !== 'simple'; })) { g._lgc = true; var lc = L.control({ position: 'bottomright' }); lc.onAdd = function () { var el2 = h('div', 'pn-lgc'); el2.dir = 'rtl'; g.legend(el2); L.DomEvent.disableClickPropagation(el2); L.DomEvent.disableScrollPropagation(el2); return el2; }; lc.addTo(m); }
+        if (o.legend !== false && !g._lgc && g.layers.some(function (d) { return d.style && d.style.mode && d.style.mode !== 'simple'; })) { g._lgc = true; var lc = L.control({ position: 'bottomright' }); lc.onAdd = function () { var el2 = h('div', 'pn-lgc'); el2.dir = 'rtl'; g.legend(el2, ownLegend(el)); L.DomEvent.disableClickPropagation(el2); L.DomEvent.disableScrollPropagation(el2); return el2; }; lc.addTo(m); }
         fire('ready', g);
       });
       g.ready = all;

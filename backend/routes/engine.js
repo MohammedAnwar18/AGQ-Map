@@ -2709,33 +2709,48 @@ async function runBuildInner(b, ctx, send) {
                 before: review.before, after: review.after, skipped: !!review.skipped });
         }
 
-        /* ④ المختبر البصريّ: يُفتح التطبيقُ ببياناته في متصفّحٍ حقيقيّ ويُصوَّر؛ ما يظهر مكسوراً يُصلَح بجولةٍ
-           واحدة تُفتح بعدها ثانيةً، ولا تُقبل إلّا إن لم تُسِئ. (على عامل البناء وحده — لا خدمةَ عينٍ على Vercel) */
-        let eyeNote = '';
-        if (out.html && changed && !ctx.reqStart && (fresh || diff.hard) && router_.allow(0.9) && Date.now() - tStart < 900000 && eye.available()) {
+        /* ④ المختبر البصريّ: يُفتح التطبيقُ ببياناته في متصفّحٍ حقيقيّ بعد كلّ تغيير. الفحصُ مجّانيّ فلا تحدّه الكلفة:
+           العاديّ (بناءٌ جديد/تعديلٌ كبير) ⇒ فحصٌ كامل وحُكمٌ على الصورة. الخفيف (تعديلٌ صغير/وقتٌ أو كلفةٌ ضاقت) ⇒
+           قياسٌ سريع لا يُصلح إلّا الجسيم (خريطةٌ لا تظهر، صفحةٌ فارغة، خطأُ تشغيل) كي لا يمسّ ما لم يُطلب. */
+        let eyeNote = '', eyeLeft = '';
+        const eyeTime = () => (ctx.reqStart ? ctx.reqStart + 285000 : tStart + 1500000) - Date.now();
+        if (out.html && changed && eyeTime() > 35000 && eye.available()) {
             try {
-                send({ type: 'think', text: 'أفتح التطبيق وأفحص شكله كما سيراه المستخدم' });
+                const light = !(fresh || diff.hard) || !router_.allow(0.9) || eyeTime() < (ctx.reqStart ? 170000 : 600000);
+                send({ type: 'think', text: light ? 'أتأكّد أنّ التطبيق يعمل بعد التغيير' : 'أفتح التطبيق وأفحص شكله كما سيراه المستخدم' });
                 const full = geoContract.mergeData(vault.data, (geoC && geoC.data) || (geoExt && geoExt.data) || null);
-                const see = (o) => eye.look(full ? geoContract.embedGeoData(o.html, full) : o.html);
-                const seen = await see(out);
-                if (seen) {
-                    const visual = isPro || complex || bp ? await eye.judge({ shot: seen.shot, prompt: userPrompt, route: routeFor('look'), postJSON, spend: router_.spend }) : [];
+                const see = (o) => eye.look(full ? geoContract.embedGeoData(o.html, full) : o.html, { mobile: !light, timeoutMs: Math.min(75000, eyeTime() - 15000) });
+                let seen = await see(out);
+                if (!seen) eyeNote = 'لا-رؤية';
+                for (let round = 0; seen && round < 2; round++) {
+                    const grave = eye.isGrave(seen), calm = light || round > 0;
+                    if (calm) seen = eye.grave(seen);
+                    const visual = !calm && (isPro || complex || bp) ? await eye.judge({ shot: seen.shot, prompt: userPrompt, route: routeFor('look'), postJSON, spend: router_.spend }) : [];
                     const w0 = eye.weigh(seen);
-                    eyeNote = `${w0}+${visual.length}`;
-                    if (w0 >= 3 || visual.length) {
-                        send({ type: 'think', text: `رأيتُ ${seen.errors.length + seen.issues.length + visual.length} ملاحظة على الشكل — أصلحها` });
-                        const base = out.files && typeof out.files === 'object' ? out.files : null;
-                        const up = routeFor(isPro || w0 >= 8 ? 'escalate' : 'edit', { eco }) || KEY;
-                        const r = await streamModel(up, eye.fixPrompt(seen, visual), base ? { files: base } : out.html, () => {}, skillsCtx, null, () => {});
-                        for (const k of Object.keys(r.usage || {})) usage[k] = (usage[k] || 0) + r.usage[k];
-                        const fx = settle(base ? applyMultiFileEdits(r.text, base, prompt) : applyEdits(r.text, out.html, prompt));
-                        if (fx && fx.html && fx.html.length > out.html.length * 0.6 && fx.mode !== 'files-noop' && !(fx.mode === 'diff' && !fx.applied)) {
-                            polishOut(fx);
-                            const again = await see(fx), w1 = again ? eye.weigh(again) : Infinity;
-                            const gateOk = !gateMan || acceptGate.inspect(fx.files || { 'index.html': fx.html }, gateMan).length <= acceptGate.inspect(base || { 'index.html': out.html }, gateMan).length;
-                            if (w1 <= w0 && gateOk) { out.html = fx.html; if (fx.files && base) out.files = fx.files; eyeNote += `→${w1}`; } else eyeNote += '→رُفض';
-                        } else eyeNote += '→بلا';
-                    }
+                    eyeNote += `${round ? '·' : light ? 'خ' : ''}${w0}+${visual.length}`;
+                    if (!grave && (calm || (w0 < 3 && !visual.length))) break;
+                    // الجسيمُ يتجاوز السقفَ بربعه: تطبيقٌ لا يعمل أغلى من جولة إصلاح
+                    if (!router_.allow(grave ? 1.25 : 0.9) || eyeTime() < 95000) { eyeNote += '→ضاق'; break; }
+                    send({ type: 'think', text: `رأيتُ ${seen.errors.length + seen.issues.length + visual.length} ملاحظة على التطبيق — أصلحها` });
+                    const base = out.files && typeof out.files === 'object' ? out.files : null;
+                    const up = routeFor(isPro || grave || round ? 'escalate' : 'edit', { eco }) || KEY;
+                    const r = await streamModel(up, eye.fixPrompt(seen, visual), base ? { files: base } : out.html, () => {}, skillsCtx, null, () => {});
+                    for (const k of Object.keys(r.usage || {})) usage[k] = (usage[k] || 0) + r.usage[k];
+                    const fx = settle(base ? applyMultiFileEdits(r.text, base, prompt) : applyEdits(r.text, out.html, prompt));
+                    if (!(fx && fx.html && fx.html.length > out.html.length * 0.6 && fx.mode !== 'files-noop' && !(fx.mode === 'diff' && !fx.applied))) { eyeNote += '→بلا'; continue; }
+                    polishOut(fx);
+                    const again = await see(fx); if (!again) { eyeNote += '→رُفض'; break; }
+                    const w1 = eye.weigh(calm ? eye.grave(again) : again), g0 = eye.weigh(eye.grave(seen)), g1 = eye.weigh(eye.grave(again));
+                    const gateOk = !gateMan || acceptGate.inspect(fx.files || { 'index.html': fx.html }, gateMan).length <= acceptGate.inspect(base || { 'index.html': out.html }, gateMan).length;
+                    if (!gateOk || w1 > w0 || (grave && g1 >= g0)) { eyeNote += '→رُفض'; continue; }
+                    out.html = fx.html; if (fx.files && base) out.files = fx.files; eyeNote += `→${w1}`;
+                    seen = again;
+                    if (!eye.isGrave(seen)) break;
+                }
+                if (eye.isGrave(seen)) {
+                    eyeLeft = [...new Set([...seen.issues.filter((x) => eye.grave({ errors: [], issues: [x] }).issues.length).map((x) => x.text), ...seen.errors.slice(0, 1).map((x) => 'خطأُ تشغيل: ' + x)])].slice(0, 3).join('، ');
+                    send({ type: 'think', text: `تنبيه: بقي خللٌ لم أستطع إصلاحه — ${eyeLeft}` });
+                    await insight.record({ kind: 'eye', ok: false, ident, model: MODEL_NAME, slug: b.slug, expanded, message: eyeLeft }).catch(() => {});
                 }
             } catch (e) { console.warn('engine: eye', String(e.message || e).slice(0, 200)); }
         }
@@ -2743,6 +2758,7 @@ async function runBuildInner(b, ctx, send) {
         // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
         send({ type: 'stage', id: 'test' });
         const issues = auditHtml(out.html);
+        if (eyeLeft) issues.push(`بقي خللٌ ظاهر: ${eyeLeft}`);
         send({ type: 'audit', issues });
         /* ② خبزُ البيانات: تُحقَن البياناتُ الحقيقيّة (GeoJSON مقصوصٌ بالحدّ) في المستند آخراً —
            بعد الفحص والمراجعة، فلا تمرّ بالنموذج ولا تُكلِّف توكِنز. بعد النشر: لا جلبَ ولا شبكة. */

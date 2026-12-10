@@ -87,7 +87,7 @@ function difficulty({ prompt, isEdit, isHeal, files, refDesign, datasets, produc
 
 /* ---- صحّة المفاتيح ---- */
 const BUSY = /high demand|overload|unavailable|try again|temporar|\b503\b|\b502\b|\b529\b|\b429\b|rate.?limit|resource.?exhausted/i;
-const CREDIT = /credit balance|insufficient[_ ](?:quota|funds|credit)|exceeded your current quota|billing|payment required|\b402\b|spend(?:ing)? limit|usage limit/i;
+const CREDIT = /spend(?:ing)? cap|credit balance|insufficient[_ ](?:quota|funds|credit)|exceeded your current quota|billing|payment required|\b402\b|spend(?:ing)? limit|usage limit/i;
 const AUTH = /invalid x-api-key|authentication_error|invalid.*api.?key|api.?key.*(?:invalid|expired|not valid)|\b401\b|permission.?denied|suspended/i;
 function classify(err) {
     const m = String((err && err.message) || err || '');
