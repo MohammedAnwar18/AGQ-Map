@@ -3,10 +3,24 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 300,
-      "includeFiles": "{backend/models/**,backend/node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm,node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm}"
+      "includeFiles": "{backend/models/**,backend/node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm,node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm}",
+      "regions": ["fra1"]
+    },
+    "api/voice.js": {
+      "maxDuration": 300,
+      "includeFiles": "{backend/models/**,backend/node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm,node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm}",
+      "regions": ["iad1"]
     }
   },
   "rewrites": [
+    {
+      "source": "/api/engine/voice/(.*)",
+      "destination": "/api/voice.js"
+    },
+    {
+      "source": "/api/engine/admin/humain",
+      "destination": "/api/voice.js"
+    },
     {
       "source": "/api/geoportals/(.*)",
       "destination": "/api/index.js"
