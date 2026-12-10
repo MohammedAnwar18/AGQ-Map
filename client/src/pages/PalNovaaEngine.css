@@ -289,7 +289,7 @@
 .pne-root .adm-cell{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:48px}
 .pne-root .adm-cell b{font-family:var(--mono);font-size:14px;font-weight:600;color:var(--text);line-height:1.1;direction:ltr}
 .pne-root .adm-cell span{font-size:10.5px;color:var(--faint)}
-.pne-root .adm-cell.adm-sum b{color:var(--accent-2,#e9a06b)}
+.pne-root .adm-cell.adm-cost b{color:var(--accent-2,#e9a06b)}
 .pne-root .adm-model{font-family:var(--mono);font-size:10px;color:var(--faint);opacity:.75;direction:ltr;margin-inline-start:auto}
 /* بطاقة البناء — عرضٌ مرتّب بهويّةٍ بصريّة (سطرٌ حيّ + توقيعٌ من قطعٍ ملوّنة) بلا قائمةٍ مكدّسة */
 .pne-root .pn-build{margin-top:1px}

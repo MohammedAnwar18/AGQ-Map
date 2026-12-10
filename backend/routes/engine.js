@@ -1484,7 +1484,7 @@ async function callModelRaw(route, prompt, cur, skillsCtx, design) {
         full += piece;
         const u = data?.usageMetadata || {};
         { const cr = u.cachedContentTokenCount || 0; usage.input += Math.max(0, (u.promptTokenCount || 0) - cr); usage.cacheRead += cr; }   // promptTokenCount يشمل المخزَّن
-        usage.output += u.candidatesTokenCount || 0;
+        usage.output += router_.geminiOut(u);
         if (cand?.finishReason !== 'MAX_TOKENS' || looksComplete(full)) break;
         contents.push({ role: 'model', parts: [{ text: piece }] });
         contents.push({ role: 'user', parts: [{ text: CONTINUE_MSG }] });
@@ -1614,7 +1614,7 @@ async function streamModelRaw(route, prompt, cur, onDelta, skillsCtx, design, on
                 if (cand?.finishReason) finish = cand.finishReason;
                 if (j?.usageMetadata) uRound = j.usageMetadata;   // تراكميّةٌ داخل الجولة — نأخذ الأخيرة
             });
-            if (uRound) { const cr = uRound.cachedContentTokenCount || 0; usage.input += Math.max(0, (uRound.promptTokenCount || 0) - cr); usage.cacheRead += cr; usage.output += uRound.candidatesTokenCount || 0; }
+            if (uRound) { const cr = uRound.cachedContentTokenCount || 0; usage.input += Math.max(0, (uRound.promptTokenCount || 0) - cr); usage.cacheRead += cr; usage.output += router_.geminiOut(uRound); }
             full += piece;
             if (finish !== 'MAX_TOKENS' || looksComplete(full)) break;
             gContents.push({ role: 'model', parts: [{ text: piece }] });
@@ -1676,7 +1676,7 @@ async function quickComplete(route, system, user, maxTokens, fastModel) {
     const call = async (model) => {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
         const data = await postJSON(url, { systemInstruction: { role: 'system', parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature: 0.6, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: 0 } } }, { 'x-goog-api-key': KEY }, UPSTREAM_TIMEOUT);
-        { const u = data?.usageMetadata || {}; router_.spend(model, { input: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0 }, 'plan'); }
+        { const u = data?.usageMetadata || {}; router_.spend(model, { input: u.promptTokenCount || 0, output: router_.geminiOut(u) }, 'plan'); }
         return (data?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || '').join('');
     };
     try { return await call(gm); }
@@ -2839,7 +2839,9 @@ async function runBuildInner(b, ctx, send) {
             streamed: true, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output,
             issues: Array.isArray(issues) ? issues.length : 0, totalMs: Date.now() - tStart, outChars: (text || '').length,
             message: `${router_.report()} ${task}${diff.hard ? '!' : ''}${eco ? ' eco' : ''}${view ? ` ctx-${Math.round(view.saved / 1000)}k` : ''}${escalated ? ' esc:' + escalated : ''}${resume ? ' resumed' : ''}${eyeNote ? ' eye:' + eyeNote : ''} editor=${editor} cache=r${usage?.cacheRead || 0}/w${usage?.cacheWrite || 0}` + (review ? ` review=${review.skipped ? 'skip' : `r${review.rounds}/a${review.applied}/v${review.reverted || 0}${review.focused ? '/focus' : ''}`} err ${review.before.errors}→${review.after.errors} warn ${review.before.warnings}→${review.after.warnings}${review.error ? ' fail:' + review.error.slice(0, 80) : ''}` : '') });
-        send({ type: 'done', model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null, product: !!bp || undefined });
+        // كلفةُ البناء الفعليّة (كلُّ النداءات) — للأدمن وحده
+        const cost = metered ? undefined : { usd: spent / 1e6, ils: spent / 1e6 * await router_.usdIls() };
+        send({ type: 'done', cost, model: MODEL_NAME, html: out.html, title: out.title, summary: out.summary, usage, elapsed, balance, mode: out.mode, applied: out.applied, skipped: out.skipped || 0, repaired: out.repaired || 0, files: out.files || null, product: !!bp || undefined });
         return;
     } catch (err) {
         const m = String(err.message || 'error');   // الخامُ للسجلّ، والمستخدمُ يرى جملةً مفهومة

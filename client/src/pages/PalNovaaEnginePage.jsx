@@ -730,7 +730,7 @@ export default function PalNovaaEnginePage({ division = null }) {
     else if (!isEdit) setFiles(null);
     else if (d.html) setFiles((f) => (f && typeof f === 'object' ? { ...f, 'index.html': d.html } : f));
     setDirty(true); if (d.balance) setBalance(d.balance); setTab('app'); setMobilePane('preview');
-    setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, progress: STEPS.length, state: 'done', stage: null, done: STAGES.map((g) => g.id), usage: d.usage, elapsed: d.elapsed, model: d.model, totalMs: x.startAt ? Date.now() - x.startAt - (x.queueMs || 0) : null } : x)));
+    setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, progress: STEPS.length, state: 'done', stage: null, done: STAGES.map((g) => g.id), usage: d.usage, cost: d.cost || null, elapsed: d.elapsed, model: d.model, totalMs: x.startAt ? Date.now() - x.startAt - (x.queueMs || 0) : null } : x)));
     const diffFailed = isEdit && (d.mode === 'files-noop' || (d.mode === 'diff' && !d.applied));
     const isDiff = d.mode === 'diff' || d.mode === 'files-diff';
     // مشروعٌ لم يُحفظ بعد ⇒ يُحفظ ويُنشر فور ظهور المعاينة (المحفوظُ يتولّاه autosave)
@@ -2532,7 +2532,8 @@ export default function PalNovaaEnginePage({ division = null }) {
                               <div className="adm-cells">
                                 <div className="adm-cell"><b>{fmt(tin)}</b><span>إدخال</span></div>
                                 <div className="adm-cell"><b>{fmt(tout)}</b><span>إخراج</span></div>
-                                <div className="adm-cell adm-sum"><b>{fmt(total)}</b><span>إجماليّ</span></div>
+                                {m.cost ? <div className="adm-cell adm-cost" title={`$${m.cost.usd.toFixed(4)} — كلُّ نداءات هذا البناء`}><b dir="ltr">₪{m.cost.ils.toFixed(2)}</b><span>التكلفة</span></div> : null}
+                                <div className="adm-cell"><b>{fmt(total)}</b><span>إجماليّ</span></div>
                                 {m.usage.cacheRead ? <div className="adm-cell"><b>{fmt(m.usage.cacheRead)}</b><span>مخزّن</span></div> : null}
                                 {secs > 0 && <div className="adm-cell"><b>{secs.toFixed(1)}s</b><span>الزمن</span></div>}
                                 {tps > 0 && <div className="adm-cell"><b>{fmt(tps)}</b><span>رمز/ث</span></div>}

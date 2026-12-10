@@ -19,13 +19,32 @@ const PRICES = [
     [/claude-(sonnet)/, [2, 10, 0.1, 2.5]],
     [/claude-haiku-5/, [0.1, 0.5, 0.01, 0.125]],
     [/claude/, [4, 20, 0.2, 5]],
-    [/gemini.*lite/, [0.1, 0.4, 0.01, 0]],
+    [/gemini.*lite/, [0.3, 2.5, 0.03, 0]],
     [/gemini.*pro/, [2, 12, 0.2, 0]],
-    [/gemini/, [0.75, 3.75, 0.075, 0]],
+    // السعرُ الرسميّ يتضاعف من 1/1/2027
+    [/gemini/, [0.75, 3.75, 0.075, 0], Date.UTC(2027, 0, 1), [1.5, 7.5, 0.15, 0]],
     [/gpt-5\.4-mini/, [0.75, 4.5, 0.075, 0]],
     [/gpt/, [2.5, 15, 0.25, 0]],
 ];
-const priceOf = (model) => (PRICES.find(([re]) => re.test(String(model || ''))) || [null, [2, 10, 0.1, 2.5]])[1];
+const priceOf = (model) => {
+    const r = PRICES.find(([re]) => re.test(String(model || '')));
+    return !r ? [2, 10, 0.1, 2.5] : r[2] && Date.now() >= r[2] ? r[3] : r[1];
+};
+// خرجُ Gemini المفوتَر يشمل التفكير، وهو في عدّادٍ منفصل
+const geminiOut = (u) => (u?.candidatesTokenCount || 0) + (u?.thoughtsTokenCount || 0);
+
+/* سعرُ صرف الدولار بالشيكل — يُحدَّث كلّ 12 ساعة؛ إن تعذّر فآخرُ سعرٍ معروف */
+let fx = { rate: parseFloat(process.env.PALNOVAA_USD_ILS) || 3.28, at: 0 };
+async function usdIls() {
+    if (Date.now() - fx.at < 12 * 3600000) return fx.rate;
+    fx.at = Date.now() - 11 * 3600000;                 // فشلَ ⇒ إعادةُ المحاولة بعد ساعة
+    try {
+        const j = await (await fetch('https://open.er-api.com/v6/latest/USD', { signal: AbortSignal.timeout(2500) })).json();
+        const v = Number(j?.rates?.ILS);
+        if (v > 1 && v < 10) fx = { rate: v, at: Date.now() };
+    } catch { /* نُبقي السابق */ }
+    return fx.rate;
+}
 // دولار/مليون توكِن = ميكرودولار/توكِن
 function costOf(model, u) {
     if (!u) return 0;
@@ -153,4 +172,4 @@ async function isEco(pool, slug) {
     return !!r.rows[0] && Number(r.rows[0].micro) > usd('PALNOVAA_PROJECT_CAP_USD', 5);
 }
 
-module.exports = { costOf, priceOf, ladderFor, difficulty, classify, choose, idOf, claudeThinking, meter, spend, setCap, allow, total, report, addProject, isEco, SWEEP };
+module.exports = { geminiOut, usdIls, costOf, priceOf, ladderFor, difficulty, classify, choose, idOf, claudeThinking, meter, spend, setCap, allow, total, report, addProject, isEco, SWEEP };

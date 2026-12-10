@@ -68,7 +68,7 @@ async function judge({ shot, prompt, route, postJSON, spend, system = JUDGE }) {
         } else {
             const d = await postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(route.model)}:generateContent`, { systemInstruction: { parts: [{ text: system }] },
                 contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: shot } }, { text: ask }] }], generationConfig: { maxOutputTokens: 900, thinkingConfig: { thinkingBudget: 0 } } }, { 'x-goog-api-key': route.key }, 40000);
-            const u = d.usageMetadata || {}; spend(route.model, { input: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0 }, 'look');
+            const u = d.usageMetadata || {}; spend(route.model, { input: u.promptTokenCount || 0, output: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) }, 'look');
             text = (d.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('');
         }
         const m = /\{[\s\S]*\}/.exec(text); if (!m) return [];
