@@ -17,6 +17,7 @@ const GeoportalDesigner = React.lazy(() => import('./pages/GeoportalDesigner'));
 const GeoportalViewer = React.lazy(() => import('./pages/GeoportalViewer'));
 const PalNovaaForesightPage = React.lazy(() => import('./pages/PalNovaaForesightPage'));
 const PalNovaaEnginePage = React.lazy(() => import('./pages/PalNovaaEnginePage'));
+const MainPage = React.lazy(() => import('./pages/platform/MainPage'));   // الصفحة الرسميّة للمنصّة
 const PalNovaaDataBuilderPage = React.lazy(() => import('./pages/PalNovaaDataBuilderPage'));
 const PalNovaaEnginePricing = React.lazy(() => import('./pages/PalNovaaEnginePricing'));
 const PalNovaaEnginePrivacy = React.lazy(() => import('./pages/PalNovaaEnginePrivacy'));
@@ -126,7 +127,7 @@ function App() {
         window.addEventListener('offline', handleOffline);
 
         const isCustomInvitePath = window.location.pathname === '/walid-sheikha';
-        const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp');
+        const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp') || window.location.pathname.startsWith('/mainpage');
         const delay = (isCustomInvitePath || isGeoportalPath) ? 0 : 3000;
 
         // صفحة المحرّك: لا نُخفي الشاشة الافتتاحيّة قبل أن تصل المشاريع والبيانات المحفوظة
@@ -234,6 +235,11 @@ function App() {
                                 <Route path="/foresight" element={<Navigate to="/palnovaa-foresight" replace />} />
                                 {/* محرّك بالنوفا — يبني تطبيقات GIS من وصفٍ نصّيّ بموديل PalNovaa 1.0 */}
                                 <Route path="/palnovaa-engine" element={<ProtectedRoute><PalNovaaEnginePage /></ProtectedRoute>} />
+                                {/* أقسامُ المحرّك غير المكانيّة */}
+                                {['web', 'business', 'analytics', 'agents', 'education'].map((d) => (
+                                    <Route key={d} path={`/palnovaa-engine/${d}`} element={<ProtectedRoute><PalNovaaEnginePage key={d} division={d} /></ProtectedRoute>} />
+                                ))}
+                                <Route path="/mainpage" element={<MainPage />} />
                                 <Route path="/palnovaa-engine/data" element={<ProtectedRoute><PalNovaaDataBuilderPage /></ProtectedRoute>} />
                                 <Route path="/palnovaa-engine/pricing" element={<PalNovaaEnginePricing />} />
                                 <Route path="/palnovaa-engine/privacy" element={<PalNovaaEnginePrivacy />} />

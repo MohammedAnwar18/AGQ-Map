@@ -24,10 +24,13 @@ import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
 import DeviceStage from './engine/DeviceStage';
 import { runProbe, PROBE_PROMPT } from './engine/acceptance';
 import { VoiceTab, VoicePanel } from './engine/VoiceAgent';
+import DivisionHome from './platform/DivisionHome';
+import { divisionOf, divisionIn } from './platform/divisions';
 
 const ADMIN_RO = 'عرضٌ إداريّ للقراءة فقط — انسخه إلى حسابك لتعديله';
 
-export default function PalNovaaEnginePage() {
+export default function PalNovaaEnginePage({ division = null }) {
+  const dv = divisionOf(division);   // قسمٌ غير مكانيّ (Web/Business/Analytics/Agents/Education) أو null = المحرّك المكانيّ
   const navigate = useNavigate();
   const { user, updateUser, logout } = useAuth();
   useEngineBranding();
@@ -903,6 +906,8 @@ export default function PalNovaaEnginePage() {
     let agentPlan = null, isProductApp;
     if (!isEdit) adminCred.current = null;
     const isHealMsg = rawText === PROBE_PROMPT || /^التطبيق يُصدر خطأ JavaScript/.test(rawText);
+    // التعديلُ يتبع قسمَ التطبيق نفسه، والبناءُ الجديد قسمَ الصفحة
+    const divNow = (edit) => (edit ? divisionIn(html) : (dv ? division : undefined));
     const askPhase = async (qId, payload, head, loadText) => {
       setMessages((m) => [...m, { id: qId, role: 'ai', kind: 'ask', state: 'loading', head, loadText }]);
       const d = await jpost('/engine/agent/ask', payload).catch(() => null);
@@ -919,14 +924,14 @@ export default function PalNovaaEnginePage() {
     };
     if (agentOn && !isHealMsg) {
       const ds = isEdit ? [] : datasets.map((x) => ({ name: x.name, kind: x.kind }));
-      const p1 = await askPhase(`q${bId}`, { prompt: rawText.trim(), mode: 'app', isEdit, title, summary, hasBrand: !isEdit && !!brand, datasets: ds },
+      const p1 = await askPhase(`q${bId}`, { prompt: rawText.trim(), mode: 'app', division: divNow(isEdit), isEdit, title, summary, hasBrand: !isEdit && !!brand, datasets: ds },
         'قبل أن أبدأ', 'أفهم طلبك وأبحث في البيانات المتاحة…');
       if (p1.abort) { setBusy(false); return; }   // غادر المحادثة أثناء الأسئلة
       decisions = p1.dec;
       agentPlan = p1.d?.plan || null;
       if (!isEdit && typeof p1.d?.product === 'boolean') isProductApp = p1.d.product;
       if (p1.d?.design && !isEdit) {
-        const p2 = await askPhase(`d${bId}`, { prompt: rawText.trim(), mode: 'design', decisions, plan: agentPlan, hasBrand: !!brand, datasets: ds },
+        const p2 = await askPhase(`d${bId}`, { prompt: rawText.trim(), mode: 'design', division: divNow(false), decisions, plan: agentPlan, hasBrand: !!brand, datasets: ds },
           'التصميم', 'أجهّز خيارات التصميم…');
         if (p2.abort) { setBusy(false); return; }
         decisions = [...decisions, ...p2.dec];
@@ -953,7 +958,7 @@ export default function PalNovaaEnginePage() {
 
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
-    const body = { prompt: rawText === PROBE_PROMPT ? rawText : withContext(rawText), probe: probeIssues, currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined, product: isProductApp };
+    const body = { prompt: rawText === PROBE_PROMPT ? rawText : withContext(rawText), probe: probeIssues, currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined, product: isProductApp, division: divNow(isEdit) };
     // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
     jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
       .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })
@@ -1018,7 +1023,7 @@ export default function PalNovaaEnginePage() {
     if (enhancing || busy) return;
     setEnhancing(true);
     try {
-      const d = await jpost('/engine/enhance', { prompt: base });
+      const d = await jpost('/engine/enhance', { prompt: base, division: dv ? division : undefined });
       if (d?.ok && d.prompt) { setPrompt(d.prompt); showToast('حُسّن الوصف ✨ — عدّله أو ابنِ مباشرةً'); }
       else showToast(d?.reason === 'missing_key' ? 'المحرّك غير متاحٍ مؤقّتاً' : 'تعذّر التحسين، جرّب مجدّداً');
     } catch { showToast('تعذّر الاتصال بالخادم'); }
@@ -1871,12 +1876,18 @@ export default function PalNovaaEnginePage() {
   /* =========================================================================== */
   return (
     <div className="pne-root" dir="rtl" style={bgColor ? { '--bg': bgColor } : undefined}>
-      <input ref={fileRef} type="file" accept=".geojson,.json,.csv,.tif,.tiff,.geotiff,.zip,.shp,.gdb,.gpkg,.kml,.kmz,.gml,.tab,.fgb,.dxf,.dwg" hidden onChange={onFile} />
+      <input ref={fileRef} type="file" accept={dv ? '.csv' : ".geojson,.json,.csv,.tif,.tiff,.geotiff,.zip,.shp,.gdb,.gpkg,.kml,.kmz,.gml,.tab,.fgb,.dxf,.dwg"} hidden onChange={onFile} />
       <input ref={avatarRef} type="file" accept="image/*" hidden onChange={onAvatar} />
       <div className={`app ${collapsed ? 'collapsed' : ''} ${LIGHT_VIEWS.has(view) ? 'lite' : ''}`}>
 
         {/* ============ SIDEBAR ============ */}
         {drawer && <div className="nav-scrim" onClick={() => setDrawer(false)} />}
+        {dv && view === 'home' && (
+          <DivisionHome division={division} prompt={prompt} setPrompt={setPrompt} taRef={homeTaRef} fit={fitTa} onSend={sendHome} busy={busy}
+            onEnhance={enhancePrompt} enhancing={enhancing} projects={projects} onOpen={(p) => openProject(p)} account={displayName} onSettings={openSettings}
+            credits={credits} onUpgrade={goPro}
+            files={datasets} onAttach={() => fileRef.current?.click()} onDetach={rmDataset} />
+        )}
         <aside className={`sidebar ${drawer ? 'open' : ''}`}>
           <div className="brand" onClick={() => collapsed && setCollapsed(false)}>
             <span className="brand-mark">
@@ -1890,7 +1901,7 @@ export default function PalNovaaEnginePage() {
                 </g>
               </svg>
             </span>
-            <div className="brand-name">PalNovaa <span>Engine</span></div>
+            <div className="brand-name">{dv ? dv.en : <>PalNovaa <span>Engine</span></>}</div>
             <button className="collapse-btn" title="طيّ القائمة" onClick={(e) => { e.stopPropagation(); setCollapsed(true); }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
             </button>
@@ -1901,10 +1912,12 @@ export default function PalNovaaEnginePage() {
             <a className="nav-lead" onClick={() => newProject()}>{NAVI.plus}<span>مشروع جديد</span></a>
             <a className={view === 'home' ? 'active' : ''} onClick={() => setView('home')}>{NAVI.compass}<span>المحادثات</span></a>
 
+            {!dv && <>
             <div className="nav-sec">البيانات</div>
             <a className={view === 'data' ? 'active' : ''} onClick={() => setView('data')}>{NAVI.database}<span>مكتبة البيانات</span><span className="count">{myDatasets.length || ''}</span></a>
             <a className={explorerOpen ? 'active' : ''} onClick={() => openExplorer()}>{NAVI.map}<span>معاينة البيانات</span></a>
             <a onClick={() => navigate('/palnovaa-engine/data')} title="يفتح في صفحةٍ مستقلّة أسرع — مشبوكة ببياناتك">{NAVI.layers}<span>بناء البيانات</span></a>
+            </>}
 
             <div className="nav-sec">السعر</div>
             <a onClick={() => navigate('/palnovaa-engine/pricing')}>{NAVI.dollar}<span>الأسعار والترقية</span></a>
@@ -1915,6 +1928,7 @@ export default function PalNovaaEnginePage() {
             </>)}
 
             <div className="nav-sec">المرجع</div>
+            <a onClick={() => navigate('/mainpage')}>{NAVI.compass}<span>أقسام المنصّة</span></a>
             <a className={view === 'docs' ? 'active' : ''} onClick={() => { setDrawer(false); setView('docs'); }}>{NAVI.book}<span>المستندات</span></a>
             <a className={view === 'settings' ? 'active' : ''} onClick={openSettings}>{NAVI.gear}<span>الإعدادات</span></a>
           </nav>
@@ -1972,7 +1986,7 @@ export default function PalNovaaEnginePage() {
                 <span className="adm-av">{adminView.avatar ? <img src={getImageUrl(adminView.avatar)} alt="" /> : (adminView.name || '?').trim().charAt(0)}</span>
                 <span className="adm-who"><small>عرضٌ إداريّ · قراءة فقط</small><b>{adminView.name}</b></span>
               </span>
-            ) : <span className={`status-pill ${allChips.length ? 'on' : ''}`}><i /><span>{allChips.length ? `${allChips.length} مرفق` : 'لا مصدر بيانات'}</span></span>}
+            ) : dv ? null : <span className={`status-pill ${allChips.length ? 'on' : ''}`}><i /><span>{allChips.length ? `${allChips.length} مرفق` : 'لا مصدر بيانات'}</span></span>}
             {adminView && view === 'workspace' ? (
               <div className="top-actions">
                 <button className="icon-btn only-desk" title="النُّسَخ (عرض فقط)" data-menu-anchor onClick={(e) => openMenu('versions', e)} disabled={!slug}>{Ico.history}</button>
@@ -2556,7 +2570,7 @@ export default function PalNovaaEnginePage() {
                     onChange={(e) => setPrompt2(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendEdit(); } }} rows={2} />
                   <div className="composer-bar">
-                    <button className="tool" data-menu-anchor onClick={(e) => openMenu('attach', e)}>{Ico.plus}البيانات</button>
+                    {!dv && !divisionIn(html) && <button className="tool" data-menu-anchor onClick={(e) => openMenu('attach', e)}>{Ico.plus}البيانات</button>}
                     <button className="send" disabled={!prompt2.trim() || !html || busy} onClick={sendEdit}>{Ico.send}</button>
                   </div>
                 </div>

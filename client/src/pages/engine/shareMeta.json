@@ -8,5 +8,13 @@
   "imageWidth": 1200,
   "imageHeight": 630,
   "imageAlt": "PalNovaa Engine — Build GIS & map apps with AI",
-  "locale": "en_US"
+  "locale": "en_US",
+  "mainpage": {
+    "title": "PalNovaa Engine — AI Application Builder",
+    "description": "تخيّل. ابنِ. اختبر. انشر. بِع. محرّكٌ مركزيّ للبناء بالذكاء الاصطناعيّ: الخرائط، المواقع، أنظمة الأعمال، البيانات، الوكلاء، والتعليم.",
+    "keywords": "PalNovaa Engine, AI application builder, web builder, business systems, data analytics, AI agents, education, geospatial",
+    "url": "https://palnovaa.com/mainpage",
+    "imageAlt": "PalNovaa Engine — AI Application Builder",
+    "locale": "ar_PS"
+  }
 }

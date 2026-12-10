@@ -14,6 +14,7 @@ const govs = require('../dataengine/govs');
 const sem = require('../dataengine/semantics');
 const designSys = require('../engine-design');
 const humain = require('../engine-humain');   // عقلُ المساعد الصوتيّ (HUMAIN) — يتوقّف وحده عند نفاد الرصيد
+const divisions = require('../engine-divisions');   // أقسامٌ بلا بياناتٍ مكانيّة
 const product = require('../engine-product');   // وضع المنتج: صفحات + حسابات + إدارة
 const appKit = require('../engine-app');   // التطبيقاتُ الكاملة: وصفُها وقواعدُها
 const { PutObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } = require('@aws-sdk/client-s3');
@@ -1714,8 +1715,8 @@ function auditHtml(html) {
     return issues;
 }
 
-async function silentPlan(KEY, prompt) {
-    try { const plan = (await quickComplete(KEY, PLANNER_SYS, prompt, 450, FAST_MODEL) || '').trim(); return plan || null; }
+async function silentPlan(KEY, prompt, sys) {
+    try { const plan = (await quickComplete(KEY, sys || PLANNER_SYS, prompt, 450, FAST_MODEL) || '').trim(); return plan || null; }
     catch { return null; }
 }
 
@@ -1727,7 +1728,7 @@ router.post('/enhance', optionalAuth, async (req, res) => {
         if (!raw) return res.json({ ok: false, reason: 'empty' });
         const KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : (OPENAI_KEY || keyForTask('enhance'));
         if (!KEY) return res.json({ ok: false, reason: 'missing_key' });
-        const out = (await quickComplete(KEY, ENHANCER_SYS, raw, 700) || '').trim().replace(/^```[a-z]*\n?|\n?```$/gi, '').trim();
+        const out = (await quickComplete(KEY, divisions.get(req.body?.division) ? divisions.enhancer(divisions.get(req.body.division)) : ENHANCER_SYS, raw, 700) || '').trim().replace(/^```[a-z]*\n?|\n?```$/gi, '').trim();
         if (!out) return res.json({ ok: false, reason: 'empty_result' });
         return res.json({ ok: true, prompt: out.slice(0, 3500) });
     } catch (err) {
@@ -1877,6 +1878,20 @@ router.post('/agent/ask', optionalAuth, async (req, res) => {
         const mode = ['static', 'design'].includes(b.mode) ? b.mode : 'app';
         const isEdit = !!b.isEdit && mode === 'app';
         const ds = (Array.isArray(b.datasets) ? b.datasets : []).slice(0, 8).map((d) => `- ${clip(d?.name, 80)} (${clip(d?.kind, 20)})`).join('\n');
+        /* قسمٌ غير مكانيّ: نفسُ المرحلتين بأسئلةِ القسم، بلا كتالوج طبقات */
+        const dv = mode === 'static' ? null : divisions.get(b.division);
+        if (dv) {
+            const design = mode === 'design';
+            const user = (isEdit ? `تطبيقٌ قائم: «${clip(b.title, 120)}» — ${clip(b.summary, 300)}\nطلبُ التعديل:\n${raw}` : `الطلب:\n${raw}`)
+                + (design ? decisionsBlock(b.decisions) : '') + (ds ? `\n\nملفّاتٌ أرفقها المستخدم:\n${ds}` : '')
+                + (b.hasBrand ? '\n\nأرفق المستخدم هويّةً بصريّة (ألوان/شعار) — لا تسأل عن الألوان.' : '');
+            const j = parseJSONLoose(await quickComplete(KEY, (design ? divisions.designSys(dv) : divisions.askSys(dv)) + identity.RULE, user, design ? 1200 : 1500));
+            if (!j) return none('bad_json', design || isEdit ? {} : { design: true, product: dv.product === true || product.isProduct(raw) });
+            const questions = cleanQuestions(j, design ? 3 : isEdit ? 1 : 4);
+            if (design) for (const q of questions) if (!/طابع|لون|ألوان|الوان/.test(q.q)) q.options.forEach((o) => { delete o.colors; });
+            return res.json({ ok: true, understood: clip(j.understood, 300) || undefined, questions,
+                ...(design ? {} : { design: !isEdit, product: !isEdit && (dv.product === true || j.product === true || (j.product !== false && product.isProduct(raw))) }) });
+        }
         const DATA_API = require('../dataengine/library').DATA_API;
 
         /* ـــ مرحلة التصميم: بعد حسم المضمون، قبل كتابة الكود ـــ */
@@ -2473,11 +2488,12 @@ async function runBuildInner(b, ctx, send) {
     if (!KEY) { send({ type: 'error', reason: 'missing_key' }); return; }
     const { ident, metered, acct } = ctx;
     const isPro = !metered || isProAcct(acct);   // الأدمن/المفتاح الخاصّ يُعامَل كـPro
+    const dv = divisions.of(b);                   // قسمٌ غير مكانيّ (من الطلب أو من التطبيق نفسه)
     const userPrompt = prompt;                    // نصُّ المستخدم قبل الحقن — للمراجِع
     const brand = brandKit.validBrand(b.brand);   // هويّةٌ مستوردة من موقع (اختياريّة)
     if (brand) prompt += '\n\n' + brandKit.brandBlock(brand, { editing: !!currentHtml || !!(b.files && Object.keys(b.files || {}).length) });
     /* عقدُ التصميم حتميٌّ ورخيص ⇒ يُحسَب مرّةً هنا. التصميمُ المرجعيّ المرفق يُلغيه. */
-    const early = !currentHtml && !validDesign(b.design) ? (() => { try { return designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); } catch { return null; } })() : null;
+    const early = !currentHtml && !validDesign(b.design) ? (() => { try { const c = designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); return dv ? divisions.contract(c) : c; } catch { return null; } })() : null;
     /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
        والكودُ الحاليّ مُخزّنٌ مؤقّتاً عنده فالكلفةُ معقولة. للـPro دائماً، ولإصلاح الأخطاء للجميع.
        إن ازدحم Claude، حلقةُ التبديل أدناه تعود لمفاتيح الكود تلقائيّاً. */
@@ -2493,7 +2509,7 @@ async function runBuildInner(b, ctx, send) {
                 const r = await pool.query(`SELECT slug, name, kind, content, feature_count, meta, url FROM engine_datasets WHERE slug = ANY($1)`, [dsSlugs]);
                 if (r.rows.length) {
                     const origin = (typeof b.origin === 'string' && /^https?:\/\//.test(b.origin)) ? b.origin.replace(/\/+$/, '') : 'https://palnovaa.com';
-                    prompt += buildDatasetInjection(r.rows, origin);
+                    prompt += dv ? divisions.dataText(r.rows, (x) => `${origin}/api/engine/datasets/${x.slug}/data`) : buildDatasetInjection(r.rows, origin);
                 }
             } catch { /* */ }
         }
@@ -2507,8 +2523,9 @@ async function runBuildInner(b, ctx, send) {
            النموذج أنّ طبقة الحدود موجودةٌ أصلاً فيرتجل شكلاً تقريبيّاً.
            والكلفة صفرٌ حين لا تطابُق — resolveLibrary تُعيد null فلا يُحقَن شيء. */
         let geoC = null, geoExt = null;
+        if (dv) prompt += divisions.brief(dv);
         const editGeo = currentHtml || (b.files && Object.keys(b.files).length) ? (product.manifestOf(b) || {}).geo || null : null;
-        {
+        if (!dv) {
             /* خطّةُ الوكيل (فهمٌ بالمعنى قبل الجلب) أدقّ من المطابقة اللفظيّة — والمطابقةُ احتياطٌ حين لا خطّة */
             const ap = cleanAgentPlan(b.agentPlan);
             let lib = ap ? await libraryFromPlan(ap, b.decisions, prompt).catch(() => null) : null;
@@ -2552,7 +2569,7 @@ async function runBuildInner(b, ctx, send) {
         // للطلبات المعقّدة وحدها، فلا يدفع الطلبُ البسيط ثمنَ نداءٍ لا يحتاجه.
         const fresh = !currentHtml;
         let brief = null, planText = null, bp = null;
-        const complex = isComplexPrompt(prompt);
+        const complex = isComplexPrompt(dv ? userPrompt : prompt);
         const refDesign = validDesign(b.design);
         let contract = null;
         if (fresh) {
@@ -2563,16 +2580,17 @@ async function runBuildInner(b, ctx, send) {
             /* منتجٌ كامل (صفحات/حسابات/إدارة): الوصفُ يحلّ محلّ المخطّط الموجز */
             const wantProduct = b.expanded === true && (b.product === true || (b.product !== false && product.isProduct(userPrompt)));
             const [plan, d, bpr, pics] = await Promise.all([
-                complex && !wantProduct ? silentPlan(KEY_FAST, prompt) : Promise.resolve(null),
+                complex && !wantProduct ? silentPlan(KEY_FAST, prompt, dv && divisions.planner(dv)) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
                 wantProduct ? product.blueprint(async (sys, usr) => {
                     const sr = isPro && !eco ? routeFor('spec') : null;
                     if (sr) { try { const o = await quickComplete(sr, sys, usr, 7000); if (o && o.trim()) return o; } catch (e) { const c = router_.classify(e); if (c) markKeyBusy(sr, c.ms); } }
                     return quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000);
-                }, userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0], b.decisions).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
+                }, dv ? userPrompt + divisions.hint(dv) : userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0], b.decisions).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
                 wantProduct && !refDesign ? assets.find(userPrompt, (sys, usr) => quickComplete(KEY_FAST, sys, usr, 200)).catch(() => null) : Promise.resolve(null),
             ]);
             bp = bpr;
+            if (bp && dv) bp.navigation = false;
             if (pics && bp) { prompt += assets.textOf(pics); send({ type: 'think', text: `صورٌ مرخّصة تناسب الموضوع: ${pics.length}` }); }
             if (wantProduct && !bp) await insight.record({ kind: 'gate', ok: false, ident, model: MODEL_NAME, expanded: true, message: 'لا وصفَ تطبيق (blueprint null)' }).catch(() => {});
             if (bp && geoC) bp.manifest.geo = geoContract.cleanGeo(geoC.geo);
@@ -2587,7 +2605,7 @@ async function runBuildInner(b, ctx, send) {
         // الوصفُ الذي سيُضمَّن: الموقعُ الكامل، أو العقدُ المكانيّ وحده لأداة خريطة
         const newMan = bp ? bp.manifest : geoC ? appKit.cleanManifest({ accounts: false, signup: false, pages: [], geo: geoC.geo }) : null;
         // مكتبةُ المنتج تغطّي الحسابات والصفحات — مهارتاها القديمتان تتعارضان معها
-        const skillIds = detectSkills(productOn || geoC ? userPrompt : prompt).filter((s) => (!productOn || !['auth', 'multipage', 'serverFunctions'].includes(s)) && (!geoC || !['mapsAdvanced', 'exportPrint'].includes(s)));
+        const skillIds = detectSkills(productOn || geoC || dv ? userPrompt : prompt).filter((s) => (!productOn || !['auth', 'multipage', 'serverFunctions'].includes(s)) && (!geoC || !['mapsAdvanced', 'exportPrint'].includes(s)) && (!dv || !divisions.GEO_SKILLS.has(s)));
         const skillsCtx = buildSkillsContext(skillIds) + (productOn ? product.RULES : '') + (curMan && curMan.geo ? geoContract.RULES + '\nطبقاتُ هذا التطبيق: ' + curMan.geo.layers.map((l) => `${l.id} (${l.name})`).join('، ') + '. لإضافة طبقةٍ من المكتبة: g.addLayer({id,name,url,color}).' : '');
         send({ type: 'skills', ids: skillIds });
         if (fresh) {
@@ -2681,7 +2699,7 @@ async function runBuildInner(b, ctx, send) {
                 o.html = appKit.scrubFakes(o.html, man);
                 for (const f of Object.keys(o.files || {})) if (/\.(html|js)$/i.test(f) && typeof o.files[f] === 'string') o.files[f] = appKit.scrubFakes(o.files[f], man);
             }
-            return o;
+            return divisions.markOut(o, dv);
         };
         settle(out);
         /* ②½ بوّابةُ القبول: الكودُ يُفحص ضدّ عقده (صفحات، موجِّه، خريطة، نطاق، بيانات مخترعة)، والمخالفُ
@@ -2924,6 +2942,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             decisions: cleanDecisions(b.decisions) || undefined,
             agentPlan: cleanAgentPlan(b.agentPlan) || undefined,
             product: typeof b.product === 'boolean' ? b.product : undefined,
+            division: divisions.get(b.division) ? b.division : undefined,
             probe: Array.isArray(b.probe) ? b.probe.slice(0, 10).map((x) => ({ code: String((x && x.code) || '').slice(0, 20), path: String((x && x.path) || '').slice(0, 60) })) : undefined,
         };
         if (JSON.stringify(payload).length > 2_000_000) return res.json({ ok: false, reason: 'too_large' });
@@ -3014,6 +3033,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
     if (!slot.ok) return res.json({ ok: false, reason: 'queue_busy', message: `المحرّك مزدحمٌ الآن (ترتيبك ${slot.position || '—'} في الطابور). أعد المحاولة بعد دقيقة.`, model: MODEL_NAME });
     res.on('close', () => slot.release());
 
+    const dv2 = divisions.of(b);   // أقسام المنصّة (غير المكانيّة)
     // حقن البيانات الحقيقيّة المرفقة
     const dsSlugs = Array.isArray(b.datasets) ? b.datasets.slice(0, 8).filter((s) => typeof s === 'string') : [];
     if (dsSlugs.length) {
@@ -3027,13 +3047,15 @@ router.post('/generate', optionalAuth, async (req, res) => {
     }
 
     {   // مكتبة البيانات المركزيّة (في البناء والتعديل) — انظر الشرح في مسار البثّ
-        const lib = await resolveLibrary(prompt).catch(() => null);
+        const lib = dv2 ? null : await resolveLibrary(prompt).catch(() => null);
         if (lib) prompt += buildLibraryInjection(lib);
     }
+    const complex2 = isComplexPrompt(prompt);
+    if (dv2) prompt += divisions.brief(dv2);
     let usedGeoportal2 = false;
-    if (KIT_ON && isGeoportal(prompt)) { prompt += '\n\n' + GEO_LINES.join('\n'); usedGeoportal2 = true; }
+    if (!dv2 && KIT_ON && isGeoportal(prompt)) { prompt += '\n\n' + GEO_LINES.join('\n'); usedGeoportal2 = true; }
 
-    if (!currentHtml && isComplexPrompt(prompt)) {   // تخطيطٌ صامت للطلبات المعقّدة ثمّ بناء
+    if (!currentHtml && complex2) {   // تخطيطٌ صامت للطلبات المعقّدة ثمّ بناء
         const plan = await silentPlan(KEY_FAST, prompt);
         if (plan) prompt += '\n\n[مخطّطٌ تنفيذيّ التزِم به عند البناء:]\n' + plan;
     }
@@ -3068,7 +3090,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
             await insight.record({ kind: 'build', ok: true, ident, model: MODEL_NAME, slug: b.slug,
                 mode: out.mode, expanded, isEdit: !!curHtml || editingExpanded, geoportal: usedGeoportal2,
                 streamed: false, elapsedMs: elapsed, tokIn: usage?.input, tokOut: usage?.output });
-            return res.json({ ok: true, model: MODEL_NAME, usage, elapsed, balance, ...out });
+            return res.json({ ok: true, model: MODEL_NAME, usage, elapsed, balance, ...divisions.markOut(out, dv2) });
         } catch (err) {
             lastErr = String(err.message || 'unavailable');
             if (!isTransient(lastErr)) break;

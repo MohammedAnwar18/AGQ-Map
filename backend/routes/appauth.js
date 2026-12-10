@@ -549,5 +549,5 @@ router.get('/stats/:slug', authenticateToken, async (req, res) => {
 });
 
 // للاختبار والتحقّق المتقاطع (لا يُصدّر أسراراً)
-router._internal = { keys, signJWT, pairwise, validRedirect, verifyJWT, localSub, gate: localGate, accountFromBearer, limited, ipOf };
+router._internal = { keys, signJWT, pairwise, validRedirect, verifyJWT, localSub, gate: localGate, customOrigin, accountFromBearer, limited, ipOf };
 module.exports = router;

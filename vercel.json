@@ -98,6 +98,10 @@
       "destination": "/palnovaa-cadrev.html"
     },
     {
+      "source": "/mainpage",
+      "destination": "/mainpage.html"
+    },
+    {
       "source": "/palnovaa-engine",
       "destination": "/palnovaa-engine.html"
     },

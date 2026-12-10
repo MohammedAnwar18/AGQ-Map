@@ -23,7 +23,8 @@ function engineShareHtml() {
         closeBundle() {
             const src = path.join(outDir, 'index.html');
             if (!fs.existsSync(src)) return;
-            const m = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'src/pages/engine/shareMeta.json'), 'utf8'));
+            const all = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'src/pages/engine/shareMeta.json'), 'utf8'));
+            for (const [file, m] of [['palnovaa-engine.html', all], ['mainpage.html', { ...all, ...all.mainpage }]]) {
             let html = fs.readFileSync(src, 'utf8');
             const misses = [];
             const sub = (label, re, rep) => {
@@ -53,9 +54,10 @@ function engineShareHtml() {
                 + `\n  <meta property="og:image:alt" content="${esc(m.imageAlt)}" />`
                 + `\n  <meta name="twitter:image:alt" content="${esc(m.imageAlt)}" />`);
 
-            fs.writeFileSync(path.join(outDir, 'palnovaa-engine.html'), html);
+            fs.writeFileSync(path.join(outDir, file), html);
             if (misses.length) console.warn(`\n⚠️  engine-share-html: لم تُطابَق: ${misses.join(', ')} — بقيت قيمُ index.html لها.`);
-            else console.log('✓ engine-share-html: palnovaa-engine.html');
+            else console.log('✓ engine-share-html: ' + file);
+            }
         },
     };
 }
