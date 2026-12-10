@@ -27,6 +27,8 @@ function measure() {
     const r = m.getBoundingClientRect();
     if (r.height < 200 || r.width < 220) say('map_small', m, `الخريطة صغيرة ${Math.round(r.width)}×${Math.round(r.height)}`);
   }
+  // خريطةٌ مقصودةٌ لا تُرى: عرضُها صفر، أو فشل إنشاؤها فابتلع التطبيقُ الخطأ
+  if (!maps.length) { const spot = [...document.querySelectorAll('.leaflet-container,.maplibregl-map,.pn-map-shell,#map')].find((e) => e.parentElement && shown(e.parentElement) && getComputedStyle(e).display !== 'none'); if (spot) say('map_missing', spot, 'الخريطة لا تظهر إطلاقاً: مساحتُها صفرٌ أو فشل إنشاؤها'); }
   for (const i of document.images) if (shown(i) && i.complete && !i.naturalWidth && !i.closest('.leaflet-container')) say('img_broken', i, 'صورةٌ لا تظهر: ' + (i.getAttribute('src') || '').slice(0, 60));
   // أزرارٌ مغطّاة أو خارج الشاشة
   const hit = [...document.querySelectorAll('button,a[href],input,select,[role=button]')].filter((e) => shown(e) && !e.closest('.leaflet-container') && !e.disabled).slice(0, 160);
