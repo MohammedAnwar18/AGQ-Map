@@ -331,7 +331,7 @@ export default function PalNovaaDataBuilderPage() {
             {bTool === 'sr' && (
               <div className="gb-hint sr-hint">
                 <div className="sr-modes">
-                  {[['ultra', 'فائق', 'حتى 20 دونماً'], ['fast', 'سريع', 'حتى 65 دونماً']].map(([k, t, d]) => (
+                  {[['ultra', 'فائق', 'حتى 18 دونماً'], ['fast', 'سريع', 'حتى 65 دونماً']].map(([k, t, d]) => (
                     <button key={k} className={srMode === k ? 'on' : ''} onClick={() => { setSrMode(k); srModeRef.current = k; }}><b>{t}</b><span>{d}</span></button>
                   ))}
                 </div>
