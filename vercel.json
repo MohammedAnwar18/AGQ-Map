@@ -102,6 +102,10 @@
       "destination": "/mainpage.html"
     },
     {
+      "source": "/palnovaa-engine/:division(web|business|analytics|agents|education)",
+      "destination": "/mainpage.html"
+    },
+    {
       "source": "/palnovaa-engine",
       "destination": "/palnovaa-engine.html"
     },
