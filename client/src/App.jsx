@@ -81,7 +81,14 @@ const ProtectedRoute = ({ children }) => {
     return isAuthenticated ? children : <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
 };
 
-// الخريطة مفتوحة للجميع: نحن ننتظر انتهاء التحقق من الجلسة فقط،
+// خريطةُ المحلّات موقوفة: بياناتُها محفوظةٌ كما هي، والأدمن وحده يفتحها؛ غيرُه إلى صفحة المنصّة.
+const PausedMapRoute = ({ children }) => {
+    const { user, loading } = useAuth();
+    if (loading) return <SplashLoading />;
+    return user?.role === 'admin' ? children : <Navigate to="/" replace />;
+};
+
+// مفتوحٌ للجميع: نحن ننتظر انتهاء التحقق من الجلسة فقط،
 // حتى يعرف التطبيق إن كان الزائر مسجّلاً أم لا، ثم نعرضها في الحالتين.
 const PublicMapRoute = ({ children }) => {
     const { loading } = useAuth();
@@ -102,7 +109,7 @@ const AdminRoute = ({ children }) => {
 
     if (user?.role !== 'admin') {
         alert('Access Denied: Admin privileges required');
-        return <Navigate to="/map" />;
+        return <Navigate to="/" />;
     }
 
     return children;
@@ -110,10 +117,11 @@ const AdminRoute = ({ children }) => {
 
 const PublicRoute = ({ children }) => {
     const { isAuthenticated, loading } = useAuth();
+    const from = useLocation().state?.from;
 
     if (loading) return <SplashLoading />;
 
-    return isAuthenticated ? <Navigate to="/map" /> : children;
+    return isAuthenticated ? <Navigate to={from || '/palnovaa-engine'} replace /> : children;
 };
 
 function App() {
@@ -127,7 +135,7 @@ function App() {
         window.addEventListener('offline', handleOffline);
 
         const isCustomInvitePath = window.location.pathname === '/walid-sheikha';
-        const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp') || window.location.pathname.startsWith('/mainpage');
+        const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp') || ['/', '/mainpage', '/login'].includes(window.location.pathname.replace(/\/+$/, '') || '/');
         const delay = (isCustomInvitePath || isGeoportalPath) ? 0 : 3000;
 
         // صفحة المحرّك: لا نُخفي الشاشة الافتتاحيّة قبل أن تصل المشاريع والبيانات المحفوظة
@@ -218,10 +226,10 @@ function App() {
                             <OnboardingManager />
                             <Routes>
                                 <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
-                                <Route path="/map" element={<PublicMapRoute><Map /></PublicMapRoute>} />
+                                <Route path="/map" element={<PausedMapRoute><Map /></PausedMapRoute>} />
                                 {/* رابط مشاركة المحل: يفتح الخريطة على صفحة المحل مباشرة */}
-                                <Route path="/shop/:shopId" element={<PublicMapRoute><Map /></PublicMapRoute>} />
-                                <Route path="/streets" element={<ProtectedRoute><StreetMap /></ProtectedRoute>} />
+                                <Route path="/shop/:shopId" element={<PausedMapRoute><Map /></PausedMapRoute>} />
+                                <Route path="/streets" element={<PausedMapRoute><StreetMap /></PausedMapRoute>} />
                                 <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
                                 <Route path="/admin/geoportal" element={<AdminRoute><GeoportalDesigner /></AdminRoute>} />
                                 <Route path="/admin/users/:userId" element={<AdminRoute><AdminUserDetails /></AdminRoute>} />
@@ -251,7 +259,7 @@ function App() {
                                 <Route path="/palnovaa-community" element={window.palnovaaDesktop ? <Navigate to="/palnovaa-engine" replace /> : <PublicMapRoute><PalNovaaCommunity /></PublicMapRoute>} />
                                 <Route path="/planovaa-community" element={<Navigate to="/palnovaa-community" replace />} />
                                 <Route path="/community" element={<Navigate to="/palnovaa-community" replace />} />
-                                <Route path="/" element={<Navigate to="/map" replace />} />
+                                <Route path="/" element={<MainPage />} />
                                 <Route path="*" element={<OfflinePage />} />
                             </Routes>
                         </AuthProvider>

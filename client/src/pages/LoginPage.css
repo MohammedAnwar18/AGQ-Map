@@ -1,0 +1,69 @@
+/* شاشةُ الدخول — بهويّة صفحة المنصّة (pages/platform): أسود #0A0B0D وبرتقاليّ #E07B39 وIBM Plex.
+   كلُّ ما هنا تحت .lx؛ الأقسامُ التي تحت الشاشة تبقى على تنسيق Login.css. */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
+
+.eng-login.lx{scrollbar-color:#2B3038 #0A0B0D;scrollbar-width:thin;--eng-ink:#0A0B0D;--eng-cream:#E9EBEE;--eng-rust:#E07B39;--eng-dark:#111419;--ln:#252A31;--mu:#9AA1AB;background:#0A0B0D}
+.lx .lx-top,.lx .lx-top *{font-family:"IBM Plex Sans Arabic",system-ui,sans-serif!important;box-sizing:border-box}
+.lx .lx-top{position:relative;direction:rtl;display:grid;grid-template-columns:minmax(440px,.82fr) 1fr;min-height:100vh;min-height:100dvh;color:#E9EBEE}
+
+/* ── جهة النموذج ── */
+.lx .lx-form{display:flex;flex-direction:column;padding:26px clamp(28px,4vw,64px) 0;min-width:0}
+.lx .lx-home{display:inline-flex;align-self:flex-start;border-radius:6px;text-decoration:none}
+.lx .pf-mark{display:inline-flex;align-items:center;gap:12px;font-size:18px;font-weight:500;color:#E9EBEE;white-space:nowrap}
+.lx .pf-mark svg{display:block;width:36px;height:36px}
+.lx .pf-mark b{font-weight:400;color:#9AA1AB}
+.lx .lx-card{width:100%;max-width:400px;margin:auto;padding:36px 0}
+.lx .lx-card h1{margin:0;font-size:clamp(30px,2.6vw,38px);font-weight:600;line-height:1.35;color:#fff}
+.lx .lx-card .sub{margin:6px 0 30px;font-size:16px;line-height:1.6;color:#9AA1AB}
+.lx .login-form{display:flex;flex-direction:column;gap:16px;margin:0}
+.lx .form-group label{margin-bottom:7px;font-size:14.5px;font-weight:500;color:#C3C8D0}
+.lx .form-group p{margin:0 0 8px;font-size:14.5px;line-height:1.6;color:#9AA1AB}
+.lx .input{height:50px;padding:0 15px;font-size:16px;color:#fff;background:#111419;border:1px solid #2B3038;border-radius:8px;transition:border-color .2s,box-shadow .2s}
+.lx .input:hover{border-color:#3C434D}
+.lx .input:focus{outline:none;border-color:#E07B39;box-shadow:0 0 0 3px rgba(224,123,57,.2)}
+.lx .input::placeholder{color:#6F7782}
+.lx .input:-webkit-autofill{-webkit-text-fill-color:#fff;-webkit-box-shadow:0 0 0 60px #111419 inset;caret-color:#fff}
+.lx .btn-submit{width:100%;height:52px;margin-top:6px;padding:0;border-radius:8px;background:#E07B39;color:#170C04;font-size:17px;font-weight:600;box-shadow:none!important;transition:background-color .2s}
+.lx .btn-submit:hover{background:#F0954F;filter:none}
+.lx .btn-submit:active{transform:none}
+.lx .spinner-small{border-color:rgba(23,12,4,.3);border-top-color:#170C04}
+.lx .divider{margin:6px 0 16px;font-size:14px;color:#7C848F}
+.lx .divider::before,.lx .divider::after{background:#252A31}
+.lx .google-login-container{margin:0}
+.lx .github-btn-wrapper{margin-top:10px;display:flex;justify-content:center}
+.lx .github-btn.rect{border-radius:4px}
+.lx .error-message{margin:0;padding:12px 15px;font-size:15px;line-height:1.6;color:#FFC9BD;background:#2A1210;border:1px solid #6B2A22;border-radius:8px}
+.lx .error-icon{display:none}
+.lx .terms-group label{margin:0;font-size:15px!important;line-height:1.7!important;color:#C3C8D0!important}
+.lx .terms-group a{color:#F0954F!important;font-weight:500!important}
+.lx .terms-group input{accent-color:#E07B39!important}
+.lx .card-footer{margin-top:26px;font-size:15.5px;color:#9AA1AB;text-align:center;border:0;padding:0}
+.lx .card-footer p{margin:0!important;padding:5px 0}
+.lx .toggle-btn{padding:4px 6px;font-size:15.5px!important;font-weight:600;color:#F0954F;text-decoration:none;opacity:1!important;border-radius:4px}
+.lx .card-footer p+p .toggle-btn{font-weight:500;color:#C3C8D0}
+.lx .eng-legal{margin:0;padding:18px 0 24px;gap:6px 22px;font-size:14px;color:#8B929C;border-top:1px solid #1B1F24}
+.lx .eng-legal .sep{display:none}
+.lx .eng-legal a{color:#9AA1AB}
+.lx .lx-top :focus-visible{outline:2px solid #E07B39;outline-offset:3px}
+.lx .lx-top .input:focus-visible{outline:none}
+
+/* ── جهة الهويّة ── */
+.lx .lx-side{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:clamp(26px,5vh,54px);padding:60px clamp(40px,6vw,110px);overflow:hidden;background:#0E1013;border-inline-start:1px solid #1B1F24}
+.lx .lx-words{position:relative;margin:0;padding:0;list-style:none;direction:ltr;text-align:left;align-self:flex-end;width:100%}
+.lx .lx-words li{position:relative;width:fit-content;font-size:clamp(46px,min(6.6vw,12.6vh),118px);font-weight:600;line-height:1.16;letter-spacing:-.025em;color:#2A2F37;transition:color .6s}
+.lx .lx-words li.past{color:#59616C}
+.lx .lx-words li.on{color:#fff}
+.lx .lx-words i{font-style:normal}
+.lx .lx-words .on i{color:#E07B39}
+.lx .lx-line{align-self:flex-end;margin:0;white-space:nowrap;font-size:clamp(19px,1.6vw,24px);line-height:1.6;color:#B5BBC4}
+.lx .eng-scroll-cue{bottom:18px;color:#7C848F}
+
+@media (max-width:900px){
+  .lx .lx-top{grid-template-columns:minmax(0,1fr)}
+  .lx .lx-side{display:none}
+  .lx .lx-form{padding:20px 22px 64px}
+  .lx .lx-card{padding:30px 0 26px}
+  .lx .eng-legal{padding:16px 0 10px}
+}
+@media (max-width:380px){.lx .lx-form{padding-inline:16px}}
+@media (prefers-reduced-motion:reduce){.lx .lx-words li{transition:none}}

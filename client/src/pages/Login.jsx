@@ -9,12 +9,14 @@ import { STACK_LOGOS } from './engine/stackLogos';
 
 // داخل تطبيق سطح المكتب (الجسرُ من preload) — المجتمعُ للويب فقط
 const IN_DESKTOP = typeof window !== 'undefined' && !!window.palnovaaDesktop;
+import { Wordmark } from './platform/PlatformBar';
 import './Login.css';
+import './LoginPage.css';
 
 // تاريخُ المقال ومدّةُ قراءته — بأرقامٍ لاتينيّة كصفحة المدوّنة
 const postDateFmt = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
 // عرض زرّي Google/GitHub في واجهة المحرّك = عرض الحقول (هوامش النموذج في Login.css: 22px، و16px تحت 380px)
-const fitBtnW = () => { const w = window.innerWidth; return w > 900 ? 372 : Math.max(220, Math.min(400, w - (w <= 380 ? 32 : 44))); };
+const fitBtnW = () => { const w = window.innerWidth; return w > 900 ? 400 : Math.max(220, Math.min(400, w - (w <= 380 ? 32 : 44))); };
 const postDate = (t) => { try { return postDateFmt.format(new Date(t)); } catch { return ''; } };
 const postRead = (p) => {
     const w = String(p.body || p.excerpt || '').trim().split(/\s+/).filter(Boolean).length;
@@ -22,18 +24,16 @@ const postRead = (p) => {
     return (m === 1 ? 'دقيقة واحدة' : m === 2 ? 'دقيقتان' : m + (m <= 10 ? ' دقائق' : ' دقيقة')) + ' قراءة';
 };
 
+const WORDS = ['Imagine', 'Build', 'Test', 'Deploy', 'Sell'];
+
 const Login = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { login } = useAuth();
-    // فتحٌ من رابط محرّك بالنوفا → واجهةٌ وعلامةٌ مخصّصة، تبقى حتى بعد تحديث الصفحة (عبر sessionStorage)
+    // واجهةٌ واحدة لكلّ الدخول: هويّةُ المحرّك، والوجهةُ الافتراضيّة المحرّك نفسه
     const stateFrom = location.state?.from || '';
-    const fromEngine = (() => {
-        const s = stateFrom.startsWith('/palnovaa-engine') || stateFrom.startsWith('/palnovaa-community');
-        try { if (s) sessionStorage.setItem('pne_login', '1'); return s || sessionStorage.getItem('pne_login') === '1'; }
-        catch { return s; }
-    })();
-    const redirectTo = stateFrom || (fromEngine ? '/palnovaa-engine' : '/map');   // الرجوع للصفحة المقصودة بعد الدخول
+    const fromEngine = true;
+    const redirectTo = stateFrom || '/palnovaa-engine';   // الرجوع للصفحة المقصودة بعد الدخول
     // عرضُ زرّ Google يتبع الشاشة: مكتبتُه تأخذ رقماً ثابتاً (≤400) فلا تتمدّد بـCSS — على الهاتف يملأ العرض
     const [btnW, setBtnW] = useState(() => (typeof window === 'undefined' ? 372 : fitBtnW()));
     useEffect(() => {
@@ -54,8 +54,13 @@ const Login = () => {
         return () => { ro.disconnect(); mo.disconnect(); };
     }, []);
     useEngineBranding(fromEngine);  // أيقونة وعنوان «PalNovaa Engine» في التبويب
-    // تُنظَّف العلامة عند مغادرة صفحة الدخول (تنقّلٌ داخل التطبيق)، فتبقى عبر الـrefresh فقط
-    useEffect(() => () => { try { sessionStorage.removeItem('pne_login'); } catch { /* */ } }, []);
+    // كلماتُ الهويّة تتعاقب بجانب النموذج
+    const [word, setWord] = useState(0);
+    useEffect(() => {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+        const id = setInterval(() => setWord((w) => (w + 1) % WORDS.length), 1900);
+        return () => clearInterval(id);
+    }, []);
     const [isLogin, setIsLogin] = useState(location.state?.mode === 'register' ? false : true);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -375,7 +380,10 @@ const Login = () => {
     };
 
     const cardTitle = isForgotPassword ? 'استعادة كلمة المرور' : (!isLogin ? 'إنشاء حساب جديد' : 'تسجيل الدخول');
-    const cardSubtitle = isForgotPassword ? null : (!isLogin ? 'انضم إلى المجتمع' : (isReturningVisitor ? 'مرحباً بعودتك!' : 'سجّل دخولك للمتابعة'));
+    const cardSubtitle = isForgotPassword ? 'نرسل إلى بريدك رمزاً لتعيين كلمة مرور جديدة.'
+        : isOtpStep ? 'أدخل الرمز الذي وصلك لإكمال الدخول.'
+            : !isLogin ? 'حسابٌ واحد لكلّ أقسام المنصّة.'
+                : isReturningVisitor ? 'أهلاً بعودتك.' : 'ادخل إلى PalNovaa Engine وابدأ البناء.';
 
     // ===== محتوى النموذج (مشترَكٌ بين الواجهة العاديّة وواجهة المحرّك) =====
     const formBody = (
@@ -397,14 +405,15 @@ const Login = () => {
                 <>
                     {resetStep === 1 ? (
                         <div className="form-group">
-                            <input
+                            <label htmlFor="email">البريد الإلكترونيّ</label>
+<input
                                 type="email"
                                 id="email"
                                 name="email"
                                 value={formData.email}
                                 onChange={handleChange}
                                 className="input"
-                                placeholder="البريد الإلكتروني (email@example.com)"
+                                placeholder="email@example.com" dir="ltr"
                                 required
                                 autoFocus
                             />
@@ -430,14 +439,15 @@ const Login = () => {
                                 />
                             </div>
                             <div className="form-group">
-                                <input
+                                <label htmlFor="newPassword">كلمة المرور الجديدة</label>
+<input
                                     type="password"
                                     id="newPassword"
                                     name="password"
                                     value={formData.password}
                                     onChange={handleChange}
                                     className="input"
-                                    placeholder="كلمة المرور الجديدة"
+                                    dir="ltr" autoComplete="new-password"
                                     required
                                 />
                             </div>
@@ -449,14 +459,15 @@ const Login = () => {
                     {!isOtpStep && (
                         <>
                             <div className="form-group">
-                                <input
+                                <label htmlFor="username">{isLogin ? 'اسم المستخدم أو البريد الإلكترونيّ' : 'اسم المستخدم'}</label>
+<input
                                     type="text"
                                     id="username"
                                     name="username"
                                     value={formData.username}
                                     onChange={handleChange}
                                     className="input"
-                                    placeholder={isLogin ? 'اسم المستخدم أو البريد الإلكتروني' : 'اسم المستخدم للدخول (بالإنجليزي)'}
+                                    placeholder={isLogin ? '' : 'username'} dir="ltr" autoComplete="username" autoCapitalize="none"
                                     required
                                     autoFocus
                                 />
@@ -465,32 +476,35 @@ const Login = () => {
                             {!isLogin && (
                                 <>
                                     <div className="form-group">
-                                        <input
+                                        <label htmlFor="email">البريد الإلكترونيّ</label>
+<input
                                             type="email"
                                             id="email"
                                             name="email"
                                             value={formData.email}
                                             onChange={handleChange}
                                             className="input"
-                                            placeholder="البريد الإلكتروني (email@example.com)"
+                                            placeholder="email@example.com" dir="ltr"
                                             required
                                         />
                                     </div>
 
                                     <div className="form-group">
-                                        <input
+                                        <label htmlFor="full_name">الاسم الكامل</label>
+<input
                                             type="text"
                                             id="full_name"
                                             name="full_name"
                                             value={formData.full_name}
                                             onChange={handleChange}
                                             className="input"
-                                            placeholder="الاسم الكامل (سيظهر للجميع)"
+                                            placeholder="يظهر في حسابك"
                                             required
                                         />
                                     </div>
                                     <div className="form-group">
-                                        <select
+                                        <label htmlFor="gender">الجنس</label>
+<select
                                             id="gender"
                                             name="gender"
                                             value={formData.gender || ''}
@@ -504,6 +518,7 @@ const Login = () => {
                                         </select>
                                     </div>
                                     <div className="form-group" style={{ position: 'relative' }}>
+<label htmlFor="date_of_birth">تاريخ الميلاد</label>
                                         <div style={{ display: 'flex', gap: '5px' }}>
                                             <input
                                                 type="text"
@@ -512,7 +527,7 @@ const Login = () => {
                                                 value={formData.date_of_birth}
                                                 onChange={handleChange}
                                                 className="input"
-                                                placeholder="تاريخ الميلاد (يوم/شهر/سنة)"
+                                                placeholder="يوم/شهر/سنة" inputMode="numeric"
                                                 required
                                                 style={{ flex: 1 }}
                                                 maxLength={10}
@@ -551,14 +566,15 @@ const Login = () => {
                             )}
 
                             <div className="form-group">
-                                <input
+                                <label htmlFor="password">كلمة المرور</label>
+<input
                                     type="password"
                                     id="password"
                                     name="password"
                                     value={formData.password}
                                     onChange={handleChange}
                                     className="input"
-                                    placeholder="كلمة المرور"
+                                    dir="ltr" autoComplete={isLogin ? 'current-password' : 'new-password'}
                                     required
                                 />
                             </div>
@@ -571,10 +587,10 @@ const Login = () => {
                                         checked={termsAccepted}
                                         onChange={(e) => setTermsAccepted(e.target.checked)}
                                         required
-                                        style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: '#fbab15', marginTop: '3px' }}
+                                        style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: '#F0954F', marginTop: '3px' }}
                                     />
                                     <label htmlFor="terms" style={{ color: 'rgba(255,255,255,0.9)', fontSize: '0.9rem', cursor: 'pointer', lineHeight: '1.4' }}>
-                                        أوافق على <Link to="/terms" state={{ mode: 'register' }} style={{ color: '#fbab15', fontWeight: 'bold', textDecoration: 'none' }}>شروط الخدمة</Link> و <Link to="/privacy" state={{ mode: 'register' }} style={{ color: '#fbab15', fontWeight: 'bold', textDecoration: 'none' }}>سياسة الخصوصية</Link> لنظام بالنوفا.
+                                        أوافق على <Link to="/terms" state={{ mode: 'register' }} style={{ color: '#F0954F', fontWeight: 'bold', textDecoration: 'none' }}>شروط الخدمة</Link> و <Link to="/privacy" state={{ mode: 'register' }} style={{ color: '#F0954F', fontWeight: 'bold', textDecoration: 'none' }}>سياسة الخصوصية</Link> لنظام بالنوفا.
                                     </label>
                                 </div>
                             )}
@@ -626,7 +642,7 @@ const Login = () => {
                                 <GoogleLogin
                                     onSuccess={handleGoogleSuccess}
                                     onError={handleGoogleError}
-                                    theme={fromEngine ? 'outline' : 'filled_blue'}
+                                    theme="filled_black"
                                     shape={fromEngine ? 'rectangular' : 'pill'}
                                     size="large"
                                     text="continue_with"
@@ -722,39 +738,31 @@ const Login = () => {
         </div>
     );
 
-    // ===== واجهة المحرّك (بورتفوليو مقسوم) — تظهر فقط عند الفتح من رابط بالنوفا إنجن =====
-    if (fromEngine) {
-        return (
-            <div className="eng-login" dir="rtl">
-                <div className="eng-login-split">
-                    <div className="eng-form-side">
-                        <div className="eng-card-wrap">
-                            <div className="eng-card fade-in">
-                                <img className="eng-logo-img" src="/palnovaa-engine-lockup.svg" alt="Palnovaa Engine" />
-                                <div className="card-header">
-                                    <h2>{cardTitle}</h2>
-                                    {!isLogin && !isForgotPassword && <p className="subtitle">انضم إلى المجتمع</p>}
-                                </div>
-                                <form onSubmit={handleSubmit} className="login-form">
-                                    {formBody}
-                                </form>
-                                {footerBody}
-                            </div>
+    return (
+            <div className="eng-login lx" dir="rtl">
+                <div className="lx-top">
+                    <div className="lx-form">
+                        <Link to="/" className="lx-home" aria-label="PalNovaa — الصفحة الرئيسيّة"><Wordmark /></Link>
+                        <div className="lx-card">
+                            <h1>{cardTitle}</h1>
+                            <p className="sub">{cardSubtitle}</p>
+                            <form onSubmit={handleSubmit} className="login-form">
+                                {formBody}
+                            </form>
+                            {footerBody}
                         </div>
                         <div className="eng-legal">
                             <Link to="/terms" state={{ mode: isLogin ? 'login' : 'register' }}>شروط الخدمة</Link>
-                            <span className="sep">·</span>
-                            <Link to="/privacy" state={{ mode: isLogin ? 'login' : 'register' }}>سياسة الخصوصية</Link>
-                            <span className="sep">·</span>
-                            <Link to="/founder">المؤسس</Link>
-                            <span className="sep">·</span>
-                            <span>© {new Date().getFullYear()} PalNovaa</span>
+                            <Link to="/privacy" state={{ mode: isLogin ? 'login' : 'register' }}>سياسة الخصوصيّة</Link>
+                            <Link to="/founder">المؤسّس</Link>
+                            <span dir="ltr">© {new Date().getFullYear()} PalNovaa</span>
                         </div>
                     </div>
-                    <div className="eng-hero-side eng-hero-map-side">
-                        <img className="eng-hero-map" src="/engine-login-map.jpg" alt="PalNovaa Engine — خريطة مكانيّة" />
-                        <div className="eng-hero-glow" aria-hidden="true" />
-                        <div className="eng-hero-vignette" aria-hidden="true" />
+                    <div className="lx-side" aria-hidden="true">
+                        <ol className="lx-words">
+                            {WORDS.map((w, i) => <li key={w} className={i === word ? 'on' : i < word ? 'past' : ''}>{w}<i>.</i></li>)}
+                        </ol>
+                        <p className="lx-line">من الفكرة إلى المنتج، ومن المنتج إلى القيمة الاقتصادية.</p>
                     </div>
 
                     {/* سهمٌ وحدَه للتمرير نحو الفيديو — بلا نصّ؛ aria-label يبقى لقارئات الشاشة */}
@@ -925,115 +933,6 @@ const Login = () => {
                 </section>
                 )}
             </div>
-        );
-    }
-
-    // ===== الواجهة العاديّة لبالنوفا (بلا تغيير) =====
-    return (
-        <div className="login-container">
-            <div className="login-background">
-                <div className="gradient-orb orb-1"></div>
-                <div className="gradient-orb orb-2"></div>
-                <div className="gradient-orb orb-3"></div>
-            </div>
-
-            <div className="login-content fade-in">
-                <div className="login-header">
-                    <div className="logo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '1.5rem', marginTop: '1rem' }}>
-                        <svg width="130" height="130" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ marginBottom: '1rem', overflow: 'visible' }}>
-                            <style>
-                                {`
-                                @keyframes ping-radar {
-                                    0% { transform: scale(0.9); opacity: 0.4; stroke-width: 3px; stroke: #ffffff; }
-                                    50% { transform: scale(1.8); opacity: 0.3; stroke-width: 2px; stroke: #fbab15; }
-                                    100% { transform: scale(2.8); opacity: 0; stroke-width: 0px; stroke: #fbab15; }
-                                }
-                                @keyframes soft-glow {
-                                    0% { transform: scale(0.8); opacity: 0; fill: rgba(255,255,255,0); }
-                                    20% { transform: scale(1.1); opacity: 0.3; fill: rgba(255,255,255,0.3); }
-                                    60% { transform: scale(1.5); opacity: 0; fill: rgba(251,171,21,0.2); }
-                                    100% { transform: scale(1.7); opacity: 0; }
-                                }
-                                .pulse-circle {
-                                    animation: ping-radar 3.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-                                    transform-origin: center;
-                                }
-                                .pulse-circle-delayed {
-                                    animation: ping-radar 3.5s cubic-bezier(0.4, 0, 0.2, 1) 1.75s infinite;
-                                    transform-origin: center;
-                                }
-                                .smooth-flash {
-                                    animation: soft-glow 3.5s ease-out infinite;
-                                    transform-origin: center;
-                                }
-                                `}
-                            </style>
-                            <circle className="smooth-flash" cx="50" cy="50" r="35" />
-                            <circle className="pulse-circle" cx="50" cy="50" r="35" fill="none" />
-                            <circle className="pulse-circle-delayed" cx="50" cy="50" r="35" fill="none" />
-
-                            {/* أيقونة الموقع بيضاء لتبدو مريحة للعين */}
-                            <path d="M50 15C36.2 15 25 26.2 25 40C25 58.75 50 85 50 85C50 85 75 58.75 75 40C75 26.2 63.8 15 50 15ZM50 48.75C45.175 48.75 41.25 44.825 41.25 40C41.25 35.175 45.175 31.25 50 31.25C54.825 31.25 58.75 35.175 58.75 40C58.75 44.825 54.825 48.75 50 48.75Z" fill="white" />
-                        </svg>
-                        <h1
-                            style={{
-                                fontSize: '2.25rem', /* text-4xl */
-                                fontWeight: 'bold', /* font-bold */
-                                color: 'white', /* text-white */
-                                letterSpacing: '0.1em', /* tracking-widest */
-                                margin: 0,
-                                marginBottom: '0.75rem', /* mb-3 */
-                                textShadow: '0 2px 4px rgba(0,0,0,0.4)',
-                                zIndex: 1
-                            }}
-                        >
-                            PALNOVAA
-                        </h1>
-                    </div>
-                    <p className="tagline">اكتشف العالم من حولك، شارك لحظاتك المكانية</p>
-                </div>
-
-                <div className="login-card glass">
-                    <div className="card-header">
-                        <h2>{cardTitle}</h2>
-                        {cardSubtitle && (
-                            <p className="subtitle">{cardSubtitle}</p>
-                        )}
-                    </div>
-
-                    <form onSubmit={handleSubmit} className="login-form">
-                        {formBody}
-                    </form>
-
-                    {footerBody}
-                </div>
-
-                <div className="features">
-
-                </div>
-            </div>
-
-            <div style={{
-                textAlign: 'center',
-                color: 'rgba(255, 255, 255, 0.6)',
-                fontSize: '0.9rem',
-                fontFamily: 'Tajawal, sans-serif',
-                zIndex: 10,
-                marginTop: 'auto',
-                paddingBottom: '20px',
-                width: '100%',
-                flexShrink: 0
-            }}>
-                <div style={{ marginBottom: '8px', display: 'flex', justifyContent: 'center', gap: '15px' }}>
-                    <Link to="/terms" state={{ mode: isLogin ? 'login' : 'register' }} style={{ color: 'rgba(255, 255, 255, 0.7)', textDecoration: 'none', fontWeight: 'bold', fontSize: '0.9rem' }}>شروط الخدمة</Link>
-                    <span style={{ opacity: 0.2 }}>|</span>
-                    <Link to="/privacy" state={{ mode: isLogin ? 'login' : 'register' }} style={{ color: 'rgba(255, 255, 255, 0.7)', textDecoration: 'none', fontWeight: 'bold', fontSize: '0.9rem' }}>سياسة الخصوصية</Link>
-                </div>
-                <p style={{ margin: 0, padding: 0, opacity: 0.7 }}>
-                    &copy; {new Date().getFullYear()} PalNovaa. جميع الحقوق محفوظة.
-                </p>
-            </div>
-        </div>
     );
 };
 

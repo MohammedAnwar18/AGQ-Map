@@ -23,7 +23,7 @@ const Support = () => {
         }}>
             <div style={{ width: '100%', maxWidth: '500px', position: 'relative' }}>
                 <button 
-                    onClick={() => navigate('/map')}
+                    onClick={() => navigate('/')}
                     style={{
                         fontFamily: 'inherit',
                         position: 'absolute', top: '10px', left: '0',
@@ -68,7 +68,7 @@ const Support = () => {
 
                 <div style={{ marginTop: '50px', display: 'flex', justifyContent: 'center' }}>
                     <button 
-                        onClick={() => window.location.href = '/map'}
+                        onClick={() => window.location.href = '/'}
                         style={{
                             fontFamily: 'inherit',
                             background: '#fbab15', color: 'black', border: 'none',

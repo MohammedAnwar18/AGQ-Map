@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Portal from './Portal';
 
 /* مشهدٌ حيّ لكلّ قسم. لا يعمل إلّا وهو ظاهرٌ في الشاشة، ويقف عند prefers-reduced-motion. */
 export const calm = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -26,31 +27,6 @@ function useTick(on, ms) {
   const [n, setN] = useState(0);
   useEffect(() => { if (!on || calm()) return undefined; const id = setInterval(() => setN((x) => x + 1), ms); return () => clearInterval(id); }, [on, ms]);
   return n;
-}
-
-/* ── Geospatial: كنتورٌ ونطاقاتُ وصولٍ تتّسع ── */
-function Geo({ on }) {
-  const rings = useMemo(() => Array.from({ length: 13 }, (_, i) => {
-    const r = 26 + i * 27; let d = '';
-    for (let a = 0; a <= 360; a += 4) {
-      const t = (a * Math.PI) / 180, w = 1 + 0.13 * Math.sin(3 * t + i * 0.42) + 0.08 * Math.cos(5 * t - i * 0.27);
-      d += `${a ? 'L' : 'M'}${(330 + Math.cos(t) * r * 1.3 * w).toFixed(1)} ${(220 + Math.sin(t) * r * 0.86 * w).toFixed(1)}`;
-    }
-    return `${d}Z`;
-  }), []);
-  const pts = [[236, 178], [418, 262], [356, 118]];
-  return (
-    <svg viewBox="0 0 640 440" className={`sc sc-geo ${on ? 'on' : ''}`} aria-hidden="true">
-      {rings.map((d, i) => <path key={i} d={d} pathLength="1" className={i % 4 === 0 ? 'ln hv' : 'ln'} style={{ '--i': i }} />)}
-      {pts.map(([x, y], k) => (
-        <g key={k} style={{ '--k': k, transformOrigin: `${x}px ${y}px` }}>
-          <circle className="reach" cx={x} cy={y} r="78" style={{ transformOrigin: `${x}px ${y}px` }} />
-          <circle className="reach in" cx={x} cy={y} r="42" style={{ transformOrigin: `${x}px ${y}px` }} />
-          <circle className="pt" cx={x} cy={y} r="5" />
-        </g>
-      ))}
-    </svg>
-  );
 }
 
 /* ── Web Builder: الصفحةُ نفسها تُعاد صفُّها لكلّ نوع موقع ── */
@@ -171,7 +147,7 @@ function Education({ on }) {
   );
 }
 
-const MAP = { geo: Geo, web: Web, business: Business, analytics: Analytics, agents: Agents, education: Education };
+const MAP = { geo: Portal, web: Web, business: Business, analytics: Analytics, agents: Agents, education: Education };
 export default function Scene({ id }) {
   const [ref, seen] = useSeen(false, '0px');
   const C = MAP[id];

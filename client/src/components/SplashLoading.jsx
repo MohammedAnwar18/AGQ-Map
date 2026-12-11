@@ -40,8 +40,12 @@ const SplashLoading = () => {
                 <div className="splash-ring" aria-hidden="true"></div>
 
                 <div className="splash-logo-tile">
-                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PalNovaa">
-                        <path fill="#FFFFFF" fillRule="evenodd" d="M12 1.6c-4.09 0-7.4 3.31-7.4 7.4 0 5.55 7.4 13.4 7.4 13.4s7.4-7.85 7.4-13.4c0-4.09-3.31-7.4-7.4-7.4Zm0 10.35a2.95 2.95 0 1 1 0-5.9 2.95 2.95 0 0 1 0 5.9Z" />
+                    <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PalNovaa">
+                        <g transform="translate(79.2 89.6) scale(5.2)" fill="none" stroke="#1A0D04" strokeWidth="5" strokeLinecap="round">
+                            <path d="M14 58V6h19a20 20 0 0 1 0 40H14" strokeLinejoin="round" />
+                            <path d="M23 15.5h10a10.5 10.5 0 0 1 0 21H23" />
+                            <circle cx="33" cy="26" r="2.8" fill="#1A0D04" stroke="none" />
+                        </g>
                     </svg>
                 </div>
             </div>

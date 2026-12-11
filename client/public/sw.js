@@ -1,4 +1,4 @@
-const CACHE_NAME = 'palnovaa-shell-v6';
+const CACHE_NAME = 'palnovaa-shell-v7';
 
 // App shell: files that make the app load instantly from home screen
 const APP_SHELL = [

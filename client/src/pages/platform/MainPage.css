@@ -143,6 +143,14 @@
 .mp-price .pro span,.mp-price .pro small{color:#3D1D07}
 .mp-price .pro u{text-decoration-color:var(--on)}
 
+.pf .mp-co{border-top:1px solid var(--ln);padding:110px 0}
+.mp-co .wrap{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr);gap:clamp(36px,6vw,110px);align-items:start}
+.pf.mp .mp-co .hd h2{font-size:clamp(44px,6vw,96px);line-height:1.1;text-align:right}
+.pf.mp .mp-co .hd p{text-align:right;max-width:none}
+.pf .mp-co dl{margin:0}
+.pf .mp-co dl>div{display:grid;grid-template-columns:150px 1fr;gap:20px;padding:17px 0;border-bottom:1px solid var(--ln);font-size:18px}
+.pf .mp-co dl>div:first-child{padding-top:0}
+.pf .mp-co dt{color:var(--mu)}.pf .mp-co dd{margin:0}
 .pf .mp-foot{border-top:1px solid var(--ln);padding:70px 0 40px}
 .mp-foot .big{font-size:clamp(20px,5.2vw,84px);font-weight:600;color:#3A4048;white-space:nowrap;line-height:1.2;text-align:center}
 .mp-foot .row{display:flex;align-items:center;gap:20px 40px;flex-wrap:wrap;margin-top:56px;color:var(--tx2);font-size:16px}
@@ -156,7 +164,7 @@
   .kids::before,.kids button::before,.mp .tree .stem{display:none}
   .mp .kids button{padding:20px 4px;text-align:start;border-top:1px solid var(--ln)}
   .kids b{text-align:right}
-  .mp-div .wrap,.mp-agent .wrap{grid-template-columns:minmax(0,1fr);gap:44px}.mp-div.alt .dtext{order:0}.mp-agent .hd{position:static}
+  .mp-div .wrap,.mp-agent .wrap,.mp-co .wrap{grid-template-columns:minmax(0,1fr);gap:44px}.mp-div.alt .dtext{order:0}.mp-agent .hd{position:static}
 }
 @keyframes mpNow{from{opacity:0;transform:translateY(14px)}}
 @media (max-width:680px){
@@ -174,7 +182,7 @@
   .pf .mp-map{padding-block:60px}
   .mp .tree .kids{grid-template-columns:1fr}
   .mp-price .cols{grid-template-columns:1fr}.mp-price .col+.col{border-inline-start:0;border-top:1px solid var(--ln)}
-  .pf .mp-agent,.pf .mp-price{padding:76px 0}
+  .pf .mp-agent,.pf .mp-price,.pf .mp-co{padding:76px 0}.pf .mp-co dl>div{grid-template-columns:112px 1fr;gap:14px;font-size:16px}
   .mp-foot .row{flex-direction:column;align-items:flex-start}.mp-foot nav{margin:0}
 }
 @media (prefers-reduced-motion:reduce){.mp .rv>*,.mp .kids button{opacity:1!important;transform:none!important}.mp .tree .stem,.kids::before{transform:none!important}.mp-say u.run::after{transform:none}}

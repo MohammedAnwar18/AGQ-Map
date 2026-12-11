@@ -8,6 +8,16 @@ import { DIVISIONS } from './divisions';
 import './platform.css';
 import './MainPage.css';
 
+const COMPANY = [
+  ['المنتج الرئيسيّ', 'PalNovaa Engine'],
+  ['التصنيف', 'شركةٌ ناشئة في تقنيات الذكاء الاصطناعيّ'],
+  ['القطاع', 'الذكاء الاصطناعيّ وتطوير البرمجيّات'],
+  ['المجال', 'بناء التطبيقات بالذكاء الاصطناعيّ'],
+  ['نموذج العمل', 'برمجيّاتٌ كخدمة (SaaS)'],
+  ['التسعير', 'الدفع مقابل الاستخدام والبناء'],
+  ['الانطلاق', 'فلسطين'],
+  ['السوق', 'المحلّيّ والعربيّ والعالميّ'],
+];
 const AGENT = [
   ['يسأل قبل أن يبني', 'يقرأ وصفك، ويسألك عن القرارات التي تغيّر النتيجة: من يستعمله، وما يُحفظ، وكيف يبدو.'],
   ['يخطّط ويصمّم', 'يرسم الصفحات والبيانات والصلاحيّات، ويختار نظام ألوانٍ وخطوطٍ يناسب موضوعك.'],
@@ -22,7 +32,7 @@ function Reveal({ className = '', children }) {
 }
 
 export default function MainPage() {
-  useEngineBranding(true, 'PalNovaa Engine — منصّة البناء بالذكاء الاصطناعيّ');
+  useEngineBranding(true, 'PalNovaa — Artificial Intelligence & Software Development');
   const root = useRef(null), agentRef = useRef(null), trackRef = useRef(null);
   const plans = usePlans();
   const [step, setStep] = useState(0);
@@ -124,12 +134,23 @@ export default function MainPage() {
           </div>
         </section>
 
+        <section className="mp-co" id="company">
+          <div className="wrap">
+            <Reveal className="hd">
+              <h2 dir="ltr">PalNovaa</h2>
+              <p dir="ltr">Artificial Intelligence &amp; Software Development</p>
+            </Reveal>
+            <dl>{COMPANY.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          </div>
+        </section>
+
         <footer className="mp-foot">
           <div className="wrap">
             <p className="big" dir="ltr">Imagine. Build. Test. Deploy. Sell.</p>
             <div className="row">
               <Wordmark />
               <nav aria-label="روابط">
+                <Link to="/palnovaa-community">المجتمع</Link><Link to="/founder">المؤسّس</Link>
                 <Link to="/palnovaa-engine/pricing">الأسعار</Link><Link to="/palnovaa-engine/privacy">الخصوصيّة</Link><Link to="/terms">الشروط</Link><Link to="/refund">الاسترداد</Link><Link to="/support">الدعم</Link>
               </nav>
               <small dir="ltr">© {new Date().getFullYear()} PalNovaa</small>

@@ -31,7 +31,7 @@ adminApi.interceptors.response.use(
         } else if (error.response?.status === 403) {
             // ليس لديه صلاحيات أدمن
             alert('Access Denied: Admin privileges required');
-            window.location.href = '/map';
+            window.location.href = '/';
         }
         return Promise.reject(error);
     }

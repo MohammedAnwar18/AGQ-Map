@@ -257,7 +257,7 @@ export default function PalNovaaForesightPage() {
     return (
         <div style={{ position: 'fixed', inset: 0, background: '#000' }}>
             <React.Suspense fallback={null}>
-                <HellyAgents onClose={() => navigate('/map')} />
+                <HellyAgents onClose={() => navigate('/')} />
             </React.Suspense>
             {!ready && <ForesightSplash onDone={() => setReady(true)} />}
         </div>

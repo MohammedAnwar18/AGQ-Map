@@ -4,12 +4,16 @@
     "api/index.js": {
       "maxDuration": 300,
       "includeFiles": "{backend/models/**,backend/node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm,node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm}",
-      "regions": ["fra1"]
+      "regions": [
+        "fra1"
+      ]
     },
     "api/voice.js": {
       "maxDuration": 300,
       "includeFiles": "{backend/models/**,backend/node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm,node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm}",
-      "regions": ["iad1"]
+      "regions": [
+        "iad1"
+      ]
     }
   },
   "rewrites": [
@@ -133,6 +137,33 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/map",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/shop/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/streets",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
         }
       ]
     }

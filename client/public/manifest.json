@@ -1,19 +1,13 @@
 {
     "short_name": "PalNovaa",
-    "name": "PalNovaa (بالنوفا) | خريطة المحلات الفلسطينية",
-    "description": "خريطة تفاعلية تجمع المحلات والمتاجر الفلسطينية في مكان واحد. تصفّح المحلات القريبة منك، استعرض منتجاتها وأسعارها وعروضها، واعرف طريقك إليها مباشرة على الخريطة.",
+    "name": "PalNovaa — Artificial Intelligence & Software Development",
+    "description": "PalNovaa شركة ناشئة في الذكاء الاصطناعي وتطوير البرمجيات. منتجها PalNovaa Engine: محرك يحوّل وصفك إلى تطبيق يعمل ومنشور على الإنترنت — خرائط، مواقع، أنظمة أعمال، تحليل بيانات، وكلاء ذكاء اصطناعي، وتعليم.",
     "icons": [
         {
-            "src": "/logo.png",
+            "src": "/icon-192.png",
             "type": "image/png",
             "sizes": "192x192",
             "purpose": "any"
-        },
-        {
-            "src": "/logo.png",
-            "type": "image/png",
-            "sizes": "192x192",
-            "purpose": "maskable"
         },
         {
             "src": "/logo.png",
@@ -22,7 +16,7 @@
             "purpose": "any"
         },
         {
-            "src": "/logo.png",
+            "src": "/icon-maskable.png",
             "type": "image/png",
             "sizes": "512x512",
             "purpose": "maskable"
@@ -34,21 +28,11 @@
         "standalone",
         "fullscreen"
     ],
-    "theme_color": "#0f172a",
-    "background_color": "#0f172a",
-    "orientation": "portrait",
+    "theme_color": "#0A0B0D",
+    "background_color": "#0A0B0D",
     "categories": [
-        "social",
-        "maps",
-        "navigation"
-    ],
-    "screenshots": [
-        {
-            "src": "/logo.png",
-            "sizes": "512x512",
-            "type": "image/png",
-            "form_factor": "narrow",
-            "label": "PalNovaa Home Screen"
-        }
+        "productivity",
+        "developer",
+        "business"
     ]
 }

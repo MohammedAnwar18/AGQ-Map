@@ -93,7 +93,7 @@ const AdminDashboard = () => {
     useEffect(() => {
         if (!user || user.role !== 'admin') {
             alert('Access Denied: Admin privileges required');
-            navigate('/map');
+            navigate('/');
         }
     }, [user, navigate]);
 

@@ -58,7 +58,7 @@ export default function PlatformBar({ current = null, onHow = null, right = null
   const Trigger = ({ k, children }) => <button type="button" className={`pf-nav ${open === k ? 'on' : ''}`} aria-expanded={open === k} onClick={() => flip(k)}>{children}</button>;
   return (
     <header className="pf-bar" ref={ref}>
-      <Link to="/mainpage" className="pf-home" aria-label="PalNovaa Engine — الصفحة الرئيسيّة"><Wordmark /></Link>
+      <Link to="/" className="pf-home" aria-label="PalNovaa Engine — الصفحة الرئيسيّة"><Wordmark /></Link>
       {cur && <span className="pf-cur" dir="ltr">{cur.en}</span>}
       <nav className="pf-links" aria-label="المنصّة">
         <Trigger k="div">المنصّة</Trigger>
