@@ -21,7 +21,7 @@ const MODE = (process.env.PALNOVAA_HUMAIN || 'on').trim().toLowerCase();
 const PRICE = { in: 0.3, out: 1.2 };   // $ لكلّ مليون توكِن — للسجلّ فقط
 
 /* ---------------------------- قاطعُ الدائرة ---------------------------- */
-const state = { offUntil: 0, reason: '', calls: 0, fails: 0, usd: 0 };
+const state = { offUntil: 0, reason: '', calls: 0, fails: 0, usd: 0, slow: 0 };
 const DEPLETED_MS = 6 * 3600 * 1000, BUSY_MS = 2 * 60 * 1000;
 const isDepleted = (status, msg) => status === 401 || status === 402 || status === 403
     || /insufficient|balance|credit|quota|billing|payment|exceeded your|out of funds|no funds|limit reached/i.test(msg || '');
@@ -70,10 +70,12 @@ async function complete(system, user, { maxTokens = 4000, timeoutMs = 60000, tem
     if (!ok) {
         state.fails++;
         if (isDepleted(r.status, r.msg)) { state.offUntil = Date.now() + DEPLETED_MS; state.reason = 'depleted: ' + r.msg.slice(0, 120); }
-        else if (isBusy(r.status, r.msg)) { state.offUntil = Date.now() + BUSY_MS; state.reason = 'busy: ' + (r.msg || r.status).toString().slice(0, 120); }
+        else if (/timeout/i.test(r.msg) && ++state.slow < 3) { /* بطءٌ عابر: لا نُوقفه قبل ثلاث مرّاتٍ متتالية */ }
+        else if (isBusy(r.status, r.msg)) { state.slow = 0; state.offUntil = Date.now() + BUSY_MS; state.reason = 'busy: ' + (r.msg || r.status).toString().slice(0, 120); }
         console.warn('engine: humain failed', r.status, r.msg.slice(0, 200));
         return null;
     }
+    state.slow = 0;
     const u = r.json.usage || {};
     const usage = { input: u.prompt_tokens || 0, output: u.completion_tokens || 0 };
     state.usd += (usage.input * PRICE.in + usage.output * PRICE.out) / 1e6;

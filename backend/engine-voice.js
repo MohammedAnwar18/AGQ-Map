@@ -7,8 +7,7 @@
    المستخدمُ هو من يراجع ويضغط «بناء».
 
    الأدوار:
-     • العقل  ← سريعٌ (OpenAI) للحوار، وHUMAIN يكتب الوصفَ النهائيّ (PALNOVAA_VOICE_BRAIN=humain
-                يجعله يحاور أيضاً). كلٌّ بديلٌ للآخر إن فشل أو نفد رصيده.
+     • العقل  ← HUMAIN هو الأساس (حوارٌ ووصفٌ نهائيّ)، وOpenAI بديلٌ إن تعذّر أو نفد رصيده.
      • الصوت  ← OpenAI gpt-4o-mini-tts ببثٍّ مباشر (يبدأ التشغيل قبل اكتمال الملفّ).
      • السمع  ← OpenAI gpt-4o-mini-transcribe (يفهم اللهجة الفلسطينيّة جيّداً — مُختبَر).
 
@@ -24,9 +23,9 @@ const TTS_VOICE = (process.env.PALNOVAA_TTS_VOICE || 'ash').trim();          // 
 const STT_MODEL = (process.env.PALNOVAA_STT_MODEL || 'gpt-4o-transcribe').trim();   // الأدقّ في اللهجات وأسماء الأماكن
 const TTS_STYLE = 'أنت رجلٌ عربيّ في الثلاثينات، مستشارٌ تقنيٌّ واثقٌ وودود، تتحدّث بالعربيّة الفصحى المبسّطة بنطقٍ سليمٍ واضح كمقدّم برامج محترف يحاور ضيفه: حيويّةٌ وحضور، صوتٌ مرتفعٌ نسبيّاً، وإيقاعٌ أسرع قليلاً من المعتاد بلا تسرّع ولا وقفاتٍ طويلة، ونبرةٌ صاعدة طبيعيّة عند السؤال.';
 const MAX_TURNS = 24, MAX_TEXT = 700;
-/* العقل: fast (الافتراضيّ) ← OpenAI يحاور (~2s للردّ) وHUMAIN يكتب الوصف النهائيّ
-          humain ← HUMAIN للحوار أيضاً (أبطأ: 6–10s للردّ) */
-const BRAIN = (process.env.PALNOVAA_VOICE_BRAIN || 'fast').trim().toLowerCase();
+/* العقل: humain (الأساسيّ، قرار المستخدم) ← HUMAIN يحاور ويكتب الوصف، وOpenAI بديلٌ عند تعذّره فقط
+          fast ← OpenAI يحاور وHUMAIN يكتب الوصف النهائيّ */
+const BRAIN = (process.env.PALNOVAA_VOICE_BRAIN || 'humain').trim().toLowerCase();
 
 /* ------------------------------ العقل ------------------------------ */
 const ABOUT = 'عن المحرّك (لتقترح بواقعيّة): يبني تطبيقات ويب خرائطيّة (GIS) جاهزةً كمنتج: خريطةٌ تفاعليّة بطبقات، لوحاتُ مؤشّرات، فلاتر وبحث، جداول ورسومٌ بيانيّة، نوافذ تفاصيل، تصدير CSV/PDF، نماذجُ إدخالٍ وحساباتُ مستخدمين. عنده مكتبةُ بياناتٍ حقيقيّة للمدن والبلدات الفلسطينيّة (حدودٌ إداريّة، مدارس، مرافقُ صحّيّة، دور عبادة، طرق، ومعالم أخرى)، وبياناتُ ناسا (حرائق، صور أقمار، مناخ)، ويمكن للمستخدم إرفاقُ بياناته (GeoJSON / CSV / ArcGIS). لا تعِد بشيءٍ خارج هذا.';
@@ -165,7 +164,7 @@ async function turn({ history, name, finalize, fallback, acked, data, div }) {
     const user = transcriptText(h, name, (data ? data + '\n\n' : '') + (div ? remindDiv(h) : '') + (finalize
         ? '[المستخدم طلب الإنهاء الآن: أخرِج done=true مع أفضل وصفٍ ممكن ممّا قيل، حتى لو كانت التفاصيل قليلة.]'
         : (acked ? '[قلتَ للتوّ تمهيداً قصيراً يؤكّد أنّك سمعته — فلا تكرّر التأكيد ولا المديح ولا إعادة كلامه؛ ادخل مباشرةً في السؤال أو الاقتراح التالي]\n' : '') + '[ردُّك التالي — JSON فقط]'));
-    const viaHumain = async () => { const r = await humain.complete(SYS, user, { maxTokens: 1400, timeoutMs: 14000, temperature: 0.7, think: false }); return r ? parseReply(r.text) : null; };
+    const viaHumain = async () => { const r = await humain.complete(SYS, user, { maxTokens: 1400, timeoutMs: 18000, temperature: 0.7, think: false }); return r ? parseReply(r.text) : null; };
     const viaFast = async () => { if (!fallback) return null; try { return parseReply(await fallback(SYS, user)); } catch (e) { console.warn('engine: voice fast brain failed', String(e.message || e).slice(0, 160)); return null; } };
     const order = BRAIN === 'humain' ? [['humain', viaHumain], ['openai', viaFast]] : [['openai', viaFast], ['humain', viaHumain]];
     let out = null, brain = null;
