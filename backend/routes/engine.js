@@ -809,6 +809,10 @@ function injectHead(html, tag) {
 /* السمة hidden تسقط أمام أيّ display في CSS المؤلِّف (.toast{display:flex}) فتبقى رسائل الخطأ
    والنوافذ «المخفيّة» ظاهرةً دائماً — عطلٌ متكرّر في المولَّد. قاعدةٌ واحدة تعيد للسمة معناها. */
 const HIDDEN_FIX = '<style data-pn="hidden-fix">[hidden]:not([hidden="until-found"]){display:none!important}</style>';
+/* قاعدتا وصولٍ لا تحتاجان نموذجاً (Design Intelligence: A-01 وK-01) — غابتا عن أغلب التطبيقات المبنيّة:
+   حلقةُ تركيزٍ ظاهرة بتخصيصيّةٍ صفريّة (:where) فيتغلّب عليها أيُّ تنسيقٍ يكتبه التطبيق، وإيقافُ الحركة لمن طلبه نظامُه */
+const A11Y_GUARD = '<style data-pn="a11y">:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--accent,var(--pn-accent,#2563eb));outline-offset:2px}'
+    + '@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}</style>';
 /* لمساتُ المنتج الحتميّة: أيقونةُ تبويب، رسمٌ تلقائيّ لأيقونات Lucide، وكسوةُ خريطةٍ بألوان الرموز.
    كلُّها مرّةً واحدة (data-pn) ولا تتغلّب على أنماط التطبيق نفسه. */
 const TOUCH_FIX = '<style data-pn="touch">html{-webkit-text-size-adjust:100%;text-size-adjust:100%}*{-webkit-tap-highlight-color:transparent}@media (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:max(16px,1em)}}</style>';
@@ -837,6 +841,7 @@ function polishHtml(html) {
     if (typeof html !== 'string' || !html) return html;
     html = fixCdnPaths(html);
     if (/<html|<head|<body/i.test(html) && !html.includes('data-pn="hidden-fix"')) html = injectHead(html, HIDDEN_FIX);
+    if (/<head/i.test(html) && !html.includes('data-pn="a11y"')) html = injectHead(html, A11Y_GUARD);
     html = productPolish(html);
     if (!/leaflet|maplibre|mapbox/i.test(html)) return html;
     html = plainSatText(html);

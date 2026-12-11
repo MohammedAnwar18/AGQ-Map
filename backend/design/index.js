@@ -334,7 +334,8 @@ function audit(files, S) {
     if (purple && !(accHue >= 245 && accHue <= 305)) add('F-04', false, 'تدرّجٌ بنفسجيّ افتراضيّ لا ينتمي إلى لوحة المشروع', 'احذفه أو اجعله تدرّجاً خفيفاً بين درجتين متقاربتين من --primary-*');
     if (grads.length > 6) add('F-03', false, `${grads.length} تدرّجاً لونيّاً`, 'قلّلها إلى ما يخدم التصميم فقط (تدرّجٌ داكن تحت نصٍّ فوق صورة مثلاً)');
     if (/transition\s*:\s*all\b/i.test(cssNoRoot)) add('A-01', false, 'transition:all يحرّك كلَّ شيء ويُبطئ', 'حدّد الخصائص (opacity, transform, background-color) بمدد الرموز');
-    if (/(transition|animation)\s*:/i.test(css) && !/prefers-reduced-motion/i.test(css + html)) add('A-01', false, 'حركةٌ بلا احترام prefers-reduced-motion', 'أضِف @media (prefers-reduced-motion:reduce) يوقفها');
+    const guard = /data-pn=["']a11y["']/.test(html);   // حارسُ الوصول الحتميّ (engine.js) يغطّي القاعدتين
+    if (!guard && /(transition|animation)\s*:/i.test(css) && !/prefers-reduced-motion/i.test(css + html)) add('A-01', false, 'حركةٌ بلا احترام prefers-reduced-motion', 'أضِف @media (prefers-reduced-motion:reduce) يوقفها');
     const phys = (cssNoRoot.match(/(?:margin|padding)-(?:left|right)\s*:|(?:^|[;{\s])(?:left|right)\s*:\s*-?\d/gim) || []).length;
     if (phys > 12) add('A-02', false, `${phys} خاصّيّةً فيزيائيّة (left/right) تكسر انعكاسَ الاتّجاه`, 'استعمل margin-inline-start/end وinset-inline بدلها');
     if (!/<html\b[^>]*\bdir=/i.test(html) || !/<html\b[^>]*\blang=/i.test(html)) add('A-02', false, 'وسمُ <html> بلا dir أو lang', `أضِف dir="${S && S.profile.dir || 'rtl'}" lang="${S && S.profile.lang || 'ar'}"`);
@@ -344,7 +345,7 @@ function audit(files, S) {
     if (radii.size > 4) add('F-04', false, `${radii.size} قيمةَ استدارةٍ مختلفة`, 'استعمل --radius-sm/--radius/--radius-lg/--radius-pill فقط');
     const emo = (markup + js).match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || [];
     if (emo.length > 4) add('I-04', false, `${emo.length} رمزاً تعبيريّاً يُستعمل أيقونات`, 'استبدلها بأيقونات Lucide الخطّيّة');
-    if (!/:focus-visible/i.test(css)) add('K-01', false, 'لا تنسيقَ لـ:focus-visible — مستخدمُ لوحة المفاتيح لا يرى موضعه', 'أضِف حلقةَ تركيزٍ ظاهرة بـ--focus لكلّ عنصرٍ تفاعليّ');
+    if (!guard && !/:focus-visible/i.test(css)) add('K-01', false, 'لا تنسيقَ لـ:focus-visible — مستخدمُ لوحة المفاتيح لا يرى موضعه', 'أضِف حلقةَ تركيزٍ ظاهرة بـ--focus لكلّ عنصرٍ تفاعليّ');
     if (/<p\b/i.test(markup + js) && !/max-width\s*:\s*(?:var\(--measure\)|\d+ch)/i.test(css)) add('L-05', false, 'الفقراتُ بلا حدٍّ لطول السطر', 'أضِف p{max-width:var(--measure)} للنصوص الطويلة');
     const inputs = (markup.match(/<input\b[^>]*>/gi) || []).filter((x) => !/type=["']?(hidden|submit|button|checkbox|radio|file|range|color)/i.test(x));
     const unlabeled = inputs.filter((x) => { const id = /\bid=["']([^"']+)/.exec(x); return !/aria-label|aria-labelledby/i.test(x) && !(id && new RegExp(`for=["']${id[1].replace(/[^\w-]/g, '')}["']`).test(markup)); }).length;
