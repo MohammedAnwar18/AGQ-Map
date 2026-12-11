@@ -107,7 +107,7 @@ export default function MainPage() {
                 <p className="ar">{d.ar}</p>
                 <p className="ln">{d.line}</p>
                 <ul>{(d.parts || d.kinds.map((k) => k.t)).map((t) => <li key={t}>{t}</li>)}</ul>
-                <div><Link to={d.path} className="enter">ابدأ البناء</Link></div>
+                <div className="acts"><Link to={d.path} className="enter">ابدأ البناء</Link><Link to={`${d.path}?agent=1`} className="talk">تحدّث مع الوكيل الفنّيّ</Link></div>
               </Reveal>
               <Scene id={d.id} />
             </div>

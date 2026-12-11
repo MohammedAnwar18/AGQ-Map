@@ -203,6 +203,37 @@
 .pf .dv-proj>div{display:grid;grid-template-columns:repeat(4,1fr);gap:0 30px}
 .pf .dv-proj button{text-align:start;font-size:16px;padding:11px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-bottom:1px solid var(--l)}
 .pf .dv-proj button:hover{color:var(--acc)}
+/* الوكيلُ الفنّيّ داخل صندوق القسم — بألوان القسم نفسه (زرُّه = زرُّ القسم) */
+.pf .dv-box{overflow:hidden}
+.pf .dv-agent{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:13px 20px!important;border-bottom:1px solid var(--l)}
+.pf .dv-agent p{min-width:0}
+.pf .dv-agent b{display:block;font-size:16px;font-weight:600;line-height:1.5}
+.pf .dv-agent i{font-style:normal;font-weight:500;color:var(--acc);margin-inline-start:6px}
+.pf.g-agents .dv-agent i{color:var(--sub)}
+.pf .dv-agent span{display:block;font-size:14.5px;line-height:1.6;color:var(--sub)}
+.pf .dv-agent button{flex:none;min-height:44px;padding:0 20px;font-size:15.5px;font-weight:600;color:var(--ink);border:1.5px solid var(--ink);border-radius:6px;white-space:nowrap;transition:background-color .2s,color .2s}
+.pf .dv-agent button:hover:not(:disabled){background:var(--ink);color:var(--field)}
+.pf .dv-agent button:disabled{opacity:.5;cursor:default}
+.pne-root .pf.dv .vk-panel{--vk:var(--btn);--vk-2:var(--btn);--text:var(--ink);--muted:var(--sub);--lt-text:var(--ink);--lt-mut:var(--sub);--line-2:var(--l);--lt-line-2:var(--l);padding:18px 20px 16px}
+.pne-root .app .pf.dv .vk-panel{background:none;border-bottom:1px solid var(--l)}
+.pne-root .pf.dv .vk-badge{display:none}
+.pne-root .pf.dv .vk-title b{font-size:17px;font-weight:600}
+.pne-root .pf.dv .vk-title small{font-size:14.5px}
+.pne-root .app .pf.dv .vk-x{height:38px;padding:0 14px;font-size:15px;border-radius:6px;border-color:var(--l);color:var(--ink)}
+.pne-root .app .pf.dv .vk-x:hover{border-color:var(--ink)}
+.pne-root .pf.dv .vk-ring{border-color:var(--acc);opacity:.55}
+.pne-root .pf.dv .vk-orb .r2{opacity:.32}.pne-root .pf.dv .vk-orb .r3{opacity:.16}
+.pne-root .pf.dv .vk-core{background:var(--btn);color:var(--btnx);box-shadow:none}
+.pne-root .pf.dv .vk-dots b,.pne-root .pf.dv .vk-wave b{background:var(--btnx)}
+.pne-root .pf.dv .vk-orb:focus-visible{outline-color:var(--ink);border-radius:50%}
+.pne-root .pf.dv .vk-status{font-size:16px;color:var(--ink)}
+.pne-root .app .pf.dv .vk-status.err{color:var(--acc);font-weight:500}
+.pne-root .app .pf.dv .vk-foot{border-top:1px solid var(--l);padding-top:14px;margin-top:14px}
+.pne-root .pf.dv .vk-foot small{font-size:14.5px}
+.pne-root .pf.dv .vk-go{height:42px;padding:0 20px;font-size:15.5px;border-radius:6px;background:var(--btn);color:var(--btnx);box-shadow:none}
+.pf .dv-box.talking{border-color:var(--acc)}
+.pf .dv-box.talking+.dv-models{display:none}
+.pne-root .pf.dv .vk-orb .vk-core{filter:none}
 /* لكلّ قسمٍ كتابتُه */
 .g-business .dv-box textarea{background-image:linear-gradient(transparent 30.5px,#CFD9E0 30.5px);background-size:100% 31.5px;background-position:0 15px;background-attachment:local}
 .pf.g-agents .dv-box{border-radius:22px 22px 4px 22px}
@@ -231,6 +262,9 @@
   .pf .has-cur .pf-links .pf-nav:last-child{display:none}
   .pf .pf-drop a{padding:12px 8px}
   .pf .dv-models,.pf .dv-proj>div{grid-template-columns:1fr}
+  .pf .dv-agent{padding:13px 16px!important;gap:12px}
+  .pf .dv-agent i{display:block;margin:0}
+  .pf .dv-agent span{display:none}
   .pf .dv-act .sp{display:none}
   .pf .dv-act .go{margin-inline-start:auto}
   .pf .sc-biz{font-size:14px}.pf .sc-biz .hd>span,.pf .sc-biz .rw>span{padding:0 9px}.pf .sc-biz .tok{width:calc(33.333% - 8px);margin-inline:4px;font-size:13px}

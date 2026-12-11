@@ -21,7 +21,7 @@ const STATUS = {
   thinking: 'لحظة…',
   writing: 'يكتب الوصف في الصندوق…',
   paused: 'متوقّف مؤقّتاً — اضغط الدائرة لنكمل',
-  done: 'كتبتُ الوصف في الصندوق — راجعه واضغط «بناء»',
+  done: 'كتبتُ الوصف في الصندوق — راجعه ثمّ اضغط زرّ البناء',
   error: '',
 };
 const ERR = {
@@ -59,7 +59,7 @@ export function VoiceTab({ open, onToggle }) {
 }
 
 /* ------------------------------ لوحة الحديث ------------------------------ */
-export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
+export function VoicePanel({ name, loggedIn, onPrompt, onClose, division, role, auto = true }) {
   const [st, setSt] = useState('idle');
   const [err, setErr] = useState('');
   const [turns, setTurns] = useState(0);         // عددُ ما قاله المستخدم — لتفعيل «اكتب الوصف الآن»
@@ -127,7 +127,7 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
   /* ---- الختام: جملةُ الختام تُنطَق بينما يُكتب الوصفُ النهائيّ (HUMAIN) بالتوازي ---- */
   const finish = async (d, history) => {
     const r = R.current;
-    const writing = jpost('/engine/voice/prompt', { history, name, draft: d.prompt })
+    const writing = jpost('/engine/voice/prompt', { history, name, division, draft: d.prompt })
       .then((x) => (x && x.prompt) || d.prompt).catch(() => d.prompt);
     await speak(d.say, d.audio);
     if (r.dead) return;
@@ -144,7 +144,7 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
     const r = R.current;
     set('thinking');
     let d;
-    try { d = await jpost('/engine/voice/turn', { history: r.history || [], name, ...payload }); } catch { fail('net'); return; }
+    try { d = await jpost('/engine/voice/turn', { history: r.history || [], name, division, ...payload }); } catch { fail('net'); return; }
     if (r.dead) return;
     if (d && d.error) { fail('login'); return; }
     if (!d || !d.ok) { fail(ERR[d?.reason] ? d.reason : 'brain_failed'); return; }
@@ -173,7 +173,7 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
     set('thinking');
     let s;
     const lastAgent = [...(r.history || [])].reverse().find((t) => t.role === 'agent');
-    try { s = await jpost('/engine/voice/stt', { audio, mime, hint: lastAgent ? lastAgent.text : '' }); } catch { fail('net'); return; }
+    try { s = await jpost('/engine/voice/stt', { audio, mime, division, hint: lastAgent ? lastAgent.text : '' }); } catch { fail('net'); return; }
     if (r.dead) return;
     if (s && s.error) { fail('login'); return; }
     if (!s || !s.ok) { fail(ERR[s?.reason] ? s.reason : 'brain_failed'); return; }
@@ -181,7 +181,7 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
     if (heard.replace(/[\s.،؟?!]/g, '').length < 2) { listen(); return; }
     const h = [...(r.history || []), { role: 'user', text: heard }];
     setTurns((n) => n + 1);
-    const turnP = jpost('/engine/voice/turn', { history: h, name, acked: true }).catch(() => null);
+    const turnP = jpost('/engine/voice/turn', { history: h, name, division, acked: true }).catch(() => null);
     let early = null;
     turnP.then((d) => { early = d; });
     const a = await jpost('/engine/voice/ack', { heard, name, history: h.slice(-6) }).catch(() => null);
@@ -282,8 +282,8 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
   };
   const close = () => { release(); onClose(false); };
 
-  // يبدأ فور فتح اللوحة (النقرةُ على الورقة هي إيماءةُ المستخدم)
-  useEffect(() => { start(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // يبدأ فور فتح اللوحة (النقرةُ على الورقة هي إيماءةُ المستخدم) — ومن رابطٍ خارجيّ (auto=false) ينتظر ضغطة الدائرة
+  useEffect(() => { if (auto) start(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   const busy = st === 'thinking' || st === 'writing';
   const canFinish = turns > 0 && !busy && st !== 'done' && st !== 'error' && st !== 'asking';
@@ -292,7 +292,7 @@ export function VoicePanel({ name, loggedIn, onPrompt, onClose }) {
       <div className="vk-head">
         <div className="vk-title">
           <span className="vk-badge">{MIC}</span>
-          <div><b>الوكيل الفنّيّ</b><small>يحاورك بصوته ويكتب لك الوصف في النهاية</small></div>
+          <div><b>الوكيل الفنّيّ</b><small>{role ? `${role}، يكتب لك الوصف بعد الحديث` : 'يحاورك بصوته ويكتب لك الوصف في النهاية'}</small></div>
         </div>
         <button type="button" className="vk-x" onClick={close}>إنهاء</button>
       </div>

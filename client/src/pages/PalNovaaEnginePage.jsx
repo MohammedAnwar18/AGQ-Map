@@ -887,7 +887,8 @@ export default function PalNovaaEnginePage({ division = null }) {
   // «استورد هويّة من موقع»: حزمةٌ تُرفَق بالبناء الجديد القادم فقط
   const [brand, setBrand] = useState(null);
   const [brandOpen, setBrandOpen] = useState(false);
-  const [voiceOpen, setVoiceOpen] = useState(false);   // المساعد الصوتيّ — يكتب الوصف في الصندوق فقط
+  const [voiceAsked, setVoiceAsked] = useState(() => new URLSearchParams(window.location.search).get('agent') === '1');   // جاء من زرّ الوكيل في صفحة المنصّة ⇒ ينتظر ضغطة الدائرة
+  const [voiceOpen, setVoiceOpen] = useState(voiceAsked);   // المساعد الصوتيّ — يكتب الوصف في الصندوق فقط
   const runBuild = async (rawText, isEdit, probeIssues) => {
     probeRun.current++; if (rawText !== PROBE_PROMPT) probeTried.current = false;
     if (busy || !rawText.trim()) return;
@@ -1885,7 +1886,7 @@ export default function PalNovaaEnginePage({ division = null }) {
         {dv && view === 'home' && (
           <DivisionHome division={division} prompt={prompt} setPrompt={setPrompt} taRef={homeTaRef} fit={fitTa} onSend={sendHome} busy={busy}
             onEnhance={enhancePrompt} enhancing={enhancing} projects={projects} onOpen={(p) => openProject(p)} account={displayName} onSettings={openSettings}
-            credits={credits} onUpgrade={goPro}
+            credits={credits} onUpgrade={goPro} name={displayName} loggedIn={!!user}
             files={datasets} onAttach={() => fileRef.current?.click()} onDetach={rmDataset} />
         )}
         <aside className={`sidebar ${drawer ? 'open' : ''}`}>
@@ -2040,9 +2041,9 @@ export default function PalNovaaEnginePage({ division = null }) {
                     <span className="cmp-state"><i />{balance ? (balance.plan === 'pro' ? 'المحرّك جاهز · Pro' : 'المحرّك جاهز · مجّاني') : 'المحرّك جاهز'}</span>
                   </div>
                   {voiceOpen && mode !== STATIC_MODE && (
-                    <VoicePanel name={displayName} loggedIn={!!user}
+                    <VoicePanel name={displayName} loggedIn={!!user} role="خبيرُ الخرائط والتحليل المكانيّ" auto={!voiceAsked}
                       onPrompt={(t) => { setPrompt(t); setTimeout(() => fitTa(homeTaRef.current), 0); }}
-                      onClose={(done) => { setVoiceOpen(false); if (done) { showToast('كتب المساعد الوصف — راجعه ثمّ اضغط «بناء»'); setTimeout(() => homeTaRef.current?.focus(), 60); } }} />
+                      onClose={(done) => { setVoiceOpen(false); setVoiceAsked(false); if (done) { showToast('كتب المساعد الوصف — راجعه ثمّ اضغط «بناء»'); setTimeout(() => homeTaRef.current?.focus(), 60); } }} />
                   )}
                   {brandOpen && mode !== STATIC_MODE && (
                     <BrandPanel kit={brand} onClose={() => setBrandOpen(false)}

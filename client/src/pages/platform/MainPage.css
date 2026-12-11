@@ -109,6 +109,9 @@
 .pf .mp-div li{padding-bottom:3px;border-bottom:1px solid var(--l)}
 .pf .mp-div .enter{display:inline-block;background:var(--btn);color:var(--btnx);font-weight:600;font-size:17px;padding:13px 32px;border-radius:6px;transition:filter .2s}
 .mp-div .enter:hover{filter:brightness(1.12)}
+.mp-div .acts{display:flex;flex-wrap:wrap;align-items:center;gap:14px 26px}
+.pf .mp-div .talk{font-size:17px;font-weight:500;padding:8px 0;color:var(--ink);text-decoration:underline;text-decoration-color:var(--acc);text-decoration-thickness:2px;text-underline-offset:8px;transition:color .2s}
+.pf .mp-div .talk:hover{color:var(--acc)}
 #d-geo{border-top:1px solid var(--ln)}
 
 /* ── الوكيل ── */

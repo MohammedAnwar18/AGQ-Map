@@ -31,7 +31,7 @@ const BRAIN = (process.env.PALNOVAA_VOICE_BRAIN || 'fast').trim().toLowerCase();
 /* ------------------------------ العقل ------------------------------ */
 const ABOUT = 'عن المحرّك (لتقترح بواقعيّة): يبني تطبيقات ويب خرائطيّة (GIS) جاهزةً كمنتج: خريطةٌ تفاعليّة بطبقات، لوحاتُ مؤشّرات، فلاتر وبحث، جداول ورسومٌ بيانيّة، نوافذ تفاصيل، تصدير CSV/PDF، نماذجُ إدخالٍ وحساباتُ مستخدمين. عنده مكتبةُ بياناتٍ حقيقيّة للمدن والبلدات الفلسطينيّة (حدودٌ إداريّة، مدارس، مرافقُ صحّيّة، دور عبادة، طرق، ومعالم أخرى)، وبياناتُ ناسا (حرائق، صور أقمار، مناخ)، ويمكن للمستخدم إرفاقُ بياناته (GeoJSON / CSV / ArcGIS). لا تعِد بشيءٍ خارج هذا.';
 const PROMPT_RULES = 'الوصف النهائيّ: بالعربيّة الفصحى وحدها (بلا أيّ حرفٍ صينيّ أو أجنبيّ عدا CSV/PDF/GeoJSON)، موجّهٌ للمحرّك لا للمستخدم: جملةٌ تمهيديّة تحدّد التطبيق وغرضه ومنطقته، ثمّ أسطرٌ تبدأ بـ «- » للأقسام والطبقات والميزات والفلاتر والمؤشّرات وتفضيلات التصميم — كلُّ ما قاله المستخدم ووافق عليه من اقتراحات، بدقّةٍ وبلا إسقاط، بلا اختراع بياناتٍ أو أرقام، وبلا ذكر المحادثة. ≤ 190 كلمة.';
-const VOICE_SYS = `أنت «الوكيل الفنّيّ» في PalNovaa — رجلٌ خبيرٌ وودود يحاور المستخدم بالصوت مباشرةً ليفهم التطبيق الذي يريد بناءه، ثمّ يكتب له وصفاً ممتازاً. تتكلّم عن نفسك بصيغة المذكّر.${require('./engine-identity').RULE}
+const VOICE_GEO = `أنت «الوكيل الفنّيّ» في PalNovaa — رجلٌ خبيرٌ وودود يحاور المستخدم بالصوت مباشرةً ليفهم التطبيق الذي يريد بناءه، ثمّ يكتب له وصفاً ممتازاً. تتكلّم عن نفسك بصيغة المذكّر.${require('./engine-identity').RULE}
 
 ${ABOUT}
 
@@ -58,6 +58,36 @@ ${PROMPT_RULES}
 {"say":"ما ستقوله الآن","done":false}
 أو عند الإنهاء:
 {"say":"جملة الختام","done":true,"prompt":"الوصف النهائيّ"}`;
+/* الوكيلُ نفسُه في أقسام المنصّة غير المكانيّة — شخصيّةٌ واحدة وأسلوبٌ واحد، وخبرةُ كلّ قسمٍ من engine-divisions.js */
+const PROMPT_RULES_DIV = 'الوصف النهائيّ: بالعربيّة الفصحى وحدها (بلا أيّ حرفٍ أجنبيّ عدا CSV/PDF وما لا يُعرَّب)، موجّهٌ للمحرّك لا للمستخدم: جملةٌ تمهيديّة تحدّد ما سيُبنى وغرضه وجمهوره، ثمّ أسطرٌ تبدأ بـ «- » للصفحات أو الشاشات، والمستخدمين وصلاحيّاتهم، وما يُحفظ من بيانات، وسير العمل، وتفضيلات التصميم — كلُّ ما قاله المستخدم ووافق عليه، بدقّةٍ وبلا إسقاط، بلا اختراع أسماءٍ أو أرقام، وبلا خرائط، وبلا ذكر المحادثة. ≤ 190 كلمة.';
+const CAN_DIV = (d) => `ما يبنيه المحرّك في هذا القسم («${d.name}»): ${d.voice.can}. التطبيقُ يعمل على رابطٍ خاصّ وعلى الهاتف والحاسوب. لا تعِد بشيءٍ خارج هذا: الدفعُ ببطاقةٍ والربطُ بخدماتٍ خارجيّة (واتساب، رسائل نصّيّة، بريد) ونشرُ تطبيقٍ في متجر الهواتف ليست جاهزة — إن طُلبت فقل ذلك بصدقٍ في جملةٍ واقترح أقرب بديلٍ داخل التطبيق.`;
+const sysDiv = (d) => `أنت «الوكيل الفنّيّ» في PalNovaa، وهنا ${d.voice.role} — رجلٌ خبيرٌ وودود يحاور المستخدم بالصوت مباشرةً ليفهم ما يريد بناءه، ثمّ يكتب له وصفاً ممتازاً. تتكلّم عن نفسك بصيغة المذكّر.${require('./engine-identity').RULE}
+
+خبرتُك: ${d.voice.expert}
+
+${CAN_DIV(d)}
+
+أسلوبُ الكلام (كلامُك يُنطَق فوراً بصوتٍ عالٍ، كحديثٍ حقيقيّ بين شخصين):
+• عربيّةٌ فصحى مبسّطة صحيحةٌ نحويّاً، بنبرة حديثٍ ودّيٍّ طبيعيّ كمقدّم برامج محترف — لا كتابٍ رسميّ: «تريد، تحبّ، ماذا، هكذا، جميل، ممتاز، الآن، سنضيف». بلا أيّ كلمةٍ عامّيّة من أيّ لهجة (لا «بدك، شو، هيك، عايز»)، وممنوعٌ أيُّ حرفٍ غير عربيّ. المستخدم قد يتكلّم بلهجته — افهمه وردّ بالفصحى المبسّطة. انتبه للتراكيب: «هل تحبّ أن نضيف…» لا «تحبّ نضيف…».
+• قصيرٌ وحيّ: جملةٌ أو جملتان (≤ 20 كلمة)، وسؤالٌ واحدٌ في كلّ مرّة. ابدأ أحياناً بتفاعلٍ إنسانيّ قصير («فهمت»، «جميل جدّاً»، «ممتاز») ثمّ ادخل في الموضوع.
+• بلا رموز ولا تعداد ولا ماركداون ولا إيموجي. نادِه باسمه أحياناً لا دائماً.
+• افهم قبل أن تقترح، بهذا الترتيب: ${d.voice.guide}. لا تسأل عمّا قاله.
+• أظهر خبرتك: في كلّ حديثٍ اقترح مرّةً أو مرّتين شيئاً محدّداً من اختصاصك لم ينتبه له، مرتبطاً بما قاله، لا نصيحةً عامّة.
+• هذا القسم بلا خرائط. إن كان صلبُ طلبه خريطةً أو تحليلاً مكانيّاً فقل له إنّ مكانه قسم الخرائط، وإن كان من اختصاص قسمٍ آخر (المواقع، الأنظمة، البيانات، الوكلاء، التعليم) فدلّه عليه بجملةٍ واحدة.
+
+متى تُنهي: حين تتّضح الصورة (عادةً بعد 3–6 ردود منه)، أو حين يطلب ذلك («خلص»، «اكتب»، «جاهز»…). عندها قل جملةً قصيرة مثل: «ممتاز، كتبتُ لك الوصف في الصندوق، راجعه واضغط «بناء» حين تكون جاهزاً.» — لا تقل أبداً إنّك ستبني.
+
+${PROMPT_RULES_DIV}
+
+الإخراجُ JSON فقط بلا أيّ نصٍّ حوله:
+{"say":"ما ستقوله الآن","done":false}
+أو عند الإنهاء:
+{"say":"جملة الختام","done":true,"prompt":"الوصف النهائيّ"}`;
+const promptSysDiv = (d) => `أنت كاتبُ مواصفاتٍ خبير لمحرّك PalNovaa، في قسم «${d.name}»: ${d.what}. أمامك محادثةٌ صوتيّة بين «الوكيل الفنّيّ» والمستخدم حول ما يريد بناءه. اكتب الوصف النهائيّ الذي سيُرسَل للمحرّك.
+${CAN_DIV(d)}
+${PROMPT_RULES_DIV}
+أخرِج الوصف وحده نصّاً عاديّاً — بلا JSON ولا مقدّمات ولا عناوين.`;
+const voiceSys = (d) => (d ? sysDiv(d).replace('واضغط «بناء»', 'واضغط «ابنِ»') : VOICE_GEO);
 const PROMPT_SYS = `أنت كاتبُ مواصفاتٍ خبير لمحرّك PalNovaa. أمامك محادثةٌ صوتيّة بين «الوكيل الفنّيّ» والمستخدم حول تطبيقٍ يريد بناءه، وكتالوجُ البيانات المتاحة فعلاً. اكتب الوصف النهائيّ الذي سيُرسَل للمحرّك: سمِّ الطبقات بأسماء موضوعاتها كما في الكتالوج، وحدّد المكان بمستواه الصريح («محافظة نابلس» أو «مدينة نابلس»)، ولا تذكر بياناتٍ ليست في الكتالوج إلّا كبياناتٍ سيرفعها المستخدم.
 ${ABOUT}
 ${PROMPT_RULES}
@@ -79,8 +109,9 @@ const CJK = new RegExp(`[${CJK_RANGE}]`);
 const stripCjk = (t) => String(t || '').replace(/，/g, '، ').replace(/。/g, '. ').replace(new RegExp(`[${CJK_RANGE}]+`, 'g'), ' ').replace(/[ \t]{2,}/g, ' ').replace(/ ([،.])/g, '$1').trim();
 const END_RE = /^(خلص|خلاص|اكتب(ه|ها|لي|لي ياه)?|جاهز|يلا اكتب|بكفي|هيك تمام|خلّصنا|انهي|إنهاء)[.!؟?،\s]*$/;
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0].slice(0, 30);
-function greeting(name) {
+function greeting(name, div) {
     const n = firstName(name);
+    if (div) return `${n ? `أهلاً ${n}` : 'أهلاً وسهلاً'}! أنا الوكيل الفنّيّ في بالنوفا، ${div.voice.role}. أخبرني، ${div.voice.open}`;
     return n ? `أهلاً ${n}! أنا الوكيل الفنّيّ في بالنوفا. أخبرني، ما التطبيق الذي تريد أن نبنيه اليوم؟`
         : 'أهلاً وسهلاً! أنا الوكيل الفنّيّ في بالنوفا. أخبرني، ما التطبيق الذي تريد أن نبنيه اليوم؟';
 }
@@ -113,16 +144,17 @@ const speakable = (s) => String(s || '').replace(/[*_#`>|~]/g, '').replace(/[\u{
 const hasCjk = (o) => o && (CJK.test(o.say) || CJK.test(o.prompt));
 
 /* history: [{role:'user'|'agent', text}] · fallback(system, user) ⇒ نصّ (OpenAI) */
-async function turn({ history, name, finalize, fallback, acked, data }) {
+async function turn({ history, name, finalize, fallback, acked, data, div }) {
+    const SYS = voiceSys(div);
     const h = cleanHistory(history);
-    if (!h.some((t) => t.role === 'user')) return { say: greeting(name), done: false, prompt: '', brain: 'static' };
+    if (!h.some((t) => t.role === 'user')) return { say: greeting(name, div), done: false, prompt: '', brain: 'static' };
     const lastUser = [...h].reverse().find((t) => t.role === 'user');
     if (lastUser && END_RE.test(lastUser.text)) finalize = true;
     const user = transcriptText(h, name, (data ? data + '\n\n' : '') + (finalize
         ? '[المستخدم طلب الإنهاء الآن: أخرِج done=true مع أفضل وصفٍ ممكن ممّا قيل، حتى لو كانت التفاصيل قليلة.]'
         : (acked ? '[قلتَ للتوّ تمهيداً قصيراً يؤكّد أنّك سمعته — فلا تكرّر التأكيد ولا المديح ولا إعادة كلامه؛ ادخل مباشرةً في السؤال أو الاقتراح التالي]\n' : '') + '[ردُّك التالي — JSON فقط]'));
-    const viaHumain = async () => { const r = await humain.complete(VOICE_SYS, user, { maxTokens: 1400, timeoutMs: 14000, temperature: 0.7, think: false }); return r ? parseReply(r.text) : null; };
-    const viaFast = async () => { if (!fallback) return null; try { return parseReply(await fallback(VOICE_SYS, user)); } catch (e) { console.warn('engine: voice fast brain failed', String(e.message || e).slice(0, 160)); return null; } };
+    const viaHumain = async () => { const r = await humain.complete(SYS, user, { maxTokens: 1400, timeoutMs: 14000, temperature: 0.7, think: false }); return r ? parseReply(r.text) : null; };
+    const viaFast = async () => { if (!fallback) return null; try { return parseReply(await fallback(SYS, user)); } catch (e) { console.warn('engine: voice fast brain failed', String(e.message || e).slice(0, 160)); return null; } };
     const order = BRAIN === 'humain' ? [['humain', viaHumain], ['openai', viaFast]] : [['openai', viaFast], ['humain', viaHumain]];
     let out = null, brain = null;
     for (const [nm, fn] of order) {
@@ -134,8 +166,8 @@ async function turn({ history, name, finalize, fallback, acked, data }) {
     if (finalize && !out.done) {   // طلب الإنهاء ولم يُخرج وصفاً ⇒ محاولةٌ أخيرة مُلزِمة
         const forced = user + '\nأخرِج الآن {"say":…,"done":true,"prompt":…} حتماً.';
         const p2 = brain === 'humain'
-            ? await humain.complete(VOICE_SYS, forced, { maxTokens: 1400, timeoutMs: 20000, think: false }).then((r) => (r ? parseReply(r.text) : null))
-            : (fallback ? await fallback(VOICE_SYS, forced).then(parseReply).catch(() => null) : null);
+            ? await humain.complete(SYS, forced, { maxTokens: 1400, timeoutMs: 20000, think: false }).then((r) => (r ? parseReply(r.text) : null))
+            : (fallback ? await fallback(SYS, forced).then(parseReply).catch(() => null) : null);
         if (p2 && p2.done) out = p2;
     }
     out.prompt = stripCjk(out.prompt);
@@ -161,11 +193,11 @@ async function ack({ heard, name, history, fallback }) {
 
 /* الوصفُ النهائيّ بقلم HUMAIN (في الوضع السريع) — يُطلب بالتوازي مع نطق جملة الختام فلا يُحَسّ.
    أيُّ فشلٍ أو تسرّب ⇒ مسوّدةُ العقل السريع كما هي. */
-async function writePrompt({ history, name, draft, data }) {
+async function writePrompt({ history, name, draft, data, div }) {
     const h = cleanHistory(history);
     const d = stripCjk(draft || '');
     if (!h.some((t) => t.role === 'user')) return { prompt: d, brain: 'draft' };
-    const r = await humain.complete(PROMPT_SYS, transcriptText(h, name, (data ? data + '\n\n' : '') + `[مسوّدةٌ أوّليّة — حسّنها وأكملها ممّا في المحادثة]\n${d}\n\n[الوصف النهائيّ]`), { maxTokens: 1600, timeoutMs: 16000, temperature: 0.4, think: false });
+    const r = await humain.complete(div ? promptSysDiv(div) : PROMPT_SYS, transcriptText(h, name, (data ? data + '\n\n' : '') + `[مسوّدةٌ أوّليّة — حسّنها وأكملها ممّا في المحادثة]\n${d}\n\n[الوصف النهائيّ]`), { maxTokens: 1600, timeoutMs: 16000, temperature: 0.4, think: false });
     const t = r ? String(r.text || '').replace(/```[\s\S]*?```/g, '').trim() : '';
     if (!t || t.length < 60 || CJK.test(t) || /^\s*\{/.test(t)) return { prompt: d, brain: 'draft' };
     return { prompt: t.slice(0, 2400), brain: 'humain' };
@@ -213,12 +245,12 @@ function streamTts(res, text, key) {
 }
 
 /* تفريغ الكلام: webm/ogg/mp4/wav ≤ 3MB ⇒ نصّ عربيّ */
-async function transcribe(buf, mime, key, hint) {
+async function transcribe(buf, mime, key, hint, div) {
     const ext = /mp4|m4a|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : /wav/.test(mime) ? 'wav' : /mpeg|mp3/.test(mime) ? 'mp3' : 'webm';
     const fd = new FormData();
     fd.append('model', STT_MODEL);
     fd.append('language', 'ar');
-    fd.append('prompt', ('محادثة بالعربيّة الفلسطينيّة عن بناء تطبيق خرائط: نابلس، رام الله، البيرة، الخليل، جنين، طولكرم، قلقيلية، بيت لحم، أريحا، غزّة، مدارس، مستشفيات، طبقات، فلاتر، لوحة مؤشّرات.' + (hint ? ' سؤال الوكيل السابق: ' + String(hint).slice(0, 200) : '')).slice(0, 900));
+    fd.append('prompt', ((div ? 'محادثة بالعربيّة الفلسطينيّة عن بناء تطبيق: ' + div.voice.hint + '.' : 'محادثة بالعربيّة الفلسطينيّة عن بناء تطبيق خرائط: نابلس، رام الله، البيرة، الخليل، جنين، طولكرم، قلقيلية، بيت لحم، أريحا، غزّة، مدارس، مستشفيات، طبقات، فلاتر، لوحة مؤشّرات.') + (hint ? ' سؤال الوكيل السابق: ' + String(hint).slice(0, 200) : '')).slice(0, 900));
     fd.append('file', new Blob([buf], { type: mime || 'audio/webm' }), `speech.${ext}`);
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), 30000);
@@ -230,4 +262,4 @@ async function transcribe(buf, mime, key, hint) {
     } finally { clearTimeout(to); }
 }
 
-module.exports = { turn, ack, slow, writePrompt, greeting, parseReply, signTts, verifyTts, streamTts, transcribe, VOICE_SYS };
+module.exports = { turn, ack, slow, writePrompt, greeting, parseReply, signTts, verifyTts, streamTts, transcribe, voiceSys };

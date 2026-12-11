@@ -4170,6 +4170,7 @@ router.post('/voice/turn', authenticateToken, async (req, res) => {
         if (!OPENAI_KEY) return res.json({ ok: false, reason: 'voice_unavailable' });
         if (!voiceAllow(req, 'turn', 200)) return res.json({ ok: false, reason: 'rate_limited' });
         const b = req.body || {};
+        const dv = divisions.get(b.division);
         const history = Array.isArray(b.history) ? b.history.slice(-24) : [];
         let heard = '';
         if (b.audio) {
@@ -4177,13 +4178,13 @@ router.post('/voice/turn', authenticateToken, async (req, res) => {
             if (b64.length > 4_200_000) return res.json({ ok: false, reason: 'bad_audio' });
             const mime = /^audio\/[\w.+-]+/.test(String(b.mime || '')) ? String(b.mime).split(';')[0] : 'audio/webm';
             const lastAgent = [...history].reverse().find((t) => t && t.role === 'agent');
-            try { heard = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY, lastAgent && lastAgent.text); }
+            try { heard = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY, lastAgent && lastAgent.text, dv); }
             catch (e) { console.warn('engine: voice stt', String(e.message || e).slice(0, 160)); return res.json({ ok: false, reason: 'stt_failed' }); }
             if (heard.replace(/[\s.،؟?!]/g, '').length < 2) return res.json({ ok: true, heard: '', retry: true });
             history.push({ role: 'user', text: heard });
         }
-        const data = await voiceDataContext(history);
-        const r = await voice.turn({ history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, acked: b.acked === true, fallback: voiceFallback, data });
+        const data = dv ? '' : await voiceDataContext(history);   // الأقسامُ غير المكانيّة بلا كتالوج طبقات
+        const r = await voice.turn({ history, name: String(b.name || '').slice(0, 60), finalize: b.finalize === true, acked: b.acked === true, fallback: voiceFallback, data, div: dv });
         if (!r) return res.json({ ok: false, reason: 'brain_failed', heard });
         res.json({ ok: true, heard, say: r.say, done: !!r.done, prompt: r.done ? r.prompt : '', brain: r.brain, slow: voice.slow(),
             audio: '/engine/voice/tts?' + voice.signTts(r.say, VOICE_SECRET) });
@@ -4204,8 +4205,9 @@ router.post('/voice/prompt', authenticateToken, async (req, res) => {
     try {
         if (!voiceAllow(req, 'prompt', 40)) return res.json({ ok: true, prompt: String(req.body?.draft || '') });
         const b = req.body || {};
-        const data = await voiceDataContext(b.history);
-        const r = await voice.writePrompt({ history: b.history, name: String(b.name || '').slice(0, 60), draft: String(b.draft || '').slice(0, 2400), data });
+        const dv = divisions.get(b.division);
+        const data = dv ? '' : await voiceDataContext(b.history);
+        const r = await voice.writePrompt({ history: b.history, name: String(b.name || '').slice(0, 60), draft: String(b.draft || '').slice(0, 2400), data, div: dv });
         res.json({ ok: true, prompt: r.prompt, brain: r.brain });
     } catch (e) { console.warn('engine: voice prompt', e.message); res.json({ ok: true, prompt: String(req.body?.draft || '') }); }
 });
@@ -4224,7 +4226,7 @@ router.post('/voice/stt', authenticateToken, async (req, res) => {
         const b64 = String(req.body?.audio || '');
         if (!b64 || b64.length > 4_200_000) return res.json({ ok: false, reason: 'bad_audio' });
         const mime = /^audio\/[\w.+-]+/.test(String(req.body?.mime || '')) ? String(req.body.mime).split(';')[0] : 'audio/webm';
-        const text = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY, String(req.body?.hint || '').slice(0, 300));
+        const text = await voice.transcribe(Buffer.from(b64, 'base64'), mime, OPENAI_KEY, String(req.body?.hint || '').slice(0, 300), divisions.get(req.body?.division));
         res.json({ ok: true, text });
     } catch (e) { console.warn('engine: voice stt', String(e.message || e).slice(0, 160)); res.json({ ok: false, reason: 'stt_failed' }); }
 });
