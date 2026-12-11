@@ -79,7 +79,7 @@ export default function MainPage() {
             ))}
           </div>
           <p className="mp-line">من الفكرة إلى المنتج، ومن المنتج إلى القيمة الاقتصادية.</p>
-          <Idea step={step} onPhase={(n) => { setStep(n); setAuto(false); }} onDivisions={() => go('divisions')} />
+          <Idea step={step} onPhase={(n) => { setStep(n); setAuto(false); }} />
         </section>
 
         <section className="mp-map" id="divisions">

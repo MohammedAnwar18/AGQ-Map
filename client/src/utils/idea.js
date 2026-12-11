@@ -11,7 +11,7 @@ export function readIdea() {
   } catch { return null; }
 }
 export function dropIdea() { try { localStorage.removeItem(K); } catch { /* */ } }
-export const planIdea = (idea) => fetch(`${API}/idea/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idea }) }).then((r) => r.json());
+export const planIdea = (idea, extra) => fetch(`${API}/idea/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idea, ...extra }) }).then((r) => r.json());
 
 /* الوصفُ الذي يُرسَل للمحرّك: كلامُ الزائر أوّلاً ثمّ الخطّة التي رآها ووافق عليها */
 export function ideaPrompt({ idea, plan, name, color }) {
@@ -22,9 +22,10 @@ export function ideaPrompt({ idea, plan, name, color }) {
     `الاسم: ${name || plan.name}`,
     plan.line,
     'الصفحات:',
-    ...plan.pages.map((p) => `- ${p.t}: ${p.parts.join('، ')}`),
-    plan.users.length ? `المستخدمون: ${plan.users.join('، ')}` : '',
-    plan.saves.length ? `يُحفظ: ${plan.saves.join('، ')}` : '',
+    ...plan.pages.map((p) => `- ${p.t}: ${[p.title !== p.t ? p.title : '', p.sub, (p.parts || []).join('، ')].filter(Boolean).join(' — ')}`),
+    plan.users?.length ? `المستخدمون: ${plan.users.join('، ')}` : '',
+    plan.does?.length ? `الوظائف: ${plan.does.join('؛ ')}` : '',
+    plan.saves?.length ? `يُحفظ: ${plan.saves.join('، ')}` : '',
     color ? `لونُ التمييز: ${color}` : '',
   ].filter((l, i) => l || i === 1).join('\n');
 }
