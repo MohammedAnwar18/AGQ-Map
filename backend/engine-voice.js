@@ -84,7 +84,17 @@ ${PROMPT_RULES_DIV}
 أو عند الإنهاء:
 {"say":"جملة الختام","done":true,"prompt":"الوصف النهائيّ"}`;
 /* تذكيرٌ يُرسل مع كلّ دور — أقربُ إلى الردّ من التعليمات الطويلة فلا يُنسى */
-const REMIND_DIV = '[تذكير: سؤالٌ واحدٌ فقط في الردّ. لا يُبنى هنا: دفعٌ ببطاقة أو فيزا، ربطٌ بواتساب أو رسائل نصّيّة أو بريد، نشرٌ في متجر تطبيقات. إن طلب المستخدم شيئاً منها فأخبره صراحةً أوّلاً أنّه غير متاح واقترح البديل (الدفع عند الاستلام، محادثةٌ على رابط التطبيق، تنبيهٌ داخل لوحة الإدارة)، ولا تكتبه في الوصف أبداً بل اكتب البديل.]\n';
+const NOT_YET = [
+    [/فيزا|بطاق(?:ة|ات)\s*(?:بنك|ائتمان|دفع)|ماستر\s*كارد|دفع\s*(?:ال)?[اإ]لكترون|باي\s*بال|visa|paypal/i, 'الدفع بالبطاقة أو الفيزا', 'الدفع عند الاستلام أو تحويلٌ يؤكّده صاحب العمل من لوحة الإدارة'],
+    [/وات?س|واتس\s*[اآ]ب|whats/i, 'الربط بواتساب', 'محادثةٌ أو نموذجٌ على رابط التطبيق، وزرٌّ يفتح محادثة واتساب عاديّة'],
+    [/رسائل\s*(?:نصّ?يّ?ة|sms)|\bsms\b/i, 'إرسال الرسائل النصّيّة', 'تنبيهٌ داخل التطبيق'],
+    [/(?:متجر|ستور)\s*(?:التطبيقات|جوجل|آبل|ابل)|جوجل\s*بلاي|[اآ]ب\s*ستور|app\s*store|google\s*play/i, 'النشر في متجر التطبيقات', 'تطبيق ويب يعمل على الهاتف برابط'],
+];
+const remindDiv = (h) => {
+    const said = h.filter((t) => t.role === 'user').map((t) => t.text).join(' '), last = [...h].reverse().find((t) => t.role === 'user');
+    const hit = NOT_YET.filter(([re]) => re.test(said));
+    return '[تذكير: سؤالٌ واحدٌ فقط في الردّ.]\n' + hit.map(([re, what, alt]) => `[مهمّ: طلب المستخدم «${what}» وهو غير متاح. ${last && re.test(last.text) ? `ابدأ ردّك حتماً بإخباره أنّه غير متاحٍ حاليّاً، واقترح: ${alt}.` : ''} ولا تكتبه في الوصف أبداً؛ اكتب بدلاً منه: ${alt}.]\n`).join('');
+};
 const promptSysDiv = (d) => `أنت كاتبُ مواصفاتٍ خبير لمحرّك PalNovaa، في قسم «${d.name}»: ${d.what}. أمامك محادثةٌ صوتيّة بين «الوكيل الفنّيّ» والمستخدم حول ما يريد بناءه. اكتب الوصف النهائيّ الذي سيُرسَل للمحرّك.
 ${CAN_DIV(d)}
 ${PROMPT_RULES_DIV}
@@ -152,7 +162,7 @@ async function turn({ history, name, finalize, fallback, acked, data, div }) {
     if (!h.some((t) => t.role === 'user')) return { say: greeting(name, div), done: false, prompt: '', brain: 'static' };
     const lastUser = [...h].reverse().find((t) => t.role === 'user');
     if (lastUser && END_RE.test(lastUser.text)) finalize = true;
-    const user = transcriptText(h, name, (data ? data + '\n\n' : '') + (div ? REMIND_DIV : '') + (finalize
+    const user = transcriptText(h, name, (data ? data + '\n\n' : '') + (div ? remindDiv(h) : '') + (finalize
         ? '[المستخدم طلب الإنهاء الآن: أخرِج done=true مع أفضل وصفٍ ممكن ممّا قيل، حتى لو كانت التفاصيل قليلة.]'
         : (acked ? '[قلتَ للتوّ تمهيداً قصيراً يؤكّد أنّك سمعته — فلا تكرّر التأكيد ولا المديح ولا إعادة كلامه؛ ادخل مباشرةً في السؤال أو الاقتراح التالي]\n' : '') + '[ردُّك التالي — JSON فقط]'));
     const viaHumain = async () => { const r = await humain.complete(SYS, user, { maxTokens: 1400, timeoutMs: 14000, temperature: 0.7, think: false }); return r ? parseReply(r.text) : null; };
@@ -199,7 +209,7 @@ async function writePrompt({ history, name, draft, data, div }) {
     const h = cleanHistory(history);
     const d = stripCjk(draft || '');
     if (!h.some((t) => t.role === 'user')) return { prompt: d, brain: 'draft' };
-    const r = await humain.complete(div ? promptSysDiv(div) : PROMPT_SYS, transcriptText(h, name, (data ? data + '\n\n' : '') + (div ? REMIND_DIV : '') + `[مسوّدةٌ أوّليّة — حسّنها وأكملها ممّا في المحادثة]\n${d}\n\n[الوصف النهائيّ]`), { maxTokens: 1600, timeoutMs: 16000, temperature: 0.4, think: false });
+    const r = await humain.complete(div ? promptSysDiv(div) : PROMPT_SYS, transcriptText(h, name, (data ? data + '\n\n' : '') + (div ? remindDiv(h) : '') + `[مسوّدةٌ أوّليّة — حسّنها وأكملها ممّا في المحادثة]\n${d}\n\n[الوصف النهائيّ]`), { maxTokens: 1600, timeoutMs: 16000, temperature: 0.4, think: false });
     const t = r ? String(r.text || '').replace(/```[\s\S]*?```/g, '').trim() : '';
     if (!t || t.length < 60 || CJK.test(t) || /^\s*\{/.test(t)) return { prompt: d, brain: 'draft' };
     return { prompt: t.slice(0, 2400), brain: 'humain' };
