@@ -135,7 +135,7 @@ function App() {
         window.addEventListener('offline', handleOffline);
 
         const isCustomInvitePath = window.location.pathname === '/walid-sheikha';
-        const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp') || ['/', '/mainpage', '/login'].includes(window.location.pathname.replace(/\/+$/, '') || '/');
+        const isGeoportalPath = window.location.pathname.startsWith('/geoportal') || window.location.pathname.startsWith('/topologyapp') || ['/', '/mainpage', '/login', '/support'].includes(window.location.pathname.replace(/\/+$/, '') || '/');
         const delay = (isCustomInvitePath || isGeoportalPath) ? 0 : 3000;
 
         // صفحة المحرّك: لا نُخفي الشاشة الافتتاحيّة قبل أن تصل المشاريع والبيانات المحفوظة

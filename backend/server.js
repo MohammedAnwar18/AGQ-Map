@@ -113,6 +113,7 @@ app.use('/api/engine', require('./routes/engine'));
 app.use('/api/founder', require('./routes/founder'));   // صفحة المؤسِّس ومدوّنتها — /founder
 app.use('/api/pnc', require('./routes/community'));   // PalNovaa Community — /palnovaa-community
 app.use('/api/appauth', require('./routes/appauth'));   // PalNovaa Auth لتطبيقات المحرّك
+app.use('/api/support', require('./routes/support'));   // رسائلُ مركز الدعم إلى بريد PalNovaa
 app.use('/api/appai', require('./routes/appai'));   // عقلُ الوكلاء داخل التطبيقات (بسقوف)
 app.use('/api/appdb', require('./routes/appdb'));   // قاعدة بيانات التطبيقات الكاملة (صفحات + إدارة)
 app.use('/api/data', require('./routes/data'));   // PalNovaa Data Engine — مكتبة البيانات المركزيّة

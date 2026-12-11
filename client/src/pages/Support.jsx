@@ -1,109 +1,177 @@
-import React from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import './LegalPages.css'; 
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import useEngineBranding from '../hooks/useEngineBranding';
+import PlatformBar, { CONTACT, CopyEmail, Wordmark } from './platform/PlatformBar';
+import './platform/platform.css';
+import './Support.css';
 
-const Support = () => {
-    const location = useLocation();
-    const navigate = useNavigate();
-    const queryParams = new URLSearchParams(location.search);
-    const os = queryParams.get('os') || 'android'; 
+/* مركزُ الدعم: بحثٌ في الأجوبة، ثمّ رسالةٌ تصل إلى بريد PalNovaa (backend/routes/support.js). */
+const TOPICS = [
+  { id: 'account', t: 'الحساب والدخول', qa: [
+    ['نسيتُ كلمة المرور', <>افتح <Link to="/login">صفحة الدخول</Link> واضغط «نسيت كلمة المرور؟»، ثمّ اكتب بريدك. يصلك رمزٌ تضع به كلمةً جديدة.</>, 'نسيت كلمة السر استعادة رمز باسورد'],
+    ['لم يصلني رمز التحقّق', 'ابحث في مجلّد الرسائل غير المرغوبة، وتأكّد أنّ البريد مكتوبٌ كما سجّلت به. إن لم تجده فاطلب رمزاً جديداً، أو راسلنا من البريد نفسه.', 'كود ايميل لم يصل otp'],
+    ['كيف أنشئ حساباً؟', <>من <Link to="/login" state={{ mode: 'register' }}>صفحة التسجيل</Link>، بحساب Google أو ببريدك وكلمة مرور. حسابٌ واحد يكفي لكلّ أقسام المنصّة.</>, 'تسجيل جوجل جديد'],
+  ] },
+  { id: 'build', t: 'البناء والتعديل', qa: [
+    ['كيف أبدأ أوّل مشروع؟', <>اختر قسماً من <Link to="/">صفحة المنصّة</Link> واكتب فكرتك بكلامك العاديّ. يسألك الوكيل عمّا يلزم، ثمّ يبني ويراجع عمله.</>, 'البداية اول تطبيق'],
+    ['كيف أحصل على نتيجةٍ أدقّ؟', 'اذكر من سيستعمل التطبيق، وما الذي يفعله فيه، وما البيانات التي يحفظها. وأرفق شعارك وبياناتك الحقيقيّة إن وُجدت، فالوكيل لا يخترعها.', 'افضل جودة وصف برومبت'],
+    ['توقّف البناء أو فشل', 'أعد المحاولة؛ البناء الذي يفشل لا يُخصم من رصيدك. وإن أغلقت الصفحة أثناء البناء فقد يكمل على خوادمنا وتجده عند عودتك. إن تكرّر الفشل فأرسل لنا رابط المشروع.', 'خطأ عالق بطيء لا يعمل'],
+    ['لم يعجبني التعديل الأخير', 'افتح «النُّسَخ والتراجع» أعلى مساحة العمل، واختر النسخة التي تريد الرجوع إليها.', 'رجوع نسخة سابقة استعادة تراجع'],
+    ['ما الملفّات التي أستطيع إرفاقها؟', 'في قسم Geospatial: ملفّاتٌ مكانيّة مثل GeoJSON وShapefile وGeoTIFF. وفي بقيّة الأقسام: جداول CSV.', 'رفع ملف بيانات شيب فايل اكسل'],
+  ] },
+  { id: 'publish', t: 'النشر والملكيّة', qa: [
+    ['أين يُنشر تطبيقي؟', 'على رابطٍ خاصٍّ به تحت palnovaa.com، ويعمل فور انتهاء البناء الأوّل. شاركه مع من تريد.', 'رابط لينك مشاركة استضافة'],
+    ['هل أستطيع استعمال اسم نطاقٍ خاصّ بي؟', 'نعم. افتح مشروعك واضغط «دومين» أعلى مساحة العمل.', 'دومين domain نطاق'],
+    ['هل الكود ملكي؟', <>نعم، التطبيقات التي تبنيها ملكُك بحسب <Link to="/terms">شروط الخدمة</Link>. تستطيع تنزيل ملفّاتها أو إرسالها إلى حسابك في GitHub.</>, 'تنزيل تحميل github كود'],
+    ['هل يوجد برنامجٌ للحاسوب؟', <>نعم، لنظام ويندوز 10 و11. <a href="/api/engine/desktop/download">نزّل PalNovaa Engine</a>.</>, 'ويندوز تطبيق سطح المكتب تحميل'],
+  ] },
+  { id: 'billing', t: 'الرصيد والدفع', qa: [
+    ['ما الفرق بين المشروع والتعديل؟', 'المشروع بناءُ تطبيقٍ جديد من الصفر. والتعديل أيُّ طلبٍ على تطبيقٍ بنيته.', 'رصيد'],
+    ['كيف أدفع؟', <>من <Link to="/palnovaa-engine/pricing">صفحة الأسعار</Link>، عبر iBuraq أو Reflect. ادفع المبلغ ثمّ أرسل الطلب بالرقم الذي دفعت منه.</>, 'تحويل بنك سعر شراء'],
+    ['دفعتُ ولم يُضَف رصيدي', 'تأكّد أنّ رقم الهاتف في الطلب هو الذي دفعت منه فعلاً. إن بقي الأمر فأرسل لنا بريد حسابك، ورقم الهاتف، وتاريخ الدفع.', 'لم يصل رصيد مشكلة دفع'],
+    ['هل ينتهي رصيدي؟', 'لا. تستعمله متى شئت، ولا اشتراك شهريّ عليك.', 'مدة انتهاء صلاحية شهري'],
+    ['كيف أستردّ ما دفعت؟', <>اطلبه خلال 14 يوماً من أوّل دفعة. التفاصيل في <Link to="/refund">سياسة الاسترداد</Link>.</>, 'استرجاع فلوس ارجاع'],
+  ] },
+];
+// يتجاهل التشكيل واختلاف الهمزات والتاء المربوطة
+const norm = (s) => String(s).toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[؟?!.،,«»"]/g, ' ').trim();
+const plain = (n) => (n == null || typeof n === 'boolean' ? '' : typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(plain).join(' ') : plain(n.props?.children));
 
-    const isIOS = os === 'ios';
-
-    return (
-        <div style={{
-            minHeight: '100vh',
-            background: 'var(--bg-primary, #0f172a)',
-            color: 'white',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            padding: '20px',
-            fontFamily: 'inherit'
-        }}>
-            <div style={{ width: '100%', maxWidth: '500px', position: 'relative' }}>
-                <button 
-                    onClick={() => navigate('/')}
-                    style={{
-                        fontFamily: 'inherit',
-                        position: 'absolute', top: '10px', left: '0',
-                        background: 'rgba(255,255,255,0.1)', border: 'none', color: 'white',
-                        padding: '8px 15px', borderRadius: '20px', cursor: 'pointer',
-                        display: 'flex', alignItems: 'center', gap: '5px'
-                    }}
-                >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-                    العودة للخريطة
-                </button>
-                
-                <div style={{ textAlign: 'center', marginTop: '60px' }}>
-                    <div style={{ marginBottom: '15px', display: 'flex', justifyContent: 'center' }}>
-                        {isIOS ? (
-                            <svg viewBox="0 0 24 24" width="60" height="60" fill="currentColor"><path d="M16.96,18.06c-0.78,1.14-1.61,2.27-2.85,2.3c-1.21,0.03-1.62-0.71-2.99-0.71c-1.37,0-1.81,0.68-2.95,0.71 c-1.2,0-1.95-1.04-2.73-2.18c-1.61-2.32-2.84-6.55-1.19-9.42c0.82-1.42,2.26-2.33,3.84-2.36c1.17-0.03,2.27,0.78,2.99,0.78 c0.72,0,2.05-1,3.46-0.85c1.47,0.06,2.8,0.71,3.54,1.82c-3.08,1.86-2.58,6.23,0.5,7.41C18.17,16.48,17.6,17.33,16.96,18.06z M14.61,4.64c0.63-0.76,1.06-1.83,0.94-2.89c-0.93,0.04-2.04,0.62-2.69,1.41C12.3,3.85,11.8,4.96,11.96,5.99 C12.98,6.07,14.03,5.43,14.61,4.64z" /></svg>
-                        ) : (
-                            <svg viewBox="0 0 24 24" width="60" height="60" fill="currentColor" style={{ color: '#3ddc84' }}><path d="M17.6,9.48l1.84-3.18c0.16-0.31,0.04-0.69-0.26-0.85c-0.29-0.15-0.65-0.06-0.83,0.22l-1.88,3.24 c-2.86-1.21-6.08-1.21-8.94,0L5.65,5.67C5.46,5.4,5.1,5.31,4.82,5.46C4.52,5.62,4.4,6,4.56,6.3l1.84,3.18 C2.69,11.56,0,16.2,0,21.5h24C24,16.2,21.31,11.56,17.6,9.48z M6.42,17.43c-0.65,0-1.18-0.53-1.18-1.18 c0-0.65,0.53-1.18,1.18-1.18s1.18,0.53,1.18,1.18C7.59,16.9,7.06,17.43,6.42,17.43z M17.58,17.43c-0.65,0-1.18-0.53-1.18-1.18 c0-0.65,0.53-1.18,1.18-1.18s1.18,0.53,1.18,1.18C18.76,16.9,18.23,17.43,17.58,17.43z" /></svg>
-                        )}
-                    </div>
-                    <h1 style={{ fontSize: '1.8rem', marginBottom: '5px', fontWeight: 'bold' }}>دعم {isIOS ? 'آيفون (iOS)' : 'أندرويد (Android)'}</h1>
-                    <p style={{ color: '#94a3b8', marginBottom: '40px' }}>خطوات تفعيل الموقع لتعمل الخريطة بشكل صحيح</p>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                    {isIOS ? (
-                        <>
-                            <StepCard number="1" title="افتح الإعدادات" desc="اذهب إلى إعدادات الهاتف الأساسية (Settings)." />
-                            <StepCard number="2" title="الخصوصية والأمن" desc="انزل لأسفل واضغط على خيار (Privacy & Security)." />
-                            <StepCard number="3" title="خدمات الموقع" desc="اضغط على (Location Services) وتأكد من تفعيلها." />
-                            <StepCard number="4" title="سفاري / المتصفح" desc="في نفس القائمة، ابحث عن المتصفح وحدد الخيار (أثناء استخدام التطبيق)." />
-                        </>
-                    ) : (
-                        <>
-                            <StepCard number="1" title="افتح الإعدادات" desc="اذهب إلى تطبيق الإعدادات (Settings) في هاتفك." />
-                            <StepCard number="2" title="الموقع" desc="ابحث عن خيار (الموقع) أو (Location) واضغط عليه للتفعيل." />
-                            <StepCard number="3" title="المتصفح (Chrome)" desc="افتح المتصفح، اضغط على النقاط الثلاث ثم الإعدادات > إعدادات المواقع." />
-                            <StepCard number="4" title="السماح للموقع" desc="ابحث عن PalNovaa في القائمة واضغط على خيار (سماح)." />
-                        </>
-                    )}
-                </div>
-
-                <div style={{ marginTop: '50px', display: 'flex', justifyContent: 'center' }}>
-                    <button 
-                        onClick={() => window.location.href = '/'}
-                        style={{
-                            fontFamily: 'inherit',
-                            background: '#fbab15', color: 'black', border: 'none',
-                            padding: '15px 30px', borderRadius: '30px', fontSize: '1.2rem',
-                            fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 4px 15px rgba(251, 171, 21, 0.4)'
-                        }}
-                    >
-                        جاهز؟ دعنا نعود للخريطة
-                    </button>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const StepCard = ({ number, title, desc }) => (
-    <div style={{
-        background: '#1e293b', border: '1px solid #334155',
-        borderRadius: '16px', padding: '20px', display: 'flex',
-        alignItems: 'center', gap: '15px'
-    }}>
-        <div style={{
-            background: 'var(--bg-primary, #0f172a)', width: '50px', height: '50px',
-            borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '1.5rem', fontWeight: 'bold', color: '#fbab15', flexShrink: 0, border: '2px solid #334155'
-        }}>
-            {number}
-        </div>
-        <div>
-            <h3 style={{ margin: '0 0 5px 0', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {title}
-            </h3>
-            <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.9rem', lineHeight: '1.5' }}>{desc}</p>
-        </div>
+function Faq({ id, q, a, open, onFlip }) {
+  return (
+    <div className={`sp-q ${open ? 'on' : ''}`}>
+      <h3><button type="button" aria-expanded={open} aria-controls={id} onClick={onFlip}><span>{q}</span><i aria-hidden="true" /></button></h3>
+      <div className="sp-a" id={id}><div><p>{a}</p></div></div>
     </div>
-);
+  );
+}
 
-export default Support;
+function ContactForm() {
+  const { user } = useAuth();
+  const [f, setF] = useState({ name: '', email: '', topic: 'build', link: '', message: '', website: '' });
+  const [st, setSt] = useState('');            // '' · busy · ok
+  const [err, setErr] = useState(null);
+  const okRef = useRef(null);
+  useEffect(() => { if (user) setF((x) => ({ ...x, name: x.name || user.full_name || '', email: x.email || user.email || '' })); }, [user]);
+  useEffect(() => { if (st === 'ok') okRef.current?.focus(); }, [st]);
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErr(null); };
+  const send = async (e) => {
+    e.preventDefault();
+    if (st === 'busy') return;
+    if (f.message.trim().length < 10) { setErr({ field: 'message', message: 'اكتب تفاصيل أكثر قليلاً لنفهم طلبك.' }); document.getElementById('sp-message')?.focus(); return; }
+    setSt('busy'); setErr(null);
+    try {
+      const r = await fetch('/api/support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) { setErr({ field: d.field, message: d.message || `تعذّر الإرسال. راسلنا على ${CONTACT}` }); setSt(''); return; }
+      setSt('ok');
+    } catch { setErr({ message: 'انقطع الاتصال قبل الإرسال. رسالتك ما زالت هنا، أعد المحاولة.' }); setSt(''); }
+  };
+  if (st === 'ok') {
+    return (
+      <div className="sp-form sp-ok" tabIndex={-1} ref={okRef} role="status">
+        <h3>وصلتنا رسالتك</h3>
+        <p>نردّ عليك على <b dir="ltr">{f.email}</b>.</p>
+        <button type="button" className="sp-again" onClick={() => { setF((x) => ({ ...x, message: '', link: '' })); setSt(''); }}>إرسال رسالةٍ أخرى</button>
+      </div>
+    );
+  }
+  const bad = (k) => (err?.field === k ? { 'aria-invalid': true, 'aria-describedby': 'sp-err' } : {});
+  return (
+    <form className="sp-form" onSubmit={send}>
+      <div className="two">
+        <div><label htmlFor="sp-name">الاسم</label><input id="sp-name" value={f.name} onChange={set('name')} autoComplete="name" maxLength={80} /></div>
+        <div><label htmlFor="sp-email">البريد الإلكترونيّ</label><input id="sp-email" type="email" dir="ltr" required value={f.email} onChange={set('email')} autoComplete="email" maxLength={160} {...bad('email')} /></div>
+      </div>
+      <fieldset>
+        <legend>الموضوع</legend>
+        <div className="seg">
+          {[...TOPICS.map((t) => [t.id, t.t]), ['other', 'استفسار آخر']].map(([id, t]) => (
+            <label key={id} className={f.topic === id ? 'on' : ''}><input type="radio" name="topic" value={id} checked={f.topic === id} onChange={set('topic')} />{t}</label>
+          ))}
+        </div>
+      </fieldset>
+      {(f.topic === 'build' || f.topic === 'publish') && <div><label htmlFor="sp-link">رابط المشروع <small>إن وُجد</small></label><input id="sp-link" dir="ltr" value={f.link} onChange={set('link')} maxLength={200} /></div>}
+      <div><label htmlFor="sp-message">رسالتك</label><textarea id="sp-message" rows={5} required value={f.message} onChange={set('message')} maxLength={4000} placeholder="ماذا كنت تفعل؟ وماذا ظهر لك؟" {...bad('message')} /></div>
+      <input className="hp" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={f.website} onChange={set('website')} />
+      {err && <p className="sp-err" id="sp-err" role="alert">{err.message}</p>}
+      <button type="submit" className="send" disabled={st === 'busy'}>{st === 'busy' ? 'نرسلها…' : 'أرسل الرسالة'}</button>
+    </form>
+  );
+}
+
+export default function Support() {
+  useEngineBranding(true, 'مركز الدعم — PalNovaa');
+  const { hash } = useLocation();
+  const root = useRef(null);
+  const [q, setQ] = useState('');
+  const [topic, setTopic] = useState('account');
+  const [open, setOpen] = useState('account-0');
+  const words = useMemo(() => norm(q).split(/\s+/).filter((w) => w.length > 1), [q]);
+  const hits = useMemo(() => {
+    if (!words.length) return null;
+    const out = [];
+    TOPICS.forEach((t) => t.qa.forEach(([qq, a, k], i) => {
+      const head = norm(qq + ' ' + k), all = head + ' ' + norm(plain(a));
+      const score = words.reduce((s, w) => s + (head.includes(w) ? 2 : all.includes(w) ? 1 : 0), 0);
+      if (score) out.push({ id: `${t.id}-${i}`, q: qq, a, score });
+    }));
+    return out.sort((x, y) => y.score - x.score).slice(0, 6);
+  }, [words]);
+  const toContact = (smooth = true) => root.current?.querySelector('#contact')?.scrollIntoView({ behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
+  useEffect(() => { if (hash === '#contact') { const id = setTimeout(() => toContact(), 60); return () => clearTimeout(id); } return undefined; }, [hash]);
+  const cur = TOPICS.find((t) => t.id === topic);
+  const list = hits || cur.qa.map(([qq, a], i) => ({ id: `${cur.id}-${i}`, q: qq, a }));
+  const flip = (id) => setOpen((o) => (o === id ? '' : id));
+  return (
+    <div className="pf sp" dir="rtl" ref={root}>
+      <PlatformBar />
+      <main>
+        <section className="sp-hero">
+          <h1>كيف نساعدك؟</h1>
+          <form role="search" onSubmit={(e) => { e.preventDefault(); if (hits?.[0]) setOpen(hits[0].id); }}>
+            <label className="pf-sr" htmlFor="sp-search">ابحث في الأجوبة</label>
+            <input id="sp-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث: كلمة المرور، الدفع، النشر…" autoComplete="off" />
+            {q && <button type="button" onClick={() => { setQ(''); document.getElementById('sp-search')?.focus(); }}>مسح</button>}
+          </form>
+        </section>
+
+        <section className="sp-body">
+          <nav aria-label="مواضيع الدعم">
+            {TOPICS.map((t) => (
+              <button type="button" key={t.id} className={!hits && topic === t.id ? 'on' : ''} aria-pressed={!hits && topic === t.id}
+                onClick={() => { setQ(''); setTopic(t.id); setOpen(`${t.id}-0`); }}>{t.t}</button>
+            ))}
+          </nav>
+          <div className="sp-list" key={hits ? 'search' : topic} aria-live="polite">
+            {hits && <p className="sp-count">{hits.length ? `نتائج «${q.trim()}»` : `لا جواب جاهزاً عن «${q.trim()}»`}</p>}
+            {list.map((x) => <Faq key={x.id} id={`a-${x.id}`} q={x.q} a={x.a} open={open === x.id} onFlip={() => flip(x.id)} />)}
+            {hits && !hits.length && <button type="button" className="sp-ask" onClick={() => toContact()}>اسألنا مباشرةً</button>}
+          </div>
+        </section>
+
+        <section className="sp-contact" id="contact">
+          <div className="wrap">
+            <div className="say">
+              <h2>لم تجد جوابك؟</h2>
+              <p>اكتب لنا ما حدث، ويصلك الردّ على بريدك.</p>
+              <div className="mail">
+                <span>أو راسلنا مباشرةً</span>
+                <a href={`mailto:${CONTACT}`} dir="ltr">{CONTACT}</a>
+                <CopyEmail />
+              </div>
+            </div>
+            <ContactForm />
+          </div>
+        </section>
+
+        <footer className="sp-foot">
+          <Wordmark />
+          <nav aria-label="روابط"><Link to="/palnovaa-engine/pricing">الأسعار</Link><Link to="/terms">الشروط</Link><Link to="/palnovaa-engine/privacy">الخصوصيّة</Link><Link to="/refund">الاسترداد</Link></nav>
+          <small dir="ltr">© {new Date().getFullYear()} PalNovaa</small>
+        </footer>
+      </main>
+    </div>
+  );
+}

@@ -39,6 +39,15 @@ export function Wordmark() {
   );
 }
 
+/* بريدُ التواصل الرسميّ (نفسُه في backend: PALNOVAA_CONTACT_EMAIL) */
+export const CONTACT = 'palnovaa.contact@gmail.com';
+export function CopyEmail() {
+  const [st, setSt] = useState('');
+  useEffect(() => { if (!st) return undefined; const id = setTimeout(() => setSt(''), 2200); return () => clearTimeout(id); }, [st]);
+  const copy = async () => { try { await navigator.clipboard.writeText(CONTACT); setSt('نُسخ البريد'); } catch { setSt('تعذّر النسخ'); } };
+  return <button type="button" className={`pf-copy ${st ? 'ok' : ''}`} onClick={copy}><span aria-live="polite">{st || 'نسخ البريد'}</span></button>;
+}
+
 /* الشريطُ العلويّ — واحدٌ في الصفحة الرسميّة وصفحات الأقسام */
 export default function PlatformBar({ current = null, onHow = null, right = null }) {
   const nav = useNavigate();
@@ -57,13 +66,14 @@ export default function PlatformBar({ current = null, onHow = null, right = null
   const cur = DIVISIONS.find((d) => d.id === current);
   const Trigger = ({ k, children }) => <button type="button" className={`pf-nav ${open === k ? 'on' : ''}`} aria-expanded={open === k} onClick={() => flip(k)}>{children}</button>;
   return (
-    <header className="pf-bar" ref={ref}>
+    <header className={`pf-bar ${cur ? 'has-cur' : ''}`} ref={ref}>
       <Link to="/" className="pf-home" aria-label="PalNovaa Engine — الصفحة الرئيسيّة"><Wordmark /></Link>
       {cur && <span className="pf-cur" dir="ltr">{cur.en}</span>}
       <nav className="pf-links" aria-label="المنصّة">
         <Trigger k="div">المنصّة</Trigger>
         {onHow && <button type="button" className="pf-nav pf-wide" onClick={() => { setOpen(''); onHow(); }}>الوكيل</button>}
         <Trigger k="price">الأسعار</Trigger>
+        <Trigger k="contact">تواصل</Trigger>
       </nav>
       <div className="pf-end">
         {right || (
@@ -88,6 +98,19 @@ export default function PlatformBar({ current = null, onHow = null, right = null
             </Link>
           ))}
           <Link className="pf-all" to="/palnovaa-engine/pricing" style={{ '--i': 3 }} onClick={() => setOpen('')}>صفحة الأسعار وطرق الدفع</Link>
+        </div>
+      )}
+      {open === 'contact' && (
+        <div className="pf-drop pf-contact">
+          <div className="pf-mail" style={{ '--i': 0 }}>
+            <span>راسلنا على</span>
+            <a href={`mailto:${CONTACT}`} dir="ltr">{CONTACT}</a>
+            <CopyEmail />
+          </div>
+          <div className="pf-ways">
+            <Link to="/support#contact" style={{ '--i': 1 }} onClick={() => setOpen('')}><b>أرسل رسالة</b><span>نموذجٌ قصير، ويصلك الردّ على بريدك</span></Link>
+            <Link to="/support" style={{ '--i': 2 }} onClick={() => setOpen('')}><b>مركز الدعم</b><span>أجوبةٌ جاهزة عن الحساب والبناء والنشر والدفع</span></Link>
+          </div>
         </div>
       )}
     </header>
