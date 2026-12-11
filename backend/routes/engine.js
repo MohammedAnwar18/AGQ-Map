@@ -148,6 +148,7 @@ const keyForTask = (task) => nextKey(task) || (CLAUDE_TASKS.has(task)
     : (CODE_KEY || CLAUDE_KEY || SERVER_KEY));
 const isTransientErr = (m) => /credit balance|insufficient[_ ](?:quota|funds)|billing/i.test(String(m || '')) || /high demand|overload|unavailable|try again|temporar|503|502|429|rate limit|quota|exhausted|resource_exhausted/i.test(String(m || ''));
 const buildQueue = require('../services/buildQueue');
+const siteMedia = require('../engine-media');   // صورُ الموقع وشعارُه في مرحلة التصميم
 const brandKit = require('../engine-brand');   // «استورد هويّة من موقع»
 const KEY_POOL_INTERNAL = { nextKey, markKeyBusy, keyReady, get code() { return CODE_POOL; }, get claude() { return CLAUDE_POOL; } };
 /* سقف الإخراج لكلّ جولة. هذا أهمّ موفّرٍ للتوكِنز: السقف المنخفض (8192) كان يقطع
@@ -1818,6 +1819,7 @@ function cleanQuestions(raw, max) {
                 const colors = (Array.isArray(o.colors) ? o.colors : []).map((c) => String(c).trim()).filter((c) => HEX.test(c)).slice(0, 4);
                 return { label: clip(o.label, 80), hint: clip(o.hint, 120) || undefined, colors: colors.length >= 2 ? colors : undefined };
             });
+        if (/(?:من يختار|من أين|مصدر|ستوفّر|لديك|ترفع|جاهز).{0,24}(?:صور|شعار|لوغو)|(?:صور|شعار|لوغو).{0,24}(?:لديك|جاهز|ترفع|مصدر)/.test(text)) continue;   // لها خطوتُها في مرحلة التصميم (MediaAsk)
         if (type !== 'text' && options.length < 2) continue;
         const okIdx = (i) => Number.isInteger(i) && i >= 0 && i < options.length;
         let rec = Array.isArray(q.rec) ? q.rec.filter(okIdx) : (okIdx(q.rec) ? [q.rec] : []);
@@ -2490,8 +2492,10 @@ async function runBuildInner(b, ctx, send) {
     const isPro = !metered || isProAcct(acct);   // الأدمن/المفتاح الخاصّ يُعامَل كـPro
     const dv = divisions.of(b);                   // قسمٌ غير مكانيّ (من الطلب أو من التطبيق نفسه)
     const userPrompt = prompt;                    // نصُّ المستخدم قبل الحقن — للمراجِع
-    const brand = brandKit.validBrand(b.brand);   // هويّةٌ مستوردة من موقع (اختياريّة)
+    const media = siteMedia.valid(b.media, r2Base);   // صورُ الواجهة: المحرّكُ يختار / صورُ المستخدم / بلا صور
+    const brand = brandKit.validBrand(siteMedia.withLogo(b.brand, media));   // هويّةٌ مستوردة من موقع (اختياريّة) + شعارُه
     if (brand) prompt += '\n\n' + brandKit.brandBlock(brand, { editing: !!currentHtml || !!(b.files && Object.keys(b.files || {}).length) });
+    prompt += siteMedia.block(media);
     /* عقدُ التصميم حتميٌّ ورخيص ⇒ يُحسَب مرّةً هنا. التصميمُ المرجعيّ المرفق يُلغيه. */
     const early = !currentHtml && !validDesign(b.design) ? (() => { try { const c = designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); return dv ? divisions.contract(c) : c; } catch { return null; } })() : null;
     /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
@@ -2579,6 +2583,8 @@ async function runBuildInner(b, ctx, send) {
             if (!refDesign) contract = early;
             /* منتجٌ كامل (صفحات/حسابات/إدارة): الوصفُ يحلّ محلّ المخطّط الموجز */
             const wantProduct = b.expanded === true && (b.product === true || (b.product !== false && product.isProduct(userPrompt)));
+            const mm = media && media.mode, sitey = wantProduct || (mm && dv && ['web', 'education'].includes(b.division));
+            const wantPics = sitey && !refDesign && mm !== 'none' && (mm !== 'own' || (media.fill && media.images.length < 6));
             const [plan, d, bpr, pics] = await Promise.all([
                 complex && !wantProduct ? silentPlan(KEY_FAST, prompt, dv && divisions.planner(dv)) : Promise.resolve(null),
                 contract ? Promise.resolve(null) : designBrief(KEY_FAST, prompt),
@@ -2587,11 +2593,11 @@ async function runBuildInner(b, ctx, send) {
                     if (sr) { try { const o = await quickComplete(sr, sys, usr, 7000); if (o && o.trim()) return o; } catch (e) { const c = router_.classify(e); if (c) markKeyBusy(sr, c.ms); } }
                     return quickComplete(keyForTask('code') || KEY_FAST, sys, usr, 7000);
                 }, dv ? userPrompt + divisions.hint(dv) : userPrompt, geoC && geoC.text.split('[قواعد الخريطة')[0], b.decisions).catch((e) => { console.warn('engine: blueprint', e.message); return null; }) : Promise.resolve(null),
-                wantProduct && !refDesign ? assets.find(userPrompt, (sys, usr) => quickComplete(KEY_FAST, sys, usr, 200)).catch(() => null) : Promise.resolve(null),
+                wantPics ? assets.find(userPrompt, (sys, usr) => quickComplete(KEY_FAST, sys, usr, 200)).catch(() => null) : Promise.resolve(null),
             ]);
             bp = bpr;
             if (bp && dv) bp.navigation = false;
-            if (pics && bp) { prompt += assets.textOf(pics); send({ type: 'think', text: `صورٌ مرخّصة تناسب الموضوع: ${pics.length}` }); }
+            if (pics && (bp || mm)) { prompt += assets.textOf(pics); send({ type: 'think', text: `صورٌ مرخّصة تناسب الموضوع: ${pics.length}` }); }
             if (wantProduct && !bp) await insight.record({ kind: 'gate', ok: false, ident, model: MODEL_NAME, expanded: true, message: 'لا وصفَ تطبيق (blueprint null)' }).catch(() => {});
             if (bp && geoC) bp.manifest.geo = geoContract.cleanGeo(geoC.geo);
             if (bp) { prompt += product.promptOf(bp); send({ type: 'think', text: `الموقع: ${bp.manifest.pages.map((p) => p.title).join(' · ')}\nالإدارة: ${bp.manifest.collections.map((c) => c.label).join(' · ')}` }); }
@@ -2705,10 +2711,15 @@ async function runBuildInner(b, ctx, send) {
         /* ②½ بوّابةُ القبول: الكودُ يُفحص ضدّ عقده (صفحات، موجِّه، خريطة، نطاق، بيانات مخترعة)، والمخالفُ
            يُصلَح بجولةٍ مركّزة (≤2). لا تُقبل جولةٌ لم تُنقص المخالفات، فلا تُفسد تطبيقاً سليماً. */
         const gateMan = out.html ? newMan || appKit.extractManifest((out.files && out.files['index.html']) || out.html) : null;
-        if (gateMan && !(out.mode === 'files-noop')) {
+        if (out.html && media && media.images.length) {
+            out.html = siteMedia.fixUrls(out.html, media, r2Base);
+            for (const f of Object.keys(out.files || {})) if (typeof out.files[f] === 'string') out.files[f] = siteMedia.fixUrls(out.files[f], media, r2Base);
+        }
+        const inspect = (files) => [...acceptGate.inspect(files, gateMan), ...siteMedia.missing(files, media)];
+        if (out.html && (gateMan || (media && media.images.length)) && !(out.mode === 'files-noop')) {
             const filesOf = (o) => (o.files && typeof o.files === 'object' ? o.files : { 'index.html': o.html });
             const limit = (ctx.reqStart || tStart) + (ctx.reqStart ? 300000 : 720000);
-            let bad = acceptGate.inspect(filesOf(out), gateMan); const first = bad.map((x) => x.code);
+            let bad = inspect(filesOf(out)); const first = bad.map((x) => x.code);
             for (let round = 0; bad.length && round < 2 && Date.now() < limit - 110000 && router_.allow(0.85); round++) {
                 send({ type: 'think', text: `فحص القبول: ${bad.length} ملاحظة — أصلحها قبل التسليم` });
                 try {
@@ -2717,7 +2728,7 @@ async function runBuildInner(b, ctx, send) {
                     for (const k of Object.keys(r.usage || {})) usage[k] = (usage[k] || 0) + r.usage[k];
                     const fx = settle(multi ? (applyMultiFileEdits(r.text, base, prompt) || parseMultiFile(r.text, prompt)) : applyEdits(r.text, out.html, prompt));
                     if (!fx || !fx.html || fx.html.length < out.html.length * 0.35) break;
-                    const left = acceptGate.inspect(filesOf(fx), gateMan), w = (l) => l.reduce((s, x) => s + (x.code === 'syntax' ? 20 : ['router', 'pages', 'map'].includes(x.code) ? 5 : 1), 0);
+                    const left = inspect(filesOf(fx)), w = (l) => l.reduce((s, x) => s + (x.code === 'syntax' ? 20 : ['router', 'pages', 'map'].includes(x.code) ? 5 : 1), 0);
                     if (w(left) >= w(bad)) break;
                     if (fx.files) out.files = fx.files; out.html = fx.html; bad = left;
                 } catch (e) { console.warn('engine: gate', e.message); break; }
@@ -2941,6 +2952,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             files: b.files && typeof b.files === 'object' && !Array.isArray(b.files) ? b.files : undefined,
             design: b.design || undefined, slug: typeof b.slug === 'string' ? b.slug.slice(0, 40) : undefined,
             brand: brandKit.validBrand(b.brand) ? b.brand : undefined,
+            media: siteMedia.valid(b.media, r2Base) || undefined,
             decisions: cleanDecisions(b.decisions) || undefined,
             agentPlan: cleanAgentPlan(b.agentPlan) || undefined,
             product: typeof b.product === 'boolean' ? b.product : undefined,
@@ -3014,7 +3026,7 @@ router.post('/generate', optionalAuth, async (req, res) => {
     let prompt = (b.prompt || '').toString().trim().slice(0, 4000);
     const currentHtml = typeof b.currentHtml === 'string' ? b.currentHtml.slice(0, 160000) : '';
     if (!prompt) return res.status(400).json({ ok: false, reason: 'empty prompt' });
-    { const br = brandKit.validBrand(b.brand); if (br) prompt += '\n\n' + brandKit.brandBlock(br, { editing: !!currentHtml }); }
+    { const md = siteMedia.valid(b.media, r2Base), br = brandKit.validBrand(siteMedia.withLogo(b.brand, md)); if (br) prompt += '\n\n' + brandKit.brandBlock(br, { editing: !!currentHtml }); prompt += siteMedia.block(md); }
 
     // المفاتيح من الخادم حصراً — لا يُقبل أيّ مفتاحٍ من المتصفّح.
     let KEY = USE_OAI ? (OAI_KEY || SERVER_KEY) : keyForTask('code');          // التصميم وكتابة الكود (قد يتبدّل عند الازدحام)
@@ -3679,6 +3691,23 @@ router.post('/brand/logo', optionalAuth, async (req, res) => {
     } catch (e) {
         return res.json({ ok: false, code: e.code || 'error', reason: String(e.message || 'تعذّر رفع الشعار').slice(0, 200) });
     }
+});
+
+/* POST /api/engine/media/upload { data, about? } — صورةٌ لواجهة الموقع في مرحلة التصميم ← رابطٌ ثابت + وصفُ ما تُظهره */
+router.post('/media/upload', optionalAuth, async (req, res) => {
+    try {
+        if (!ownerOf(req)) return res.status(401).json({ ok: false, reason: 'سجّل الدخول لرفع الصور' });
+        if (!R2_ON || !r2Base) return res.json({ ok: false, reason: 'رفعُ الصور غير متاحٍ الآن' });
+        if (!mapAgentOk('media:' + identOf(req), 60)) return res.status(429).json({ ok: false, reason: 'رفعتَ صوراً كثيرة، انتظر قليلاً' });
+        const p = await siteMedia.prepare(req.body && req.body.data).catch(() => null);
+        if (!p) return res.json({ ok: false, reason: 'تعذّرت قراءة الصورة' });
+        const seen = eye.judge({ shot: p.thumb, prompt: 'الموقع: ' + clip(req.body?.about, 500), route: routeFor('look'), postJSON, spend: router_.spend, system: siteMedia.DESCRIBE });
+        const [, look] = await Promise.all([
+            r2Client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: p.key, Body: p.buf, ContentType: 'image/webp', CacheControl: 'public, max-age=31536000, immutable' })),
+            Promise.race([seen, new Promise((ok) => setTimeout(() => ok([]), 12000))]),
+        ]);
+        return res.json({ ok: true, url: `${r2Base}/${p.key}`, w: p.w, h: p.h, alt: look[0] ? clip(look[0].what, 120) : '' });
+    } catch (e) { console.warn('engine: media', String(e.message || e).slice(0, 160)); return res.json({ ok: false, reason: 'تعذّر رفع الصورة، أعد المحاولة' }); }
 });
 
 router.post('/hdx/attach', optionalAuth, async (req, res) => {

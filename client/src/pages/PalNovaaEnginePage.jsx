@@ -23,6 +23,7 @@ import {
 import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
+import MediaAsk from './engine/MediaAsk';
 import DeviceStage from './engine/DeviceStage';
 import { runProbe, PROBE_PROMPT } from './engine/acceptance';
 import { VoiceTab, VoicePanel } from './engine/VoiceAgent';
@@ -912,7 +913,7 @@ export default function PalNovaaEnginePage({ division = null }) {
     /* الوكيل مرحلتان: (١) الفهم والمضمون — يفهم الطلب بالمعنى ويختار البيانات ثمّ يسأل عن المضمون،
        (٢) التصميم — تخطيطٌ وطابعٌ وخريطةٌ وعرضُ بيانات، قبل كتابة سطر كود. أيُّ فشلٍ ⇒ بناءٌ مباشر كما كان */
     let decisions = [];
-    let agentPlan = null, isProductApp;
+    let agentPlan = null, isProductApp, media;
     if (!isEdit) adminCred.current = null;
     const isHealMsg = rawText === PROBE_PROMPT || /^التطبيق يُصدر خطأ JavaScript/.test(rawText);
     // التعديلُ يتبع قسمَ التطبيق نفسه، والبناءُ الجديد قسمَ الصفحة
@@ -944,6 +945,19 @@ export default function PalNovaaEnginePage({ division = null }) {
           'التصميم', 'أجهّز خيارات التصميم…');
         if (p2.abort) { setBusy(false); return; }
         decisions = [...decisions, ...p2.dec];
+        /* صورُ الموقع وشعارُه: المحرّكُ يختارها أو يعطيها صاحبُه — تدخل البناءَ الأوّل نفسَه */
+        const mId = `m${bId}`;
+        setMessages((m) => [...m, { id: mId, role: 'ai', kind: 'ask', state: 'media', head: 'الصور والشعار', about: rawText.trim(), site: isProductApp === true || ['web', 'education'].includes(divNow(false)),
+          last: !(isProductApp && user && !adminRef.current && !decisions.some((x) => /بلا تسجيل دخول|بدون تسجيل/.test(x.a || ''))) }]);
+        const md = await new Promise((ok) => { askWait.current[mId] = ok; });
+        delete askWait.current[mId];
+        if (md === '__abort') { setBusy(false); return; }
+        media = md || undefined;
+        const nImg = md?.images?.length || 0;
+        const mTxt = md?.mode === 'own' ? [md.logo && 'شعاري', nImg && `صوري (${nImg})`, md.fill && 'وما نقص يُكمله المحرّك'].filter(Boolean).join('، ') : md?.mode === 'none' ? 'بلا صور' : 'المحرّك يختارها';
+        const mDec = [{ q: 'صور الموقع وشعاره', a: mTxt }];
+        decisions = [...decisions, ...mDec];
+        setMessages((m) => m.map((x) => (x.id === mId ? { ...x, state: 'done', decisions: mDec } : x)));
       }
       // موقعٌ بحساباتٍ وإدارة ⇒ نسأل عن حساب المدير (يُعيَّن بعد الحفظ، ولا يصل النموذج)
       if (isProductApp && user && !adminRef.current && !decisions.some((x) => /بلا تسجيل دخول|بدون تسجيل/.test(x.a || ''))) {
@@ -967,7 +981,7 @@ export default function PalNovaaEnginePage({ division = null }) {
 
     // الوضع الموسّع: مشروعٌ جديد إن فُعّل، أو تعديلُ مشروعٍ موسّعٍ قائم (نرسل ملفّاته)
     const useExpanded = expanded || (isEdit && !!files);
-    const body = { prompt: rawText === PROBE_PROMPT ? rawText : withContext(rawText), probe: probeIssues, currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined, product: isProductApp, division: divNow(isEdit) };
+    const body = { prompt: rawText === PROBE_PROMPT ? rawText : withContext(rawText), probe: probeIssues, currentHtml: isEdit ? html : '', datasets: datasets.map((x) => x.slug), origin: window.location.origin, expanded: useExpanded, files: (isEdit && files) ? files : undefined, brand: (!isEdit && brand) ? brand : undefined, media: (!isEdit && media) ? media : undefined, decisions: decisions && decisions.length ? decisions : undefined, agentPlan: agentPlan || undefined, product: isProductApp, division: divNow(isEdit) };
     // الوقتُ المتوقّع — من وسيط بناءاتٍ حقيقيّة مشابهة (لا يؤخّر البناء: يُجلب بالتوازي)
     jget(`/engine/eta?edit=${isEdit ? 1 : 0}&expanded=${useExpanded ? 1 : 0}`)
       .then((d) => { if (d?.ok && d.ms) setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, eta: { ms: d.ms, chars: d.chars, samples: d.samples } } : x))); })
@@ -2462,13 +2476,14 @@ export default function PalNovaaEnginePage({ division = null }) {
                       <div className="body">
                         {m.state === 'loading' && <AgentLoading text={m.loadText} />}
                         {m.state === 'admin' && <AdminAsk onDone={(c) => askWait.current[m.id]?.(c)} />}
+                        {m.state === 'media' && <MediaAsk site={m.site} about={m.about} last={m.last} brandLogo={brand?.useLogo !== false ? brand?.logo?.url : undefined} onDone={(x) => askWait.current[m.id]?.(x)} />}
                         {m.state === 'asking' && (
                           <AgentAsk understood={m.understood} questions={m.questions || []} head={m.head || 'قبل أن أبدأ'}
-                            finishLabel={html ? 'نفّذ التعديل' : 'ابدأ البناء'} nextLabel={m.id.startsWith('q') && !html ? 'التالي: التصميم' : undefined}
+                            finishLabel={html ? 'نفّذ التعديل' : 'ابدأ البناء'} nextLabel={html ? undefined : m.id.startsWith('q') ? 'التالي: التصميم' : m.id.startsWith('d') ? 'التالي: الصور والشعار' : undefined}
                             onDone={(dec) => askWait.current[m.id]?.(dec)}
                             onCancel={() => askWait.current[m.id]?.(null)} />
                         )}
-                        {m.state === 'done' && <AgentSummary decisions={m.decisions} understood={m.understood} label={m.head === 'التصميم' ? 'اختيارات التصميم' : 'اختياراتك'} />}
+                        {m.state === 'done' && <AgentSummary decisions={m.decisions} understood={m.understood} label={m.head === 'التصميم' ? 'اختيارات التصميم' : m.head === 'الصور والشعار' ? m.head : 'اختياراتك'} />}
                       </div>
                     </div>
                   );

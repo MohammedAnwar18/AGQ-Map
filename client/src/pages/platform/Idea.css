@@ -1,8 +1,7 @@
 /* رحلةُ الفكرة في صدر الصفحة الرئيسيّة */
 .mp .id-ask{margin:22px 0 26px}
-.mp .id-ask form{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 22px;padding:10px 24px 10px 10px;background:#15181D;border:1px solid #3A4048;border-radius:10px;transition:border-color .2s,box-shadow .2s}
+.mp .id-ask form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 22px;padding:10px 24px 10px 10px;background:#15181D;border:1px solid #3A4048;border-radius:10px;transition:border-color .2s,box-shadow .2s}
 .mp .id-ask form:focus-within{border-color:var(--or);box-shadow:0 0 0 1px var(--or)}
-.mp .id-ask label{font-size:20px;font-weight:600;color:#fff;white-space:nowrap}
 .mp .id-ask textarea{display:block;width:100%;resize:none;border:0;outline:0;background:none;color:#fff;font-size:19px;line-height:1.6;padding:12px 0;scrollbar-width:none}
 .mp .id-ask textarea::placeholder{color:#8B929C}
 .mp .id-ask form.busy textarea{color:var(--tx2)}

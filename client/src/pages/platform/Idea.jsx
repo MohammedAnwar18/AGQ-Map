@@ -162,8 +162,7 @@ export default function Idea({ step, onPhase }) {
     <>
       <div className="id-ask">
         <form className={st === 'wait' ? 'busy' : ''} onSubmit={(e) => { e.preventDefault(); run(); }}>
-          <label htmlFor="id-ta">ما فكرتك؟</label>
-          <textarea id="id-ta" ref={ta} rows={1} maxLength={600} value={idea} disabled={st === 'wait'} placeholder="موقعٌ لمشغل خياطة يحجز فيه الزبون موعد القياس…"
+          <textarea id="id-ta" aria-label="فكرتك" ref={ta} rows={1} maxLength={600} value={idea} disabled={st === 'wait'} placeholder="موقعٌ لمشغل خياطة يحجز فيه الزبون موعد القياس…"
             onChange={(e) => { setIdea(e.target.value); setMsg(''); }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); run(); } }} />
           <button type="submit" className="pf-cta big" disabled={st === 'wait'}>{st === 'wait' ? 'أخطّط…' : 'أرني الخطّة'}</button>
         </form>
