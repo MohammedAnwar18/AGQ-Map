@@ -35,7 +35,7 @@
 .mp .id-plan dt{color:var(--mu)}
 .mp .id-plan dd{color:var(--tx)}
 .mp .id-plan dd[dir=ltr]{text-align:right}
-.mp .id-plan dd>span{display:block}
+.mp .id-plan dd>span{display:block;line-height:1.55}.mp .id-plan dd>span+span{margin-top:7px}
 .mp .id-plan .id-col{display:flex;gap:14px;align-items:center}
 .mp .id-col button{width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 1px #3A4048}
 .mp .id-col button[aria-pressed=true]{box-shadow:0 0 0 3px var(--pn),0 0 0 5px #fff}
