@@ -34,6 +34,8 @@ const Login = () => {
     // واجهةٌ واحدة لكلّ الدخول: هويّةُ المحرّك، والوجهةُ الافتراضيّة المحرّك نفسه
     const stateFrom = location.state?.from || '';
     const fromEngine = true;
+    const [showPw, setShowPw] = useState(false);
+    const wide = typeof window !== 'undefined' && window.matchMedia('(min-width:901px)').matches;   // على الهاتف لا تُفتح لوحةُ المفاتيح قبل أن يرى الصفحة
     const [ideaFlow] = useState(() => (/[?&]idea=1/.test(stateFrom) ? readIdea() : null));   // جاء ليبني فكرةً كتبها قبل الدخول
     const redirectTo = stateFrom || '/palnovaa-engine';   // الرجوع للصفحة المقصودة بعد الدخول
     // عرضُ زرّ Google يتبع الشاشة: مكتبتُه تأخذ رقماً ثابتاً (≤400) فلا تتمدّد بـCSS — على الهاتف يملأ العرض
@@ -404,7 +406,7 @@ const Login = () => {
                                 className="input"
                                 placeholder="email@example.com" dir="ltr"
                                 required
-                                autoFocus
+                                autoFocus={wide}
                             />
                         </div>
                     ) : (
@@ -424,7 +426,7 @@ const Login = () => {
                                     placeholder="000000"
                                     required
                                     maxLength={6}
-                                    autoFocus
+                                    autoFocus={wide}
                                 />
                             </div>
                             <div className="form-group">
@@ -458,7 +460,7 @@ const Login = () => {
                                     className="input"
                                     placeholder={isLogin ? '' : 'username'} dir="ltr" autoComplete="username" autoCapitalize="none"
                                     required
-                                    autoFocus
+                                    autoFocus={wide}
                                 />
                             </div>
 
@@ -491,6 +493,7 @@ const Login = () => {
                                             required
                                         />
                                     </div>
+                                    <div className="lx-two">
                                     <div className="form-group">
                                         <label htmlFor="gender">الجنس</label>
 <select
@@ -551,13 +554,18 @@ const Login = () => {
                                             </div>
                                         )}
                                     </div>
+                                    </div>
                                 </>
                             )}
 
                             <div className="form-group">
-                                <label htmlFor="password">كلمة المرور</label>
+                                <div className="lx-lab">
+                                    <label htmlFor="password">كلمة المرور</label>
+                                    {isLogin && <button type="button" onClick={() => { setIsForgotPassword(true); setError(''); setFormData({ ...formData, email: '' }); }}>نسيت كلمة المرور؟</button>}
+                                </div>
+                                <div className="lx-pw">
 <input
-                                    type="password"
+                                    type={showPw ? 'text' : 'password'}
                                     id="password"
                                     name="password"
                                     value={formData.password}
@@ -566,17 +574,19 @@ const Login = () => {
                                     dir="ltr" autoComplete={isLogin ? 'current-password' : 'new-password'}
                                     required
                                 />
+                                    <button type="button" onClick={() => setShowPw(!showPw)} aria-pressed={showPw} aria-controls="password">{showPw ? 'إخفاء' : 'إظهار'}</button>
+                                </div>
                             </div>
 
                             {!isLogin && !isOtpStep && (
-                                <div className="form-group terms-group" style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginTop: '15px', padding: '0 5px' }}>
+                                <div className="form-group terms-group">
                                     <input
                                         type="checkbox"
                                         id="terms"
                                         checked={termsAccepted}
                                         onChange={(e) => setTermsAccepted(e.target.checked)}
                                         required
-                                        style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: '#F0954F', marginTop: '3px' }}
+                                        
                                     />
                                     <label htmlFor="terms" style={{ color: 'rgba(255,255,255,0.9)', fontSize: '0.9rem', cursor: 'pointer', lineHeight: '1.4' }}>
                                         أوافق على <Link to="/terms" state={{ mode: 'register' }} style={{ color: '#F0954F', fontWeight: 'bold', textDecoration: 'none' }}>شروط الخدمة</Link> و <Link to="/privacy" state={{ mode: 'register' }} style={{ color: '#F0954F', fontWeight: 'bold', textDecoration: 'none' }}>سياسة الخصوصية</Link> لنظام بالنوفا.
@@ -602,7 +612,7 @@ const Login = () => {
                                 placeholder="000000"
                                 required
                                 maxLength={6}
-                                autoFocus
+                                autoFocus={wide}
                             />
                         </div>
                     )}
@@ -696,7 +706,7 @@ const Login = () => {
                 </p>
             ) : (
                 <>
-                    <p>
+                    <p className="lx-swap">
                         {isLogin ? 'ليس لديك حساب؟' : 'لديك حساب بالفعل؟'}
                         <button
                             className="toggle-btn"
@@ -705,21 +715,6 @@ const Login = () => {
                             {isLogin ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}
                         </button>
                     </p>
-                    {isLogin && (
-                        <p style={{ marginTop: '10px' }}>
-                            <button
-                                className="toggle-btn"
-                                style={{ fontSize: '0.9em', opacity: 0.8 }}
-                                onClick={() => {
-                                    setIsForgotPassword(true);
-                                    setError('');
-                                    setFormData({ ...formData, email: '' });
-                                }}
-                            >
-                                نسيت كلمة المرور؟
-                            </button>
-                        </p>
-                    )}
                 </>
             )}
         </div>
@@ -733,6 +728,11 @@ const Login = () => {
                         <div className="lx-card">
                             <h1>{cardTitle}</h1>
                             <p className="sub">{cardSubtitle}</p>
+                            {!isForgotPassword && !isOtpStep && (
+                                <div className="lx-tabs" role="group" aria-label="الحساب">
+                                    {[[true, 'دخول'], [false, 'حساب جديد']].map(([v, n]) => <button type="button" key={n} aria-pressed={isLogin === v} onClick={() => { setIsLogin(v); setError(''); }}>{n}</button>)}
+                                </div>
+                            )}
                             <form onSubmit={handleSubmit} className="login-form">
                                 {formBody}
                             </form>
