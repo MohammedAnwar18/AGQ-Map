@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import useEngineBranding from '../../hooks/useEngineBranding';
 import PlatformBar, { usePlans, Wordmark } from './PlatformBar';
-import Stage, { STEPS, STEP_MS } from './Stage';
+import { STEPS, STEP_MS } from './Stage';
+import Idea from './Idea';
 import Scene, { calm, useSeen } from './Scenes';
 import { DIVISIONS } from './divisions';
 import './platform.css';
@@ -77,14 +78,8 @@ export default function MainPage() {
               </button>
             ))}
           </div>
-          <div className="mp-lead">
-            <p>من الفكرة إلى المنتج، ومن المنتج إلى القيمة الاقتصادية.</p>
-            <div>
-              <button type="button" className="pf-cta big" onClick={() => go('divisions')}>اختر قسمك وابدأ</button>
-              <Link className="pf-ghost" to="/palnovaa-engine/pricing">الأسعار</Link>
-            </div>
-          </div>
-          <Stage step={step} />
+          <p className="mp-line">من الفكرة إلى المنتج، ومن المنتج إلى القيمة الاقتصادية.</p>
+          <Idea step={step} onPhase={(n) => { setStep(n); setAuto(false); }} onDivisions={() => go('divisions')} />
         </section>
 
         <section className="mp-map" id="divisions">

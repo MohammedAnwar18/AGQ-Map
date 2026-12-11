@@ -22,7 +22,7 @@
 @keyframes mpFill{to{transform:scaleX(1)}}
 .mp-lead{display:flex;align-items:center;justify-content:space-between;gap:20px 24px;flex-wrap:wrap;margin:24px 0 28px}
 .mp-lead p{font-size:clamp(18px,1.9vw,27px);color:var(--tx2);text-wrap:balance}
-.mp-lead>div{display:flex;gap:12px}
+.mp .mp-line{margin:18px 0 0;font-size:clamp(17px,1.6vw,23px);color:var(--tx2);text-wrap:balance}
 
 /* ── المسرح ── */
 .st{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.6fr);border:1px solid var(--ln);border-radius:10px;background:var(--pn);min-height:430px;overflow:hidden}

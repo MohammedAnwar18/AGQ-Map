@@ -2333,6 +2333,9 @@
 .pne-root .cr-alert-txt b{font-size:13px;color:var(--text)} .pne-root .cr-alert-txt small{font-size:11.5px;color:var(--muted);line-height:1.55}
 .pne-root .cr-alert-btn{flex:none;height:30px;padding:0 13px;border-radius:8px;border:0;background:var(--cr);color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 .pne-root .t-mid .cr-alert-btn{color:#2A1A04}
+.pne-root .t-mid .cr-alert-btn.alt{background:transparent;color:var(--text);border:1px solid color-mix(in srgb,var(--cr) 60%,transparent)}
+.pne-root .app.lite .t-mid .cr-alert-btn.alt{color:var(--lt-text)}
+@media (max-width:640px){.pne-root .cr-alert:has(.alt){flex-wrap:wrap}.pne-root .cr-alert:has(.alt) .cr-alert-txt{flex-basis:calc(100% - 84px)}.pne-root .cr-alert:has(.alt) .cr-alert-txt small{display:block}.pne-root .cr-alert:has(.alt) .cr-alert-btn{flex:1;height:40px}.pne-root .cr-alert:has(.alt) .cr-alert-txt{order:-2}.pne-root .cr-alert:has(.alt) .cr-alert-x{order:-1}.pne-root .cr-alert:has(.alt) .cr-alert-ic{display:none}}
 .pne-root .cr-alert-btn:hover{filter:brightness(1.07)}
 .pne-root .cr-alert-x{flex:none;width:26px;height:26px;border-radius:7px;border:0;background:transparent;color:var(--faint);cursor:pointer;display:grid;place-items:center}
 .pne-root .cr-alert-x:hover{color:var(--text);background:color-mix(in srgb,var(--text) 8%,transparent)}

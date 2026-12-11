@@ -11,7 +11,9 @@ import { parseLive, langOf as liveLang, BuildEta } from './engine/liveBuild';
 import StyleStudio, { readStyle, applyStyle } from './engine/StyleStudio';
 import NasaModal from './engine/NasaModal';
 import { BrandTab, BrandPanel, BrandChip } from './engine/BrandImport';
-import { creditsOf, CreditMeter, CreditAlert, projTxt, editsTxt } from './engine/Credits';
+import Launch from './engine/Launch';
+import { dropIdea, ideaPrompt, readIdea, step as track } from '../utils/idea';
+import { freeSpent, creditsOf, CreditMeter, CreditAlert, projTxt, editsTxt } from './engine/Credits';
 // استوديو الخرائط الثابتة يُحمَّل عند الطلب فقط (MapLibre + jsPDF ثقيلان)
 const StaticMapStudio = lazy(() => import('./engine/staticmap/StaticMapStudio'));
 
@@ -162,9 +164,10 @@ export default function PalNovaaEnginePage({ division = null }) {
   };
   /* الرصيد: مشاريع + تعديلات (من الخادم) — والتنبيهُ فوق بار الطلب قابلٌ للإخفاء في الجلسة */
   const credits = creditsOf(balance);
+  useEffect(() => { if (freeSpent(creditsOf(balance))) track('offer'); }, [balance]);
   const [crHide, setCrHide] = useState({ edit: false, project: false });
-  const goTopup = () => navigate('/palnovaa-engine/pricing?buy=topup');
-  const goPro = () => navigate('/palnovaa-engine/pricing?buy=pro');
+  const goTopup = () => { track('buy'); navigate('/palnovaa-engine/pricing?buy=topup'); };
+  const goPro = () => { track('buy'); navigate('/palnovaa-engine/pricing?buy=pro'); };
   const BG_PRESETS = [
     { k: '', c: '#0A0B0D', n: 'افتراضيّ' },
     { k: '#0E1116', c: '#0E1116', n: 'رماديّ داكن' },
@@ -183,8 +186,13 @@ export default function PalNovaaEnginePage({ division = null }) {
   const welcomeKey = `pne_welcome_${user?.id || user?.userId || user?.username || 'guest'}`;
   useEffect(() => {
     if (!user) return;
+    try { if (sessionStorage.getItem('pn_idea_run')) return; } catch { /* */ }   // جاء ليبني فكرته: لا نافذةَ تقاطعه
     try { if (!localStorage.getItem(welcomeKey)) setShowWelcome(true); } catch { /* */ }
   }, [user, welcomeKey]);
+  /* الفكرةُ التي كتبها في الصفحة الرئيسيّة قبل الدخول — تُبنى هنا من حيث وقف، مرّةً واحدة */
+  const [ideaIn] = useState(() => (/[?&]idea=1/.test(window.location.search) ? readIdea() : null));
+  const ideaDone = useRef(false);
+  const [launch, setLaunch] = useState(null);   // لحظةُ النشر الأوّل
   const closeWelcome = () => { setShowWelcome(false); try { localStorage.setItem(welcomeKey, '1'); } catch { /* */ } };
 
   /* ArcGIS REST connector */
@@ -982,6 +990,15 @@ export default function PalNovaaEnginePage({ division = null }) {
     }
   };
 
+  useEffect(() => {
+    if (!ideaIn || !user || !balance || ideaDone.current) return;
+    ideaDone.current = true; dropIdea(); track('enter');
+    try { window.history.replaceState(window.history.state, '', window.location.pathname); } catch { /* */ }
+    const c = creditsOf(balance), text = ideaPrompt(ideaIn);
+    if (c && c.pL === 0) { setPrompt(text); return; }   // لا رصيد ⇒ الوصفُ في الصندوق فقط
+    runBuild(text, false);
+  }, [ideaIn, user, balance]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ـــ «اكتمل بناؤك أثناء غيابك» ـــ مهامّ الخلفيّة التي لم تُفتح بعد (أو ما زالت تعمل)
   const [pendingJobs, setPendingJobs] = useState([]);
   useEffect(() => {
@@ -1083,7 +1100,7 @@ export default function PalNovaaEnginePage({ division = null }) {
     persist().then((s) => {
       if (!s) return;
       const link = appLink(s);
-      showToast('نُشر تطبيقك تلقائياً — رابطٌ دائم جاهز ✓');
+      track('build'); setLaunch({ slug: s, link });
       setMessages((m) => [...m, { id: `pub${Date.now()}`, role: 'ai', kind: 'note', text: `حُفظ التطبيق ونُشر تلقائياً، ويعمل الآن على رابطٍ دائم: ${link} — وكلّ تعديلٍ لاحق يُنشر عليه مباشرةً. ولتغيير الألوان أو الخطّ افتح «المظهر» فوق المعاينة.` }]);
     });
   }, [html, busy, slug]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1176,7 +1193,9 @@ export default function PalNovaaEnginePage({ division = null }) {
     } catch { setMessages([{ id: `e${p.slug}`, role: 'err', text: 'تعذّر الاتصال بالخادم.' }]); }
   };
   /* ---- الإدارة: تطبيقات المستخدمين ---- */
+  const [funnel, setFunnel] = useState(null);   // رحلةُ الزوّار (30 يوماً)
   const loadAdmin = async (more = false, q = admQ, owner = admOwner) => {
+    if (!more) jget('/idea/funnel?days=30').then((d) => { if (d?.ok) setFunnel(d.steps); }).catch(() => {});
     setAdm((a) => ({ ...a, loading: true, err: '' }));
     const off = more ? adm.list.length : 0;
     const qs = new URLSearchParams({ offset: String(off), limit: '40' });
@@ -2031,7 +2050,7 @@ export default function PalNovaaEnginePage({ division = null }) {
                   <h1 className="hero">ماذا نبني اليوم؟</h1>
                 </div>
 
-                {!crHide.project && <CreditAlert credits={credits} scope="project" onUpgrade={goPro} onDismiss={() => setCrHide((h) => ({ ...h, project: true }))} />}
+                {!crHide.project && <CreditAlert credits={credits} scope="project" onUpgrade={goPro} onTopup={goTopup} onDismiss={() => setCrHide((h) => ({ ...h, project: true }))} />}
                 <div className={`bk-wrap ${mode !== STATIC_MODE ? 'with-tab' : ''}`}>
                 {mode !== STATIC_MODE && <BrandTab open={brandOpen} kit={brand} onToggle={() => { setVoiceOpen(false); setBrandOpen((o) => !o); }} />}
                 {mode !== STATIC_MODE && <VoiceTab open={voiceOpen} onToggle={() => { setBrandOpen(false); setVoiceOpen((o) => !o); }} />}
@@ -2227,6 +2246,15 @@ export default function PalNovaaEnginePage({ division = null }) {
                   <div><span>جديدة هذا الأسبوع</span><b>{nfmt(adm.stats?.week)}</b></div>
                   <div><span>عُدّلت اليوم</span><b>{nfmt(adm.stats?.today)}</b></div>
                 </div>
+
+                {funnel && (
+                  <section className="adm-fun">
+                    <h2>رحلةُ الزوّار <small>آخر 30 يوماً، بلا حسابك</small></h2>
+                    {[['visit', 'زاروا الرئيسيّة'], ['idea', 'كتبوا فكرة'], ['plan', 'رأوا الخطّة'], ['start', 'ضغطوا «ابنِه الآن»'], ['enter', 'دخلوا بفكرتهم'], ['build', 'نشروا تطبيقاً'], ['share', 'شاركوا الرابط'], ['offer', 'رأوا عرض Pro'], ['buy', 'ضغطوا للشراء']].map(([k, t]) => (
+                      <div key={k}><span>{t}</span><i style={{ width: `${Math.round((funnel[k] / Math.max(1, ...Object.values(funnel))) * 100)}%` }} /><b>{nfmt(funnel[k])}</b></div>
+                    ))}
+                  </section>
+                )}
 
                 <div className="adm-tools">
                   <label className="adm-search">
@@ -2444,6 +2472,17 @@ export default function PalNovaaEnginePage({ division = null }) {
                       </div>
                     </div>
                   );
+                  if (m.kind === 'upgrade' && m.plan !== 'pro' && credits && !credits.pro && !freeSpent(credits)) return (
+                    <div className="msg-ai fade-in" key={m.id}>
+                      <div className="ai-av">{Ico.cube}</div>
+                      <div className="body">
+                        <p>{m.need === 'project' ? <>استعملت مشروعك المجّانيّ، ولك <b>{editsTxt(credits.eL)}</b> مجّاناً عليه. جرّبها قبل أن تقرّر.</> : <>انتهت تعديلاتك المجّانيّة، ولك <b>{projTxt(credits.pL)}</b> مجّاناً لم تستعمله بعد.</>}</p>
+                        <div className="suggests">
+                          {m.need === 'project' ? (projects[0] && <button className="suggest" onClick={() => openProject(projects[0])}>افتح تطبيقي</button>) : <button className="suggest" onClick={newProject}>ابدأ مشروعاً جديداً</button>}
+                        </div>
+                      </div>
+                    </div>
+                  );
                   if (m.kind === 'upgrade') return (
                     <div className="msg-ai fade-in" key={m.id}>
                       <div className="ai-av">{Ico.cube}</div>
@@ -2566,7 +2605,7 @@ export default function PalNovaaEnginePage({ division = null }) {
               </div>
               ) : (
               <div className="chat-composer">
-                {!crHide.edit && <CreditAlert credits={credits} scope="edit" onTopup={goTopup} onDismiss={() => setCrHide((h) => ({ ...h, edit: true }))} />}
+                {!crHide.edit && <CreditAlert credits={credits} scope="edit" onTopup={goTopup} onUpgrade={goPro} onDismiss={() => setCrHide((h) => ({ ...h, edit: true }))} />}
                 <div className="composer">
                   <textarea ref={chatTaRef} value={prompt2} maxLength={4000} placeholder={narrow ? 'اطلب تعديلاً… مثلاً: غيّر الألوان' : 'اطلب تعديلاً: أضِف مخطّطاً، غيّر الألوان، أضِف جدولاً، صدّر PDF…'}
                     onChange={(e) => setPrompt2(e.target.value)}
@@ -3230,6 +3269,8 @@ export default function PalNovaaEnginePage({ division = null }) {
         </div>
       )}
       <div className={`toast ${toast ? 'show' : ''}`}><i /><span>{toast}</span></div>
+
+      {launch && launch.slug === slug && <Launch title={title} link={launch.link} onClose={() => setLaunch(null)} />}
 
       {/* ترحيبٌ لأوّل دخول (مرّةً واحدة) */}
       {showWelcome && (

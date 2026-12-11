@@ -18,6 +18,8 @@ export function creditsOf(balance) {
 }
 
 const nAr = (n, one, two, few, many) => (n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `${n} ${few}` : `${n} ${many}`);
+/* أنهى التجربة المجّانيّة كلّها (المشروع والتعديلات)؟ — قبل ذلك لا يُعرض عليه Pro */
+export const freeSpent = (c) => !!c && !c.pro && c.pL === 0 && c.eL === 0;
 export const editsTxt = (n) => (n === 0 ? 'لا تعديلات' : nAr(n, 'تعديلٌ واحد', 'تعديلان', 'تعديلات', 'تعديلاً'));
 export const projTxt = (n) => (n === 0 ? 'لا مشاريع' : nAr(n, 'مشروعٌ واحد', 'مشروعان', 'مشاريع', 'مشروعاً'));
 
@@ -85,8 +87,13 @@ export function CreditMeter({ credits: c, variant = 'full', onTopup, onUpgrade }
    scope='project' في الصفحة الرئيسيّة: حين يتبقّى مشروعٌ واحد أو لا شيء. */
 export function CreditAlert({ credits: c, scope, onTopup, onUpgrade, onDismiss }) {
   if (!c) return null;
-  let tone, title, text, act, fn;
-  if (scope === 'edit') {
+  let tone, title, text, act, fn, act2, fn2;
+  if (!c.pro) {
+    if (!freeSpent(c)) return null;
+    tone = 'mid'; title = 'أكملتَ تجربتك المجّانيّة';
+    text = 'تطبيقك يبقى منشوراً. لتكمل: Pro بـ25₪ دفعةً واحدة (5 مشاريع و16 تعديلاً)، أو 5 تعديلات بـ7₪.';
+    act = 'اختر Pro'; fn = onUpgrade; act2 = 'اشحن تعديلات'; fn2 = onTopup;
+  } else if (scope === 'edit') {
     if (c.tone !== 'low') return null;
     tone = c.eL === 0 ? 'out' : 'low';
     title = c.eL === 0 ? 'نفد رصيد التعديلات' : `تبقّى ${editsTxt(c.eL)} في رصيدك`;
@@ -106,6 +113,7 @@ export function CreditAlert({ credits: c, scope, onTopup, onUpgrade, onDismiss }
       <span className="cr-alert-ic">{IcoWarn}</span>
       <span className="cr-alert-txt"><b>{title}</b><small>{text}</small></span>
       {fn && <button type="button" className="cr-alert-btn" onClick={fn}>{act}</button>}
+      {fn2 && <button type="button" className="cr-alert-btn alt" onClick={fn2}>{act2}</button>}
       {onDismiss && tone !== 'out' && <button type="button" className="cr-alert-x" onClick={onDismiss} aria-label="إخفاء">{IcoX}</button>}
     </div>
   );

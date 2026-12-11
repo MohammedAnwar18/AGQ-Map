@@ -54,6 +54,10 @@
 .lx .lx-top :focus-visible{outline:2px solid #E07B39;outline-offset:3px}
 .lx .lx-top .input:focus-visible{outline:none}
 
+/* من جاء بفكرةٍ محفوظة: الدخولُ السريع أوّلاً */
+.lx.idea .login-form>.google-login-container{order:-1;display:flex;flex-direction:column;margin-bottom:4px}
+.lx.idea .google-login-container .divider{order:2;margin:18px 0 0}
+
 /* ── جهة الهويّة ── */
 .lx .lx-side{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:clamp(26px,5vh,54px);padding:60px clamp(40px,6vw,110px);overflow:hidden;background:#0E1013;border-inline-start:1px solid #1B1F24}
 .lx .lx-words{position:relative;margin:0;padding:0;list-style:none;direction:ltr;text-align:left;align-self:flex-end;width:100%}

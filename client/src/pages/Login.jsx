@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { readIdea } from '../utils/idea';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { authService } from '../services/api';
@@ -33,6 +34,7 @@ const Login = () => {
     // واجهةٌ واحدة لكلّ الدخول: هويّةُ المحرّك، والوجهةُ الافتراضيّة المحرّك نفسه
     const stateFrom = location.state?.from || '';
     const fromEngine = true;
+    const [ideaFlow] = useState(() => (/[?&]idea=1/.test(stateFrom) ? readIdea() : null));   // جاء ليبني فكرةً كتبها قبل الدخول
     const redirectTo = stateFrom || '/palnovaa-engine';   // الرجوع للصفحة المقصودة بعد الدخول
     // عرضُ زرّ Google يتبع الشاشة: مكتبتُه تأخذ رقماً ثابتاً (≤400) فلا تتمدّد بـCSS — على الهاتف يملأ العرض
     const [btnW, setBtnW] = useState(() => (typeof window === 'undefined' ? 372 : fitBtnW()));
@@ -365,9 +367,10 @@ const Login = () => {
         }
     };
 
-    const cardTitle = isForgotPassword ? 'استعادة كلمة المرور' : (!isLogin ? 'إنشاء حساب جديد' : 'تسجيل الدخول');
+    const cardTitle = ideaFlow && isLogin && !isForgotPassword && !isOtpStep ? 'خطوةٌ ويبدأ البناء' : isForgotPassword ? 'استعادة كلمة المرور' : (!isLogin ? 'إنشاء حساب جديد' : 'تسجيل الدخول');
     const cardSubtitle = isForgotPassword ? 'نرسل إلى بريدك رمزاً لتعيين كلمة مرور جديدة.'
         : isOtpStep ? 'أدخل الرمز الذي وصلك لإكمال الدخول.'
+            : ideaFlow ? `خطّةُ «${ideaFlow.name || ideaFlow.plan?.name || 'تطبيقك'}» محفوظة. ادخل ونكمل بناءها، مجّاناً وبلا بطاقة.`
             : !isLogin ? 'حسابٌ واحد لكلّ أقسام المنصّة.'
                 : isReturningVisitor ? 'أهلاً بعودتك.' : 'ادخل إلى PalNovaa Engine وابدأ البناء.';
 
@@ -723,7 +726,7 @@ const Login = () => {
     );
 
     return (
-            <div className="eng-login lx" dir="rtl">
+            <div className={`eng-login lx ${ideaFlow ? 'idea' : ''}`} dir="rtl">
                 <div className="lx-top">
                     <div className="lx-form">
                         <Link to="/" className="lx-home" aria-label="PalNovaa — الصفحة الرئيسيّة"><Wordmark /></Link>

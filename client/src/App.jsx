@@ -50,7 +50,7 @@ const OnboardingManager = () => {
     useEffect(() => {
         if (isAuthenticated && user && !user.profile_picture) {
             const seen = localStorage.getItem(`profile_setup_shown_${user.id}`);
-            if (!seen) setShow(true);
+            if (!seen && !sessionStorage.getItem('pn_idea_run')) setShow(true);   // من جاء ليبني فكرته لا تقاطعه نافذة
         }
     }, [isAuthenticated, user]);
 

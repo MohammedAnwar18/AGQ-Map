@@ -1,0 +1,38 @@
+/* لحظةُ النشر الأوّل */
+.pne-root .ln-scrim{position:fixed;inset:0;z-index:210;display:grid;place-items:center;padding:18px;overflow-y:auto;background:rgba(8,9,11,.72);animation:lnIn .25s}
+.pne-root .ln-card{width:min(460px,100%);padding:0 30px 20px;background:#111419;border:1px solid #2B3038;border-radius:16px;color:#E9EBEE;text-align:center;direction:rtl;outline:0;overflow:hidden;animation:lnUp .45s cubic-bezier(.2,.8,.2,1)}
+.pne-root .ln-top{position:relative;display:grid;place-items:center;height:150px;margin:0 -30px 22px;background:#E07B39;overflow:hidden}
+.pne-root .ln-top svg{width:84px;height:84px;fill:none;stroke:#170C04;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:44;stroke-dashoffset:44;animation:lnTick .5s .35s cubic-bezier(.6,0,.2,1) forwards}
+.pne-root .ln-top i{position:absolute;bottom:-14px;left:calc(var(--i)*5.6% + 1%);width:9px;height:14px;border-radius:2px;background:#FFD9BD;animation:lnFly 1.5s calc(.35s + var(--i)*.045s) cubic-bezier(.15,.7,.3,1) both}
+.pne-root .ln-top i:nth-of-type(3n){background:#170C04;width:7px;height:7px}
+.pne-root .ln-top i:nth-of-type(3n+1){background:#fff;animation-duration:1.8s}
+@keyframes lnFly{0%{transform:none;opacity:0}15%,60%{opacity:1}100%{transform:translateY(-190px) rotate(260deg);opacity:0}}
+@keyframes lnTick{to{stroke-dashoffset:0}}
+@keyframes lnIn{from{opacity:0}}
+@keyframes lnUp{from{opacity:0;transform:translateY(24px)}}
+.pne-root .ln-card h2{font-size:26px;font-weight:700;line-height:1.4;color:#fff}
+.pne-root .ln-card p{margin:8px 0 18px;font-size:16px;line-height:1.8;color:#B5BBC4}
+.pne-root .ln-card p b{color:#fff;font-weight:600}
+.pne-root .ln-link{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;background:#0A0B0D;border:1px solid #2B3038;border-radius:8px}
+.pne-root .ln-link span{flex:1;min-width:0;text-align:left;font-size:15px;color:#F0954F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pne-root .ln-link button{flex:none;min-width:76px;height:42px;border:0;border-radius:6px;background:#23272E;color:#fff;font:inherit;font-size:15px;cursor:pointer}
+.pne-root .ln-link button:hover{background:#2F353D}
+.pne-root .ln-acts{display:grid;grid-template-columns:1.35fr 1fr;gap:10px;margin:12px 0 6px}
+.pne-root .ln-acts a{display:grid;place-items:center;height:52px;border-radius:8px;font-size:16px;font-weight:600;text-decoration:none;color:#E9EBEE;border:1px solid #3A4048}
+.pne-root .ln-acts a:hover{border-color:#E07B39}
+.pne-root .ln-acts .ln-wa{background:#E07B39;border-color:#E07B39;color:#170C04}
+.pne-root .ln-acts .ln-wa:hover{background:#F0954F}
+.pne-root .ln-x{height:46px;padding:0 18px;border:0;background:none;color:#9AA1AB;font:inherit;font-size:15.5px;cursor:pointer}
+.pne-root .ln-x:hover{color:#fff}
+.pne-root .ln-card :focus-visible{outline:2px solid #F0954F;outline-offset:2px}
+@media (max-width:480px){.pne-root .ln-card{padding:0 18px 12px}.pne-root .ln-top{height:118px;margin:0 -18px 18px}.pne-root .ln-card h2{font-size:22px}.pne-root .ln-acts{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.pne-root .ln-scrim,.pne-root .ln-card{animation:none}.pne-root .ln-top i{display:none}.pne-root .ln-top svg{animation:none;stroke-dashoffset:0}}
+
+/* رحلةُ الزوّار — في صفحة الأدمن */
+.pne-root .adm-fun{margin:0 0 20px;padding:16px;background:var(--lt-card);border:1px solid var(--lt-line);border-radius:12px}
+.pne-root .adm-fun h2{font-size:15px;font-weight:700;color:var(--lt-text);margin-bottom:12px}
+.pne-root .adm-fun h2 small{font-weight:400;color:var(--lt-mut);margin-inline-start:8px}
+.pne-root .adm-fun div{display:grid;grid-template-columns:150px 1fr 54px;align-items:center;gap:12px;padding:4px 0;font-size:14px;color:var(--lt-text-2)}
+.pne-root .adm-fun i{display:block;height:12px;min-width:2px;border-radius:3px;background:#E07B39}
+.pne-root .adm-fun b{font-variant-numeric:tabular-nums;color:var(--lt-text);text-align:left}
+@media (max-width:640px){.pne-root .adm-fun div{grid-template-columns:118px 1fr 44px;gap:8px;font-size:13px}}

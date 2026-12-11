@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import PlatformBar from './PlatformBar';
 import Scene from './Scenes';
 import { divisionOf } from './divisions';
-import { projTxt } from '../engine/Credits';
+import { editsTxt, freeSpent, projTxt } from '../engine/Credits';
 import { VoicePanel } from '../engine/VoiceAgent';
 import './platform.css';
 
@@ -31,7 +31,8 @@ export default function DivisionHome({ division, prompt, setPrompt, taRef, fit, 
           <div className="dv-col">
             <p className="dv-sub">{d.ar}</p>
             <h1>{d.ask}</h1>
-            {credits && credits.pL === 0 && <p className="dv-out">استعملت مشاريع رصيدك. <button type="button" onClick={onUpgrade}>{credits.pro ? 'اشترِ باقةً جديدة' : 'الترقية إلى Pro'}</button></p>}
+            {credits && !credits.pro && credits.pL === 0 && !freeSpent(credits) && <p className="dv-out">استعملت مشروعك المجّانيّ، ولك {editsTxt(credits.eL)} عليه. {projects[0] && <button type="button" onClick={() => onOpen(projects[0])}>افتح تطبيقي</button>}</p>}
+            {credits && credits.pL === 0 && (credits.pro || freeSpent(credits)) && <p className="dv-out">استعملت مشاريع رصيدك. <button type="button" onClick={onUpgrade}>{credits.pro ? 'اشترِ باقةً جديدة' : 'الترقية إلى Pro'}</button></p>}
             <div className="dv-kinds" role="tablist" aria-label="نوع المشروع" onKeyDown={onTabs}>
               {d.kinds.map((x, i) => <button type="button" role="tab" key={x.t} aria-selected={i === k} tabIndex={i === k ? 0 : -1} className={i === k ? 'on' : ''} onClick={() => setK(i)}>{x.t}</button>)}
             </div>
