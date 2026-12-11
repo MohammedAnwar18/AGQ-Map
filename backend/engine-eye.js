@@ -81,4 +81,4 @@ const fixPrompt = (seen, visual) => ['فُتح التطبيق في متصفّح�
     ...seen.issues.filter((x) => x.code !== 'tiny').slice(0, 10).map((x) => `• ${x.on === 'mobile' ? '(الجوّال) ' : ''}${x.text}${x.at ? ` — العنصر ${x.at}` : ''}`),
     ...visual.map((x) => `• ${x.what}${x.fix ? ' ⇐ ' + x.fix : ''}`)].join('\n');
 
-module.exports = { available, look, weigh, grave, isGrave, judge, fixPrompt };
+module.exports = { available, look, weigh, grave, isGrave, judge, fixPrompt, JUDGE };

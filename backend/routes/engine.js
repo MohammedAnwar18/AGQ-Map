@@ -13,6 +13,7 @@ const acceptGate = require('../engine-gate');
 const govs = require('../dataengine/govs');
 const sem = require('../dataengine/semantics');
 const designSys = require('../engine-design');
+const designIQ = require('../design');   // PalNovaa Design Intelligence: مواصفةٌ لكلّ مشروع + قواعد + فحص
 const humain = require('../engine-humain');   // عقلُ المساعد الصوتيّ (HUMAIN) — يتوقّف وحده عند نفاد الرصيد
 const divisions = require('../engine-divisions');   // أقسامٌ بلا بياناتٍ مكانيّة
 const product = require('../engine-product');   // وضع المنتج: صفحات + حسابات + إدارة
@@ -2498,7 +2499,15 @@ async function runBuildInner(b, ctx, send) {
     if (brand) prompt += '\n\n' + brandKit.brandBlock(brand, { editing: !!currentHtml || !!(b.files && Object.keys(b.files || {}).length) });
     prompt += siteMedia.block(media);
     /* عقدُ التصميم حتميٌّ ورخيص ⇒ يُحسَب مرّةً هنا. التصميمُ المرجعيّ المرفق يُلغيه. */
-    const early = !currentHtml && !validDesign(b.design) ? (() => { try { const c = designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); return dv ? divisions.contract(c) : c; } catch { return null; } })() : null;
+    const early = !currentHtml && !validDesign(b.design) ? (() => {
+        try { return designIQ.contract({ prompt: userPrompt, decisions: b.decisions, brand, division: dv ? dv.id : null, product: b.product, geo: !dv }); }
+        catch (e) { console.warn('engine: design-iq', String(e.message || e).slice(0, 160)); }
+        try { const c = designSys.designContract({ prompt: userPrompt, decisions: b.decisions, brand }); return dv ? divisions.contract(c) : c; } catch { return null; }
+    })() : null;
+    /* التعديل: هويّةُ التصميم المحفوظة داخل التطبيق (#pn-design) تحكم كلَّ صفحةٍ ومكوّنٍ جديد */
+    const savedDesign = currentHtml || (b.files && typeof b.files['index.html'] === 'string') ? designIQ.read(currentHtml || b.files['index.html']) : null;
+    if (savedDesign && !/^التطبيق يُصدر خطأ JavaScript/.test(prompt) && !b.probe) prompt += designIQ.editBlock(savedDesign);
+    const designSpec = (early && early.spec) || (savedDesign ? designIQ.expand(savedDesign, currentHtml || b.files['index.html']) : null);
     /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
        والكودُ الحاليّ مُخزّنٌ مؤقّتاً عنده فالكلفةُ معقولة. للـPro دائماً، ولإصلاح الأخطاء للجميع.
        إن ازدحم Claude، حلقةُ التبديل أدناه تعود لمفاتيح الكود تلقائيّاً. */
@@ -2617,7 +2626,7 @@ async function runBuildInner(b, ctx, send) {
         send({ type: 'skills', ids: skillIds });
         if (fresh) {
             send({ type: 'stage', id: 'design' });   // أُنجز بالتوازي أعلاه — يُعرَض هنا بترتيبه
-            if (contract) { prompt += contract.text; send({ type: 'think', text: 'نظام التصميم: ' + contract.summary }); }
+            if (contract) { prompt += contract.text; send({ type: 'think', text: 'نظام التصميم: ' + contract.summary }); if (contract.spec) send({ type: 'design', spec: contract.spec, summary: contract.summary }); }
             else if (brief) { prompt += '\n\n[موجزُ التصميم — التزِم به حرفيّاً:]\n' + brief; send({ type: 'think', text: brief }); }
         }
         const expanded = b.expanded === true;
@@ -2716,8 +2725,10 @@ async function runBuildInner(b, ctx, send) {
             out.html = siteMedia.fixUrls(out.html, media, mBase);
             for (const f of Object.keys(out.files || {})) if (typeof out.files[f] === 'string') out.files[f] = siteMedia.fixUrls(out.files[f], media, mBase);
         }
-        const inspect = (files) => [...acceptGate.inspect(files, gateMan), ...siteMedia.missing(files, media)];
-        if (out.html && (gateMan || (media && media.images.length)) && !(out.mode === 'files-noop')) {
+        /* المخالفاتُ التصميميّة المؤكّدة (≤3) تدخل البوّابة في البناء الجديد فقط — والجولةُ لا تُقبل إلّا إن حسّنت */
+        const designGate = (files) => (fresh && early && early.spec ? designIQ.gateIssues(designIQ.audit(files, early.spec)) : []);
+        const inspect = (files) => [...acceptGate.inspect(files, gateMan), ...siteMedia.missing(files, media), ...designGate(files)];
+        if (out.html && (gateMan || (media && media.images.length) || (fresh && early && early.spec)) && !(out.mode === 'files-noop')) {
             const filesOf = (o) => (o.files && typeof o.files === 'object' ? o.files : { 'index.html': o.html });
             const limit = (ctx.reqStart || tStart) + (ctx.reqStart ? 300000 : 720000);
             let bad = inspect(filesOf(out)); const first = bad.map((x) => x.code);
@@ -2785,7 +2796,7 @@ async function runBuildInner(b, ctx, send) {
         /* ④ المختبر البصريّ: يُفتح التطبيقُ ببياناته في متصفّحٍ حقيقيّ بعد كلّ تغيير. الفحصُ مجّانيّ فلا تحدّه الكلفة:
            العاديّ (بناءٌ جديد/تعديلٌ كبير) ⇒ فحصٌ كامل وحُكمٌ على الصورة. الخفيف (تعديلٌ صغير/وقتٌ أو كلفةٌ ضاقت) ⇒
            قياسٌ سريع لا يُصلح إلّا الجسيم (خريطةٌ لا تظهر، صفحةٌ فارغة، خطأُ تشغيل) كي لا يمسّ ما لم يُطلب. */
-        let eyeNote = '', eyeLeft = '';
+        let eyeNote = '', eyeLeft = '', eyeVisual = [];
         const eyeTime = () => (ctx.reqStart ? ctx.reqStart + 285000 : tStart + 1500000) - Date.now();
         if (out.html && changed && eyeTime() > 35000 && eye.available()) {
             try {
@@ -2798,7 +2809,8 @@ async function runBuildInner(b, ctx, send) {
                 for (let round = 0; seen && round < 2; round++) {
                     const grave = eye.isGrave(seen), calm = light || round > 0;
                     if (calm) seen = eye.grave(seen);
-                    const visual = !calm && (isPro || complex || bp) ? await eye.judge({ shot: seen.shot, prompt: userPrompt, route: routeFor('look'), postJSON, spend: router_.spend }) : [];
+                    const visual = !calm && (isPro || complex || bp) ? await eye.judge({ shot: seen.shot, prompt: userPrompt, route: routeFor('look'), postJSON, spend: router_.spend, system: designIQ.judgeSystem(designSpec, eye.JUDGE) }) : [];
+                    if (!round) eyeVisual = visual;
                     const w0 = eye.weigh(seen);
                     eyeNote += `${round ? '·' : light ? 'خ' : ''}${w0}+${visual.length}`;
                     if (!grave && (calm || (w0 < 3 && !visual.length))) break;
@@ -2828,6 +2840,15 @@ async function runBuildInner(b, ctx, send) {
             } catch (e) { console.warn('engine: eye', String(e.message || e).slice(0, 200)); }
         }
 
+        /* المواصفةُ تُحفظ داخل التطبيق (أو تُستعاد إن حذفها التعديل)، ثمّ تقريرُ التصميم لتبويب «التصميم» */
+        if (out.html && (early && early.spec || savedDesign)) {
+            const tag = (h) => (typeof h === 'string' && !designIQ.read(h) ? designIQ.embed(h, early && early.spec ? early.spec : savedDesign) : h);
+            if (early && early.spec) { out.html = designIQ.embed(out.html, early.spec); if (out.files && typeof out.files['index.html'] === 'string') out.files['index.html'] = designIQ.embed(out.files['index.html'], early.spec); }
+            else { out.html = tag(out.html); if (out.files && typeof out.files['index.html'] === 'string') out.files['index.html'] = tag(out.files['index.html']); }
+        }
+        if (out.html && designSpec) {
+            try { const rep = designIQ.audit(out.files && typeof out.files === 'object' ? out.files : { 'index.html': out.html }, designSpec); send({ type: 'design-report', score: rep.score, grade: rep.grade, issues: rep.issues.slice(0, 12), checked: rep.checked, visual: eyeVisual.slice(0, 4) }); } catch (e) { console.warn('engine: design-audit', String(e.message || e).slice(0, 120)); }
+        }
         // الاختبار: فحصٌ بنيويٌّ محلّيّ — بلا أيّ توكِنز إضافيّة
         send({ type: 'stage', id: 'test' });
         const issues = auditHtml(out.html);
@@ -3695,6 +3716,20 @@ router.post('/brand/logo', optionalAuth, async (req, res) => {
 });
 
 /* POST /api/engine/media/upload { data, about? } — صورةٌ لواجهة الموقع في مرحلة التصميم ← رابطٌ ثابت + وصفُ ما تُظهره */
+/* POST /api/engine/design/audit { html, files? } — تقريرُ تبويب «التصميم» لمشروعٍ قائم: حتميٌّ بلا نموذج */
+router.post('/design/audit', optionalAuth, (req, res) => {
+    try {
+        if (!mapAgentOk('design:' + identOf(req), 120)) return res.status(429).json({ ok: false, reason: 'فحوصٌ كثيرة، انتظر قليلاً' });
+        const b = req.body || {};
+        const files = b.files && typeof b.files === 'object' && !Array.isArray(b.files) ? b.files : { 'index.html': String(b.html || '') };
+        const html = String(files['index.html'] || b.html || '');
+        if (html.length < 40) return res.json({ ok: false, reason: 'لا تطبيقَ لفحصه' });
+        const saved = designIQ.read(html), spec = saved ? designIQ.expand(saved, html) : null;
+        const rep = designIQ.audit(files, spec);
+        return res.json({ ok: true, spec, score: rep.score, grade: rep.grade, issues: rep.issues.slice(0, 14), checked: rep.checked, fix: rep.issues.length ? designIQ.fixText(rep) : '' });
+    } catch (e) { console.warn('engine: design/audit', String(e.message || e).slice(0, 160)); return res.json({ ok: false, reason: 'تعذّر الفحص' }); }
+});
+
 router.post('/media/upload', optionalAuth, async (req, res) => {
     try {
         if (!ownerOf(req)) return res.status(401).json({ ok: false, reason: 'سجّل الدخول لرفع الصور' });

@@ -24,6 +24,7 @@ import SHARE_META from './engine/shareMeta.json';
 import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
 import MediaAsk from './engine/MediaAsk';
+import DesignPanel from './engine/DesignPanel';
 import DeviceStage from './engine/DeviceStage';
 import { runProbe, PROBE_PROMPT } from './engine/acceptance';
 import { VoiceTab, VoicePanel } from './engine/VoiceAgent';
@@ -31,6 +32,8 @@ import DivisionHome from './platform/DivisionHome';
 import { divisionOf, divisionIn } from './platform/divisions';
 
 const ADMIN_RO = 'عرضٌ إداريّ للقراءة فقط — انسخه إلى حسابك لتعديله';
+
+const DESIGN_ICO = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z" /><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /></svg>;
 
 export default function PalNovaaEnginePage({ division = null }) {
   const dv = divisionOf(division);   // قسمٌ غير مكانيّ (Web/Business/Analytics/Agents/Education) أو null = المحرّك المكانيّ
@@ -98,6 +101,7 @@ export default function PalNovaaEnginePage({ division = null }) {
   const [activeFile, setActiveFile] = useState('index.html');
   const [hljsReady, setHljsReady] = useState(false);
   const [pvKey, setPvKey] = useState(0);   // يُجبر المعاينة على التجدّد الفوري مع كلّ تغيير كود
+  const [designLive, setDesignLive] = useState(null);   // مواصفةُ التصميم وتقريرُه من البناء الجاري (تبويب «التصميم»)
   const [styleOpen, setStyleOpen] = useState(false);  // لوحة «المظهر» فوق المعاينة
   const pvFrameRef = useRef(null);                     // إطار المعاينة — لدفع المعاينة الحيّة للمظهر
   const liveStyleRef = useRef(null);                   // آخر مظهرٍ حيّ (يُعاد دفعه إن أُعيد تحميل الإطار)
@@ -808,6 +812,8 @@ export default function PalNovaaEnginePage({ division = null }) {
         setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, review: { fixed: Array.isArray(ev.fixed) ? ev.fixed : [], skipped: !!ev.skipped, after: ev.after || null } } : x)));
       }
       else if (ev.type === 'think') { /* إشارةُ تفكيرٍ فقط — لا يُعرَض نصّه */ }
+      else if (ev.type === 'design') { if (ev.spec) { setDesignLive({ spec: ev.spec, report: null }); setTab('design'); } }   // مرحلةُ التصميم ⇒ يُفتح تبويبُها
+      else if (ev.type === 'design-report') { setDesignLive((d) => ({ ...(d || {}), report: ev })); }
       else if (ev.type === 'plan') {
         setMessages((m) => m.map((x) => (x.id === `b${bId}` ? { ...x, plan: ev.text || '' } : x)));
       }
@@ -908,6 +914,7 @@ export default function PalNovaaEnginePage({ division = null }) {
     const dsSnap = isEdit ? [] : datasets.map((d) => ({ slug: d.slug, name: d.name }));
     const bId = ++buildIdRef.current;
     setMessages((m) => [...m, { id: `u${bId}`, role: 'user', text: rawText.trim(), chips: chipsSnap, ds: dsSnap }]);
+    setDesignLive((d) => (isEdit && d ? { ...d, report: null } : null));
     setTab('app');
 
     /* الوكيل مرحلتان: (١) الفهم والمضمون — يفهم الطلب بالمعنى ويختار البيانات ثمّ يسأل عن المضمون،
@@ -1183,7 +1190,7 @@ export default function PalNovaaEnginePage({ division = null }) {
   const newProject = () => {
     clearTimeout(timerRef.current);
     cancelAsks(); setView('home'); setMessages([]); setHtml(''); setFiles(null); setTitle('محادثة جديدة'); setSummary('');
-    setSlug(null); setPublicUrl(''); setDirty(false); setPrompt(''); setPrompt2(''); setMenu(null);
+    setSlug(null); setPublicUrl(''); setDirty(false); setPrompt(''); setPrompt2(''); setMenu(null); setDesignLive(null);
     setDatasets([]); setAttached([]); setIframeErr(''); setTplSearch(''); resetHeal();
     adminRef.current = null; setAdminView(null);
   };
@@ -1191,7 +1198,7 @@ export default function PalNovaaEnginePage({ division = null }) {
     cancelAsks(); setMenu(null); setDrawer(false);
     adminRef.current = asAdmin; setAdminView(asAdmin);
     // فتحٌ متفائل: التبديل والاسم والمعاينة (بمؤشّر تحميل) فوراً، ثمّ يُملأ المحتوى عند وصوله — إحساسٌ فوريّ
-    setView('workspace'); setTab('app');
+    setView('workspace'); setTab('app'); setDesignLive(null);
     setSlug(p.slug); setTitle(p.title || 'مشروع'); setHtml(''); setFiles(null); setSummary('');
     setDirty(false); setIframeErr(''); resetHeal();
     setMessages([{ id: `load${p.slug}`, role: 'ai', kind: 'note', text: 'جارٍ فتح المشروع…', suggests: [] }]);
@@ -2638,6 +2645,7 @@ export default function PalNovaaEnginePage({ division = null }) {
               <div className="pv-bar">
                 <button className={`tab ${tab === 'app' ? 'on' : ''}`} onClick={() => setTab('app')}>{Ico.eye}معاينة</button>
                 <button className={`tab ${tab === 'code' ? 'on' : ''}`} onClick={() => setTab('code')}>{Ico.code}الكود</button>
+                <button className={`tab ${tab === 'design' ? 'on' : ''}`} onClick={() => setTab('design')}>{DESIGN_ICO}التصميم</button>
                 {tab === 'app' && html && (
                   <div className="pv-devices" title="معاينة بأحجام الأجهزة">
                     <button className={device === 'desktop' ? 'on' : ''} title="سطح المكتب" onClick={() => setDevice('desktop')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg></button>
@@ -2677,6 +2685,12 @@ export default function PalNovaaEnginePage({ division = null }) {
                     </div>
                   )}
                 </div>
+                {tab === 'design' && (
+                  <div className="pane on">
+                    <DesignPanel spec={designLive?.spec} report={designLive?.report} busy={busy} html={html} files={files}
+                      onFix={(t) => { setPrompt2(t); setMobilePane('chat'); showToast('أُضيفت ملاحظات التصميم إلى صندوق التعديل — راجعها وأرسلها'); }} />
+                  </div>
+                )}
                 <div className={`pane ${tab === 'code' ? 'on' : ''}`}>
                   {((busy && streamCode) || html) ? (() => {
                     const streaming = busy && !!streamCode;
@@ -2785,11 +2799,12 @@ export default function PalNovaaEnginePage({ division = null }) {
               </div>
             </div>
             {/* شريط تبديلٍ للجوّال: لوحٌ واحد في كلّ مرّة (محادثة ⇄ معاينة) */}
-            <nav className={`mobile-tabs at-${mobilePane === 'chat' ? 'chat' : tab === 'code' ? 'code' : 'app'}`} aria-label="ألواح مساحة العمل">
+            <nav className={`mobile-tabs at-${mobilePane === 'chat' ? 'chat' : tab === 'code' ? 'code' : tab === 'design' ? 'design' : 'app'}`} aria-label="ألواح مساحة العمل">
               <i className="mt-ind" aria-hidden="true" />
               <button className={mobilePane === 'chat' ? 'on' : ''} onClick={() => setMobilePane('chat')}>{Ico.chat}<span>المحادثة</span>{busy && mobilePane !== 'chat' && <em className="mt-dot" />}</button>
-              <button className={mobilePane === 'preview' && tab !== 'code' ? 'on' : ''} onClick={() => { setTab('app'); setMobilePane('preview'); }}>{Ico.eye}<span>المعاينة</span></button>
+              <button className={mobilePane === 'preview' && tab === 'app' ? 'on' : ''} onClick={() => { setTab('app'); setMobilePane('preview'); }}>{Ico.eye}<span>المعاينة</span></button>
               <button className={mobilePane === 'preview' && tab === 'code' ? 'on' : ''} onClick={() => { setTab('code'); setMobilePane('preview'); }}>{Ico.code}<span>الكود</span></button>
+              <button className={mobilePane === 'preview' && tab === 'design' ? 'on' : ''} onClick={() => { setTab('design'); setMobilePane('preview'); }}>{DESIGN_ICO}<span>التصميم</span></button>
             </nav>
           </section>
 
