@@ -25,6 +25,8 @@ import DesktopPanel, { DESKTOP } from './engine/DesktopPanel';
 import AgentAsk, { AgentLoading, AgentSummary } from './engine/AgentAsk';
 import MediaAsk from './engine/MediaAsk';
 import DesignPanel from './engine/DesignPanel';
+import VisualEdit from './engine/VisualEdit';
+import { readEdits, writeEdits, replaceIn } from './engine/editSource';
 import DeviceStage from './engine/DeviceStage';
 import { runProbe, PROBE_PROMPT } from './engine/acceptance';
 import { VoiceTab, VoicePanel } from './engine/VoiceAgent';
@@ -104,6 +106,12 @@ export default function PalNovaaEnginePage({ division = null }) {
   const [designLive, setDesignLive] = useState(null);   // مواصفةُ التصميم وتقريرُه من البناء الجاري (تبويب «التصميم»)
   const [styleOpen, setStyleOpen] = useState(false);  // لوحة «المظهر» فوق المعاينة
   const pvFrameRef = useRef(null);                     // إطار المعاينة — لدفع المعاينة الحيّة للمظهر
+  const [editOn, setEditOn] = useState(false);       // «التعديل المباشر»: اختيارُ عنصرٍ في المعاينة وتغييرُه بلا AI
+  const [picked, setPicked] = useState(null);
+  const editOnRef = useRef(false);
+  const frozenDocRef = useRef('');                     // مستندُ الإطار مُجمَّدٌ أثناء التعديل كي لا يُعاد تحميله مع كلّ حفظ
+  const refreezeRef = useRef(false);
+  const [editHist, setEditHist] = useState([]);        // نسخٌ قبل كلّ حفظ — للتراجع
   const liveStyleRef = useRef(null);                   // آخر مظهرٍ حيّ (يُعاد دفعه إن أُعيد تحميل الإطار)
   const autoPubRef = useRef(false);                    // بناءٌ جديد اكتمل ⇒ يُحفظ ويُنشر تلقائياً
   const [device, setDevice] = useState('desktop');  // معاينة متجاوبة: سطح مكتب/لوحيّ/جوّال
@@ -277,7 +285,7 @@ export default function PalNovaaEnginePage({ division = null }) {
   useEffect(() => { filesRef.current = files; }, [files]);
 
   // تجديد المعاينة فوراً عند أيّ تغيير في الكود، والانتقال لتبويب المعاينة
-  useEffect(() => { if (html) { setPvKey((k) => k + 1); setTab('app'); } }, [html]);
+  useEffect(() => { if (html && !editOnRef.current) { setPvKey((k) => k + 1); setTab('app'); } }, [html]);
 
   // تحميل مُلوّن الكود (highlight.js) عند عرض تبويب الكود
   useEffect(() => {
@@ -392,6 +400,29 @@ export default function PalNovaaEnginePage({ division = null }) {
         msg: d.msg, slug: slugRef.current || undefined,
         expanded: !!filesRef.current, mode: filesRef.current ? 'files' : 'single',
       }).catch(() => {});
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  /* «التعديل المباشر»: الإطارُ يَصِف العنصرَ المختار فقط (لا يطلب شيئاً). نقبل الوصفَ حين يكون
+     الوضعُ مفعّلاً ومن إطار المعاينة نفسه، وننقّيه؛ وكلُّ فعلٍ بعده يبدأ من المستخدم في الصفحة. */
+  useEffect(() => {
+    const S = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+    const N = (v) => (Number.isFinite(+v) ? Math.max(0, Math.min(9999, Math.round(+v))) : 0);
+    const onMsg = (e) => {
+      const d = e.data;
+      if (!d || !editOnRef.current || e.source !== pvFrameRef.current?.contentWindow) return;
+      if (d.__pne === 'pickoff') { exitEditRef.current?.(); return; }
+      if (d.__pne !== 'picked') return;
+      const st = d.st || {};
+      setPicked({
+        sel: S(d.sel, 400), sim: S(d.sim, 200), simN: N(d.simN), tag: S(d.tag, 20).toLowerCase(), label: S(d.label, 30) || 'عنصر',
+        text: S(d.text, 1500), kids: N(d.kids), tIdx: N(d.tIdx), tN: N(d.tN), src: S(d.src, 800), sIdx: N(d.sIdx), sN: N(d.sN),
+        href: S(d.href, 800), hIdx: N(d.hIdx), hN: N(d.hN),
+        st: { color: S(st.color, 40), bg: S(st.bg, 40), fs: parseFloat(st.fs) || 16, fw: S(st.fw, 8), ta: S(st.ta, 12), rd: S(st.rd, 20) },
+        at: Date.now(),
+      });
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
@@ -1122,7 +1153,7 @@ export default function PalNovaaEnginePage({ division = null }) {
       if (!s) return;
       const link = appLink(s);
       track('build'); setLaunch({ slug: s, link });
-      setMessages((m) => [...m, { id: `pub${Date.now()}`, role: 'ai', kind: 'note', text: `حُفظ التطبيق ونُشر تلقائياً، ويعمل الآن على رابطٍ دائم: ${link} — وكلّ تعديلٍ لاحق يُنشر عليه مباشرةً. ولتغيير الألوان أو الخطّ افتح «المظهر» فوق المعاينة.` }]);
+      setMessages((m) => [...m, { id: `pub${Date.now()}`, role: 'ai', kind: 'note', text: `حُفظ التطبيق ونُشر تلقائياً، ويعمل الآن على رابطٍ دائم: ${link} — وكلّ تعديلٍ لاحق يُنشر عليه مباشرةً. ولتغيير أيّ نصٍّ أو لونٍ أو صورة مباشرةً بلا رصيد، اضغط أيقونة القلم فوق المعاينة واختر العنصر.` }]);
     });
   }, [html, busy, slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1170,6 +1201,76 @@ export default function PalNovaaEnginePage({ division = null }) {
     setStyleOpen(false); liveStyleRef.current = null; resetHeal();
     runBuild(`تعديلُ مظهرٍ فقط: ${text}
 القيود الصارمة: غيّر المظهر وحده — الألوان والخطوط وأحجام النصّ والمسافات والحوافّ والظلال — عبر متغيّرات CSS وقواعد الأنماط. لا تغيّر أيّ منطق JavaScript ولا بنية HTML ولا الوظائف ولا البيانات ولا النصوص ولا مصادر الخرائط. حافظ على تباين WCAG AA (نصّ ≥4.5:1) وعلى اتّجاه RTL والتجاوب مع الجوّال. إن وُجدت كتلة <style id="pn-style"> فهي تخصيصُ المستخدم اليدويّ وتتغلّب على غيرها: لا تحذفها، وإن تعارض طلبُه معها فعدّل قيمها داخلها.`, true);
+  };
+
+  /* ـــ «التعديل المباشر» ـــ */
+  const postFrame = (m) => { try { pvFrameRef.current?.contentWindow?.postMessage(m, '*'); } catch { /* */ } };
+  const exitEditRef = useRef(null);
+  const exitEdit = () => {
+    if (!editOnRef.current) return;
+    postFrame({ __pne: 'pick', on: false });
+    editOnRef.current = false; frozenDocRef.current = ''; refreezeRef.current = false;
+    setEditOn(false); setPicked(null);
+    setPvKey((k) => k + 1);           // يعود الإطارُ لأحدث نسخةٍ محفوظة (تُسقَط التجاربُ غير المحفوظة)
+  };
+  exitEditRef.current = exitEdit;
+  const enterEdit = () => {
+    if (!html || busy) return;
+    if (styleOpen) closeStyle();
+    setTab('app'); setMobilePane('preview');
+    frozenDocRef.current = previewDoc; editOnRef.current = true;
+    setEditOn(true); setPicked(null);
+    postFrame({ __pne: 'pick', on: true });
+  };
+  useEffect(() => { if (editOnRef.current && (busy || !html)) exitEdit(); }, [busy, html]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { exitEdit(); setEditHist([]); }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (editOnRef.current && refreezeRef.current) { refreezeRef.current = false; frozenDocRef.current = previewDoc; setPicked(null); setPvKey((k) => k + 1); } }, [html]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commitEdit = (p, d, key) => {
+    if (adminRef.current) return { error: ADMIN_RO };
+    let h = html, fs = files;
+    const run = (olds, val, opt) => {
+      const r1 = replaceIn({ 'index.html': h }, olds, val, opt);
+      if (r1.error) return r1.error;
+      if (fs) { const r2 = replaceIn(fs, olds, val, opt); if (r2.error) return r2.error; fs = r2.sources; }
+      h = r1.sources['index.html']; return '';
+    };
+    const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    let err = '';
+    if (!err && d.text !== p.text) {
+      if (!p.text.trim()) err = 'empty';
+      else err = run([p.text, esc(p.text)], d.text, { idx: p.tIdx, n: p.tN });
+    }
+    if (!err && d.src !== p.src && p.src) err = run([p.src], d.src, { idx: p.sIdx, n: p.sN, attr: 'src' });
+    if (!err && d.href !== p.href && p.href) err = run([p.href, esc(p.href)], d.href, { idx: p.hIdx, n: p.hN, attr: 'href' });
+    if (err) return { error: err === 'repeat' ? 'هذا النصّ يتكرّر في أكثر من موضعٍ في الكود فلم أحدّد أيّها — اطلبه في المحادثة.' : err === 'empty' || err === 'missing' ? 'هذا المحتوى يُولَّد من البيانات أو من الكود، فلا يُعدَّل مباشرةً — عدّله من «الإدارة» أو اطلبه في المحادثة.' : err };
+    if (Object.keys(d.css).length) {
+      const st = readEdits(h), cur = { ...(st[key] || {}) };
+      for (const [k, v] of Object.entries(d.css)) { if (v) cur[k] = v; else delete cur[k]; }
+      st[key] = cur;
+      h = writeEdits(h, st);
+      if (fs && fs['index.html']) fs = { ...fs, 'index.html': writeEdits(fs['index.html'], st) };
+    }
+    if (h === html && fs === files) return {};
+    setEditHist((x) => [...x.slice(-19), { html, files }]);
+    setHtml(h); if (fs !== files) setFiles(fs); setDirty(true);
+    if (!slug) autoPubRef.current = true;
+    setPicked({ ...p, text: d.text, src: d.src, href: d.href, at: Date.now() });
+    showToast(slug ? 'حُفظ التعديل ونُشر ✓' : 'حُفظ التعديل ✓');
+    return {};
+  };
+  const undoEdit = () => {
+    const last = editHist[editHist.length - 1]; if (!last || adminRef.current) return;
+    setEditHist((x) => x.slice(0, -1));
+    refreezeRef.current = true;
+    setHtml(last.html); setFiles(last.files); setDirty(true);
+    showToast('تراجعتُ عن آخر تعديل');
+  };
+  const askEdit = (p) => {
+    exitEdit();
+    const what = p.text ? `«${p.text.slice(0, 80)}»` : p.tag === 'img' ? 'الصورة المختارة' : '';
+    setPrompt2(`في ${p.label} ${what}: `.replace(/\s+:/, ':'));
+    setMobilePane('chat');
+    setTimeout(() => { const t = chatTaRef.current; if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 60);
   };
 
   /* إعادة تسمية المشروع (تُحفظ تلقائياً إن كان منشوراً) */
@@ -2657,9 +2758,8 @@ export default function PalNovaaEnginePage({ division = null }) {
                   <button className="icon-btn" title="نسخ الكود" onClick={copyCode}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></svg></button>
                 )}
                 {html && (
-                  <button className={`btn pv-style ${styleOpen ? 'on' : ''}`} title="تخصيص الألوان والخطّ — يدويّاً أو بالذكاء الاصطناعيّ" onClick={() => (styleOpen ? closeStyle() : openStyle())} disabled={busy}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z" /><circle cx="7.5" cy="11" r="1" fill="currentColor" /><circle cx="10.5" cy="7" r="1" fill="currentColor" /><circle cx="15" cy="7.5" r="1" fill="currentColor" /></svg>
-                    <span>المظهر</span>
+                  <button className={`btn pv-style pv-icon ${editOn ? 'on' : ''}`} title={editOn ? 'إنهاء التعديل المباشر (Esc)' : 'تعديلٌ مباشر — اختر أيّ عنصر في الواجهة وغيّره بلا رصيد'} aria-label="تعديلٌ مباشر" aria-pressed={editOn} onClick={() => (editOn ? exitEdit() : enterEdit())} disabled={busy}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
                   </button>
                 )}
                 <div className={`url ${slug ? 'live' : ''}`}><i /><span>{urlText}</span></div>
@@ -2667,13 +2767,18 @@ export default function PalNovaaEnginePage({ division = null }) {
                 {!adminView && /id=["']pn-app["']/.test(html || '') && <button className="btn pv-domain" title="لوحة إدارة الموقع وحساب المدير" onClick={() => setModal('appadmin')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 4 6v6c0 5 3.5 7.6 8 9 4.5-1.4 8-4 8-9V6z" /></svg><span>الإدارة</span></button>}
                 {!adminView && <button className="btn pv-domain pv-github" title="GitHub — مستودعٌ لكود التطبيق، والاستضافة تبقى هنا" onClick={() => setModal('github')}><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg><span>GitHub</span></button>}
                 {!adminView && <button className="btn pv-domain" title="اربط تطبيقك بدومينٍ خاصّ — ابحث، اشترِ، واربط" onClick={() => setModal('domain')}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg><span>دومين</span></button>}
-                <button className="btn pv-live" title="فتح الرابط الدائم للتطبيق المنشور" onClick={openLive} disabled={!slug}>{Ico.ext}<span>الفتح الدائم</span></button>
+                <button className="btn pv-live pv-icon" title="الفتح الدائم — افتح رابط التطبيق المنشور" aria-label="الفتح الدائم" onClick={openLive} disabled={!slug}>{Ico.ext}</button>
               </div>
               <div className="pv-body">
                 <div className={`pane ${tab === 'app' ? 'on' : ''}`}>
                   {!html && !liveDoc && (<div className="pv-empty">{busy ? <div className="ld"><div className="ring" /><span>يكتب PalNovaa تطبيقك مباشرةً… ستظهر المعاينة هنا وهي تُبنى</span></div> : <span>اكتب وصفاً وابدأ البناء لتظهر المعاينة هنا.</span>}</div>)}
-                  {(html || liveDoc) && <DeviceStage device={device}><iframe ref={pvFrameRef} key={html ? pvKey : 'live'} className="pv-frame" title="preview" srcDoc={html ? previewDoc : liveDoc} sandbox="allow-scripts allow-popups allow-forms allow-modals"
-                    onLoad={() => { if (styleOpen && liveStyleRef.current) pushStyle(liveStyleRef.current); }} /></DeviceStage>}
+                  {(html || liveDoc) && <DeviceStage device={device}><iframe ref={pvFrameRef} key={html ? pvKey : 'live'} className="pv-frame" title="preview" srcDoc={html ? (editOn && frozenDocRef.current ? frozenDocRef.current : previewDoc) : liveDoc} sandbox="allow-scripts allow-popups allow-forms allow-modals"
+                    onLoad={() => { if (styleOpen && liveStyleRef.current) pushStyle(liveStyleRef.current); if (editOnRef.current) postFrame({ __pne: 'pick', on: true }); }} /></DeviceStage>}
+                  {html && editOn && !busy && !picked && <div className="pv-edit-hint">اختر أيّ عنصرٍ في الواجهة · Esc للخروج</div>}
+                  {html && editOn && !busy && (
+                    <VisualEdit picked={picked} html={html} readOnly={!!adminView} onPost={postFrame} onCommit={commitEdit} onAsk={askEdit}
+                      onStyle={() => { exitEdit(); openStyle(); }} onClose={exitEdit} onUndo={undoEdit} canUndo={editHist.length > 0} />
+                  )}
                   {html && styleOpen && !busy && (
                     <StyleStudio html={html} readOnly={!!adminView} busy={busy} onPreview={pushStyle} onSave={saveStyle} onAi={styleByAi} onClose={closeStyle} />
                   )}

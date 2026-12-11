@@ -2512,6 +2512,8 @@ async function runBuildInner(b, ctx, send) {
     /* التعديل: هويّةُ التصميم المحفوظة داخل التطبيق (#pn-design) تحكم كلَّ صفحةٍ ومكوّنٍ جديد */
     const savedDesign = currentHtml || (b.files && typeof b.files['index.html'] === 'string') ? designIQ.read(currentHtml || b.files['index.html']) : null;
     if (savedDesign && !/^التطبيق يُصدر خطأ JavaScript/.test(prompt) && !b.probe) prompt += designIQ.editBlock(savedDesign);
+    /* «التعديل المباشر» (بلا AI) يكتب كتلةً واحدة #pn-edits — تعديلاتُ المستخدم اليدويّة تبقى بعد أيّ تعديلٍ بالذكاء */
+    if (/id=["']pn-edits["']/.test(String(currentHtml || (b.files && b.files['index.html']) || ''))) prompt += '\n\nفي المستند كتلة <style id="pn-edits"> هي تعديلاتُ المستخدم المباشرة على عناصر بعينها: أبقِها كما هي وفي مكانها، ولا تنقل قواعدها إلى غيرها. إن طلب المستخدمُ صراحةً تغييرَ ما تضبطه، فعدّل القيمة داخلها أو احذف القاعدةَ المعنيّة وحدها.';
     const designSpec = (early && early.spec) || (savedDesign ? designIQ.expand(savedDesign, currentHtml || b.files['index.html']) : null);
     /* ④ التعديلُ والإصلاحُ الذاتيّ ← Claude: مُخرجاتُهما فروقاتٌ قصيرة والدقّةُ فيها كلّ شيء،
        والكودُ الحاليّ مُخزّنٌ مؤقّتاً عنده فالكلفةُ معقولة. للـPro دائماً، ولإصلاح الأخطاء للجميع.
