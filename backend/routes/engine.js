@@ -2492,7 +2492,8 @@ async function runBuildInner(b, ctx, send) {
     const isPro = !metered || isProAcct(acct);   // الأدمن/المفتاح الخاصّ يُعامَل كـPro
     const dv = divisions.of(b);                   // قسمٌ غير مكانيّ (من الطلب أو من التطبيق نفسه)
     const userPrompt = prompt;                    // نصُّ المستخدم قبل الحقن — للمراجِع
-    const media = siteMedia.valid(b.media, r2Base);   // صورُ الواجهة: المحرّكُ يختار / صورُ المستخدم / بلا صور
+    const mBase = r2Base || String(b.mediaBase || '');   // خادمُ البناء بلا R2: العنوانُ يصله من /jobs
+    const media = siteMedia.valid(b.media, mBase);   // صورُ الواجهة: المحرّكُ يختار / صورُ المستخدم / بلا صور
     const brand = brandKit.validBrand(siteMedia.withLogo(b.brand, media));   // هويّةٌ مستوردة من موقع (اختياريّة) + شعارُه
     if (brand) prompt += '\n\n' + brandKit.brandBlock(brand, { editing: !!currentHtml || !!(b.files && Object.keys(b.files || {}).length) });
     prompt += siteMedia.block(media);
@@ -2712,8 +2713,8 @@ async function runBuildInner(b, ctx, send) {
            يُصلَح بجولةٍ مركّزة (≤2). لا تُقبل جولةٌ لم تُنقص المخالفات، فلا تُفسد تطبيقاً سليماً. */
         const gateMan = out.html ? newMan || appKit.extractManifest((out.files && out.files['index.html']) || out.html) : null;
         if (out.html && media && media.images.length) {
-            out.html = siteMedia.fixUrls(out.html, media, r2Base);
-            for (const f of Object.keys(out.files || {})) if (typeof out.files[f] === 'string') out.files[f] = siteMedia.fixUrls(out.files[f], media, r2Base);
+            out.html = siteMedia.fixUrls(out.html, media, mBase);
+            for (const f of Object.keys(out.files || {})) if (typeof out.files[f] === 'string') out.files[f] = siteMedia.fixUrls(out.files[f], media, mBase);
         }
         const inspect = (files) => [...acceptGate.inspect(files, gateMan), ...siteMedia.missing(files, media)];
         if (out.html && (gateMan || (media && media.images.length)) && !(out.mode === 'files-noop')) {
@@ -2952,7 +2953,7 @@ router.post('/jobs', optionalAuth, async (req, res) => {
             files: b.files && typeof b.files === 'object' && !Array.isArray(b.files) ? b.files : undefined,
             design: b.design || undefined, slug: typeof b.slug === 'string' ? b.slug.slice(0, 40) : undefined,
             brand: brandKit.validBrand(b.brand) ? b.brand : undefined,
-            media: siteMedia.valid(b.media, r2Base) || undefined,
+            media: siteMedia.valid(b.media, r2Base) || undefined, mediaBase: r2Base || undefined,
             decisions: cleanDecisions(b.decisions) || undefined,
             agentPlan: cleanAgentPlan(b.agentPlan) || undefined,
             product: typeof b.product === 'boolean' ? b.product : undefined,
