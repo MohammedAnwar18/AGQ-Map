@@ -1,13 +1,13 @@
 {
   "_note": "Single source of truth for how /palnovaa-engine appears when shared or indexed. Read by vite.config.js (static HTML for link crawlers, which do not run JS) and by PalNovaaEnginePage.jsx (runtime tags for crawlers that do). Change it here only.",
-  "title": "PalNovaa Engine — Build GIS & Map Apps with AI",
-  "description": "Describe your idea and PalNovaa Engine builds an interactive GIS web app — real spatial data, analysis and live maps — ready to publish in seconds. No code.",
-  "keywords": "PalNovaa Engine, AI GIS builder, map app generator, GIS web app, no-code GIS, spatial analysis, interactive maps, GeoJSON, ArcGIS",
+  "title": "PalNovaa Engine — AI App Builder",
+  "description": "Describe your idea and PalNovaa Engine uses AI to build it: websites, business systems, dashboards, AI agents and maps, ready to publish. No code.",
+  "keywords": "PalNovaa Engine, AI app builder, AI website builder, no-code AI, business systems, dashboards, AI agents, interactive maps",
   "url": "https://palnovaa.com/palnovaa-engine",
-  "image": "https://palnovaa.com/og-engine.jpg",
+  "image": "https://palnovaa.com/og-palnovaa.jpg",
   "imageWidth": 1200,
   "imageHeight": 630,
-  "imageAlt": "PalNovaa Engine — Build GIS & map apps with AI",
+  "imageAlt": "PalNovaa — Artificial Intelligence & Software Development",
   "locale": "en_US",
   "mainpage": {
     "title": "PalNovaa — Artificial Intelligence & Software Development",
