@@ -42,17 +42,6 @@ const Login = () => {
         on(); window.addEventListener('resize', on);
         return () => window.removeEventListener('resize', on);
     }, [fromEngine]);
-    // زرّ GitHub يأخذ عرضَ زرّ Google المرسوم فعلاً (إطار Google يقرّب العرض بطريقته) ⇒ حافّتان متطابقتان تماماً
-    const gRef = useRef(null);
-    const [ghW, setGhW] = useState(0);
-    useEffect(() => {
-        const el = gRef.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
-        const measure = () => { const f = el.querySelector('iframe'); const w = f ? Math.round(f.getBoundingClientRect().width) : 0; if (w > 100) setGhW(w); };
-        const ro = new ResizeObserver(measure); ro.observe(el);
-        const mo = new MutationObserver(measure); mo.observe(el, { childList: true, subtree: true });
-        measure();
-        return () => { ro.disconnect(); mo.disconnect(); };
-    }, []);
     useEngineBranding(fromEngine);  // أيقونة وعنوان «PalNovaa Engine» في التبويب
     // كلماتُ الهويّة تتعاقب بجانب النموذج
     const [word, setWord] = useState(0);
@@ -74,10 +63,8 @@ const Login = () => {
     const [resetStep, setResetStep] = useState(1); // 1: Email, 2: OTP & New Password
     const [successMessage, setSuccessMessage] = useState('');
 
-    // قسم الفيديو والبطاقات التعريفيّة أسفل واجهة المحرّك (تظهر عند التمرير)
-    const demoRef = useRef(null);
+    // أقسامُ ما تحت واجهة المحرّك (تظهر عند التمرير)
     const cardsRef = useRef(null);
-    const [demoIn, setDemoIn] = useState(false);
     const [cardsIn, setCardsIn] = useState(false);
     const dlRef = useRef(null);                       // قسمُ تنزيل تطبيق سطح المكتب
     const [dlIn, setDlIn] = useState(false);
@@ -85,16 +72,15 @@ const Login = () => {
     const [comIn, setComIn] = useState(false);
     const appsRef = useRef(null);                     // قسمُ «تطبيقاتٌ بُنيت بالمحرّك»
     const [appsIn, setAppsIn] = useState(false);
-    const scrollToDemo = () => demoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const scrollToApps = () => appsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     useEffect(() => {
         if (typeof IntersectionObserver === 'undefined') return;
         const mk = (el, set) => { if (!el) return null; const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) set(true); }), { threshold: 0.18 }); io.observe(el); return io; };
-        const a = mk(demoRef.current, setDemoIn);
         const b = mk(cardsRef.current, setCardsIn);
         const c = mk(dlRef.current, setDlIn);
         const d = mk(comRef.current, setComIn);
         const e = mk(appsRef.current, setAppsIn);
-        return () => { a?.disconnect(); b?.disconnect(); c?.disconnect(); d?.disconnect(); e?.disconnect(); };
+        return () => { b?.disconnect(); c?.disconnect(); d?.disconnect(); e?.disconnect(); };
     }, [fromEngine]);
     // أحدثُ مقالات المدوّنة أسفل واجهة المحرّك. تُجلب عند الفتح، ثمّ تُعاد كلّما عاد الزائر إلى التبويب —
     // فأيُّ تعديلٍ أو حذفٍ أو إخفاءٍ يجريه الأدمن يظهر دون إعادة تحميل الصفحة. فشلُ إعادة الجلب لا يمسح ما يظهر.
@@ -638,24 +624,22 @@ const Login = () => {
                             <div className="divider">
                                 <span>أو</span>
                             </div>
-                            <div className="google-btn-wrapper" ref={gRef}>
-                                <GoogleLogin
-                                    onSuccess={handleGoogleSuccess}
-                                    onError={handleGoogleError}
-                                    theme="filled_black"
-                                    shape={fromEngine ? 'rectangular' : 'pill'}
-                                    size="large"
-                                    text="continue_with"
-                                    locale="ar"
-                                    width={fromEngine ? String(btnW) : '280'}
-                                />
-                            </div>
-                            {ghOn && <div className="github-btn-wrapper">
-                                <button type="button" className={`github-btn ${fromEngine ? 'rect' : 'pill'}`} style={{ width: ghW || (fromEngine ? btnW : 280) }} onClick={githubLogin} disabled={loading}>
+                            <div className="lx-soc">
+                                {/* شكلُ الزرّين واحد. وزرُّ Google الحقيقيّ (إطارُه) فوق شكلنا شفّافاً، فهو الذي يتلقّى النقر */}
+                                <div className="lx-g">
+                                    <button type="button" className="lx-sb" tabIndex={-1} aria-hidden="true" onClick={handleGoogleError}>
+                                        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" /><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" /><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" /><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" /></svg>
+                                        <span>المواصلة باستخدام <bdi lang="en">Google</bdi></span>
+                                    </button>
+                                    <div className="lx-greal">
+                                        <GoogleLogin onSuccess={handleGoogleSuccess} onError={handleGoogleError} theme="filled_black" shape="rectangular" size="large" text="continue_with" locale="ar" width={String(btnW)} />
+                                    </div>
+                                </div>
+                                {ghOn && <button type="button" className="lx-sb" onClick={githubLogin} disabled={loading}>
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.2-3.1-.1-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3" /></svg>
-                                    <span>المواصلة باستخدام GitHub</span>
-                                </button>
-                            </div>}
+                                    <span>المواصلة باستخدام <bdi lang="en">GitHub</bdi></span>
+                                </button>}
+                            </div>
                         </div>
                     )}
                 </>
@@ -765,30 +749,11 @@ const Login = () => {
                         <p className="lx-line">من الفكرة إلى المنتج، ومن المنتج إلى القيمة الاقتصادية.</p>
                     </div>
 
-                    {/* سهمٌ وحدَه للتمرير نحو الفيديو — بلا نصّ؛ aria-label يبقى لقارئات الشاشة */}
-                    <button className="eng-scroll-cue" onClick={scrollToDemo} aria-label="شاهد كيف يعمل">
+                    {/* سهمٌ وحدَه للتمرير نحو ما تحت الشاشة — بلا نصّ؛ aria-label يبقى لقارئات الشاشة */}
+                    <button className="eng-scroll-cue" onClick={scrollToApps} aria-label="المزيد عن المنصّة">
                         <svg className="eng-cue-arrow" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
                     </button>
                 </div>
-
-                {/* قسم الفيديو التعريفيّ */}
-                <section className={`eng-demo ${demoIn ? 'in' : ''}`} ref={demoRef}>
-                    <div className="eng-demo-head">
-                        <span className="eng-demo-kicker">PalNovaa Engine</span>
-                    </div>
-                    <div className="eng-demo-frame">
-                        <iframe
-                            className="eng-demo-video"
-                            src="https://www.youtube-nocookie.com/embed/X_jbM_JWgnc?rel=0&modestbranding=1"
-                            title="PalNovaa Engine"
-                            frameBorder="0"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                            allowFullScreen
-                        />
-                        <div className="eng-demo-glow" aria-hidden="true" />
-                    </div>
-
-                </section>
 
                 {/* تطبيقاتٌ بُنيت بمحرّك بالنوفا — مفتوحةٌ للجميع بلا حساب؛ كلّ بطاقةٍ شعارٌ ووصفٌ قصير ودخولٌ مباشر */}
                 <section className={`eng-apps ${appsIn ? 'in' : ''}`} ref={appsRef} aria-labelledby="eng-apps-t">
@@ -804,10 +769,10 @@ const Login = () => {
                                 <h3 lang="en" dir="ltr">PalNovaa <b>Topology</b></h3>
                                 <p>افحص طوبولوجيا المساحات والخطوط بقواعد Esri، أصلح الأخطاء، وصدّر بياناتك.</p>
                             </div>
-                            {/* لقطةٌ حقيقيّة من التطبيق داخل إطار متصفّح */}
-                            <div className="eng-app-shot" aria-hidden="true">
-                                <div className="eng-app-bar"><i /><i /><i /><span dir="ltr">palnovaa.com/topologyapp</span></div>
-                                <img src="/topology-app-preview.webp" alt="" width="1400" height="880" loading="lazy" decoding="async" />
+                            {/* لقطةٌ حقيقيّة من التطبيق على شاشة حاسوبٍ محمول */}
+                            <div className="lx-lap" aria-hidden="true">
+                                <div className="lx-lap-lid"><img src="/topology-app-preview.webp" alt="" width="1400" height="880" loading="lazy" decoding="async" /></div>
+                                <div className="lx-lap-base" />
                             </div>
                         </Link>
                     </div>
